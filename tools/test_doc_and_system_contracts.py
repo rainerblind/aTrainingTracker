@@ -436,22 +436,22 @@ class TestSystemAndReleaseDocContracts(unittest.TestCase):
             "LocationManager.GPS_PROVIDER", "Strava",
             "SYSREQ-TRK-001", "SYSREQ-DEX-001", "SYS-EL-01", "SYS-EL-05",
             "blocking release gate", "SystemInterfaceIntegrationAndroidTest.kt",
-            "tools/run_sys4_apk_integration.py",
+            "device_testing/run_sys4_apk_integration.py",
         ):
             self.assertIn(tok, content)
         for bad in ("run_system_integration_tests.py", "docs/releases/<tag>/system_integration_results.json"):
             self.assertNotIn(bad, content)
 
         for tool_rel in (
-            "tools/run_simulator_self_tests.py",
-            "tools/test_simulator_self_tests.py",
-            "tools/run_sys4_apk_integration.py",
-            "tools/test_sys4_apk_integration.py",
-            "tools/ble_hr_simulator.py",
-            "tools/ble_power_simulator.py",
-            "tools/ble_radar_simulator.py",
-            "tools/fake_gps.py",
-            "tools/replay_workout.py",
+            "device_testing/run_simulator_self_tests.py",
+            "device_testing/test_simulator_self_tests.py",
+            "device_testing/run_sys4_apk_integration.py",
+            "device_testing/test_sys4_apk_integration.py",
+            "device_testing/ble_hr_simulator.py",
+            "device_testing/ble_power_simulator.py",
+            "device_testing/ble_radar_simulator.py",
+            "device_testing/fake_gps.py",
+            "device_testing/replay_workout.py",
             "app/src/androidTest/java/com/atrainingtracker/trainingtracker/SystemInterfaceIntegrationAndroidTest.kt",
         ):
             self.assertTrue(os.path.isfile(_repo_path(tool_rel)), f"Missing {tool_rel}")
@@ -499,6 +499,51 @@ class TestSystemAndReleaseDocContracts(unittest.TestCase):
             "inside page or section headings",
         ):
             self.assertIn(tok, design_guidelines)
+
+    @vrg.tst("TST-PRO-192.1", "TST-PRO-192.4")
+    def test_att_10407_device_testing_relocation_and_zero_stale_refs(self):
+        """ATT-10407 / TST-PRO-192.1 & .4: All 24 simulator files reside in device_testing/, 0 remain in tools/, and aspice_governance <= 15 KB."""
+        moved_files = (
+            "agent_emulator.py", "replay_workout.py", "simulate_kill.py",
+            "ble_hr_simulator.py", "ble_power_simulator.py", "ble_radar_simulator.py",
+            "fake_gps.py", "run_multi_os_emulator_sweep.py", "run_sys4_apk_integration.py",
+            "run_simulator_self_tests.py", "extract_pixel_field_evidence.py", "generate_promo_video.py",
+            "test_agent_emulator.py", "test_replay_workout.py", "test_simulate_kill.py",
+            "test_ble_hr_simulator.py", "test_ble_power_simulator.py", "test_ble_radar_simulator.py",
+            "test_fake_gps.py", "test_run_multi_os_emulator_sweep.py", "test_sys4_apk_integration.py",
+            "test_simulator_self_tests.py", "test_extract_pixel_field_evidence.py",
+            "sample_workout.tcx",
+        )
+        self.assertTrue(os.path.isfile(_repo_path("device_testing/__init__.py")))
+        for fname in moved_files:
+            self.assertTrue(os.path.isfile(_repo_path(f"device_testing/{fname}")), f"Missing device_testing/{fname}")
+            self.assertFalse(os.path.exists(_repo_path(f"tools/{fname}")), f"Stale tools/{fname} still exists")
+        self.assertTrue(os.access(_repo_path("device_testing/generate_promo_video.py"), os.X_OK))
+        self.assertLessEqual(os.path.getsize(_repo_path(".agents/rules/aspice_governance.md")), 15360)
+
+        stale_re = re.compile(
+            r"tools/(?:" + "|".join(re.escape(f) for f in moved_files) + r")\b"
+        )
+        scan_roots = (".agents", "tools", ".github", "docs/management", "app/src/test")
+        stale_hits = []
+        for root_rel in scan_roots:
+            abs_root = _repo_path(root_rel)
+            if not os.path.isdir(abs_root):
+                continue
+            for dirpath, dirnames, filenames in os.walk(abs_root):
+                dirnames[:] = [d for d in dirnames if d not in ("hoechstmass", "__pycache__")]
+                for fn in filenames:
+                    if not fn.endswith((".py", ".md", ".yml", ".yaml", ".kt", ".java")):
+                        continue
+                    fp = os.path.join(dirpath, fn)
+                    rel = os.path.relpath(fp, _repo_path("")).replace(os.sep, "/")
+                    if rel == "tools/test_doc_and_system_contracts.py":
+                        continue
+                    with open(fp, "r", encoding="utf-8", errors="replace") as fh:
+                        txt = fh.read()
+                    if stale_re.search(txt):
+                        stale_hits.append(rel)
+        self.assertEqual(stale_hits, [], f"Stale tools/<simulator> paths found in: {stale_hits}")
 
 
 if __name__ == "__main__":

@@ -138,7 +138,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
                     timeout=30,
                 ).decode("utf-8", errors="replace").splitlines()
                 changed_norm = [gov._normalize_repo_rel_path(p) for p in changed_out if p.strip()]
-                if any(p.startswith(("app/src/", "tools/")) for p in changed_norm):
+                if any(p.startswith(("app/src/", "tools/", "device_testing/")) for p in changed_norm):
                     is_metrics_chore = False
             except Exception:
                 is_metrics_chore = False

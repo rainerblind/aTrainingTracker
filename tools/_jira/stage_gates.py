@@ -984,6 +984,26 @@ def parse_final_review_verdict_cli_args(remaining_argv):
     return out
 
 
+def _find_latest_prior_bounce_dt_for_reviewer(comments, norm_conv_id):
+    """Return latest UTC datetime of a prior [FINAL REVIEW (AGENT) — BOUNCE X/5] comment authored by norm_conv_id."""
+    if not norm_conv_id:
+        return None
+    want = norm_conv_id.lower()
+    latest = None
+    for c in (comments or []):
+        body = ju.extract_text_from_comment_body((c or {}).get("body", ""))
+        if not body or not ju.FINAL_REVIEW_BOUNCE_RE.search(body):
+            continue
+        c_dt = ju._parse_jira_timestamp_utc((c or {}).get("created"))
+        if c_dt is None:
+            continue
+        for prov in parse_stage6_provenance_from_comments([c]):
+            prov_cid = _sanitize_provenance_token(prov.get("conv_id"), max_len=128)
+            if prov_cid and prov_cid.lower() == want and (latest is None or c_dt > latest):
+                latest = c_dt
+    return latest
+
+
 def final_review_verdict(
     parent_key,
     verdict_arg,
@@ -1220,6 +1240,8 @@ def final_review_verdict(
                     _die_stage6(f"Sonnet and Opus probe IDs on '{parent_key}' must be distinct conversations (ATT-10789).")
                 probe_res_fn = metadata_resolver or ju.resolve_agentapi_conversation_provenance
                 rev_dt = ju._parse_jira_timestamp_utc(str(resolved_conv_created_at)) if resolved_conv_created_at else None
+                prior_bounce_dt = _find_latest_prior_bounce_dt_for_reviewer(comments, norm_conv_id)
+                max_cb_sec = ju.STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES * 60
                 for p_lbl, p_id, exp_pm in (("Sonnet", norm_sonnet_probe, "MODEL_PLACEHOLDER_M405"), ("Opus", norm_opus_probe, "MODEL_PLACEHOLDER_M402")):
                     p_meta = probe_res_fn(p_id) or {}
                     p_pm = _sanitize_provenance_token(p_meta.get("plan_model"), max_len=128) if p_meta.get("plan_model") else None
@@ -1229,7 +1251,15 @@ def final_review_verdict(
                         _die_stage6(f"{p_lbl} probe '{p_id}' on '{parent_key}' has {p_meta['planner_steps']} planner steps (expected 0) (ATT-10789).")
                     p_created = p_meta.get("created_at") or p_meta.get("createdAt") or p_meta.get("createdTime")
                     p_dt = ju._parse_jira_timestamp_utc(str(p_created)) if p_created else None
-                    if rev_dt is not None and p_dt is not None:
+                    if prior_bounce_dt is not None and p_dt is not None and p_dt > prior_bounce_dt:
+                        stall_sec = (current_utc - p_dt).total_seconds()
+                        if stall_sec < 0:
+                            _die_stage6(f"Refreshed {p_lbl} probe '{p_id}' on '{parent_key}' was created in the future relative to UTC now (probe.created_at={p_created}, delta={stall_sec:.1f}s < 0s) (ATT-11028).")
+                        if stall_sec < ju.STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS:
+                            _die_stage6(f"Refreshed {p_lbl} probe '{p_id}' on '{parent_key}' has not reached {ju.STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS}s stall threshold (probe.created_at={p_created}, elapsed={stall_sec:.1f}s < {ju.STAGE6_OUTAGE_STALL_THRESHOLD_SECONDS}s) (ATT-11028).")
+                        if stall_sec > max_cb_sec:
+                            _die_stage6(f"Refreshed {p_lbl} probe '{p_id}' on '{parent_key}' expired ({stall_sec / 60.0:.1f} min > {ju.STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES} min window; probe.created_at={p_created}) (ATT-11028).")
+                    elif rev_dt is not None and p_dt is not None:
                         delta_sec = (rev_dt - p_dt).total_seconds()
                         if delta_sec < 0:
                             _die_stage6(

@@ -43,7 +43,7 @@ _BETA_INTERNAL_SUBJECT_RE = re.compile(
     r"\b(?:aspice|method_scorecard|verify_requirement_governance|baseline_manager|jira_util|auto_gate|flake_register|post_hoc_claude|po_weekly_session|pack-sprint|Q1-Q5|ratchet\s+baseline|SourceTextReadingAuditContractTest|UiReflectionOnlyTestAuditContractTest)\b",
     re.IGNORECASE,
 )
-_BETA_INTERNAL_ONLY_PREFIXES = ("tools/", "docs/", ".agents/", ".github/", "scripts/", ".githooks/")
+_BETA_INTERNAL_ONLY_PREFIXES = ("tools/", "device_testing/", "docs/", ".agents/", ".github/", "scripts/", ".githooks/")
 _BETA_JIRA_PREFIX_RE = re.compile(r"^(?:ATT-\d+\s*:\s*)+", re.IGNORECASE)
 _BETA_AUDIT_CODE_PREFIX_RE = re.compile(r"^(?:[GQC]\d{2}-\d+(?:/[GQC]\d{2}-\d+)*\s*:\s*)+", re.IGNORECASE)
 _BETA_TRAILING_REF_RE = re.compile(r"\s*\((?:(?:ATT-\d+|[GQC]\d{2}-\d+|KW\d+)(?:[,/\s-]+(?:ATT-\d+|[GQC]\d{2}-\d+|KW\d+))*)\)\s*$", re.IGNORECASE)
@@ -1386,7 +1386,7 @@ def determine_tier2_gate_mode(
     cumulative_app_files = [f for f in cumulative_changed if f.startswith("app/")]
     schicht_strings_files = [f for f in schicht_changed if _STRINGS_XML_RE.search(f)]
     schicht_tools_or_agents_files = [
-        f for f in schicht_changed if f.startswith("tools/") or f.startswith(".agents/")
+        f for f in schicht_changed if f.startswith(("tools/", "device_testing/", ".agents/"))
     ]
 
     rollover = False

@@ -70,12 +70,7 @@ class KnownLocationsDatabaseManagerHomeTest {
     }
 
     private fun resetSingleton() {
-        try {
-            val instanceField: Field = KnownLocationsDatabaseManager::class.java.getDeclaredField("cInstance")
-            instanceField.isAccessible = true
-            instanceField.set(null, null)
-        } catch (_: Exception) {
-        }
+        KnownLocationsDatabaseManager.resetForTesting(null)
     }
 
     private fun injectMockDatabase(manager: KnownLocationsDatabaseManager, db: SQLiteDatabase) {

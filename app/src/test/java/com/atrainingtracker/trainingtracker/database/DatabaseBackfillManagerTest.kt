@@ -352,6 +352,12 @@ class DatabaseBackfillManagerTest {
     @Test
     fun testGetHistoricalPowerBenchmarks_filtersCorruptedSpikesAndNonMaxWithoutShadowingValidPr_TST_DAT_052_5() {
         val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
+        for (id in 1L..5L) {
+            summariesDb.execSQL(
+                "INSERT INTO ${WorkoutSummaries.TABLE} (${WorkoutSummaries.C_ID}, ${WorkoutSummaries.FILE_BASE_NAME}, " +
+                    "${WorkoutSummaries.FINISHED}) VALUES ($id, 'mmp_bench_$id', 1)"
+            )
+        }
         summariesMgr.updateExtremaValue(summariesDb, 1L, com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S, ExtremaType.MAX, 15_126.0, null)
         summariesMgr.updateExtremaValue(summariesDb, 2L, com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S, ExtremaType.MIN, 1_100.0, null)
         summariesMgr.updateExtremaValue(summariesDb, 3L, com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_5S, ExtremaType.MAX, 920.0, null)

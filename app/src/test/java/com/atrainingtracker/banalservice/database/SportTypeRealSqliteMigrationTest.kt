@@ -859,4 +859,52 @@ class SportTypeRealSqliteMigrationTest {
         com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.resetForTesting(null)
         context.deleteDatabase(SportTypeDbHelper.DB_NAME)
     }
+
+    @Test
+    @Tst("TST-STB-065.2")
+    fun testUpgradeV5ToV6_localizedUiNameOnlyBackfillsWithoutEnglishOrStravaFallback() {
+        val cases = listOf(
+            Triple("fr", "Randonnée", "Hiking"),
+            Triple("de", "Wandern", "Hiking")
+        )
+        for ((tag, localizedHikeUiName, expectedGcSubSport) in cases) {
+            val cfg = android.content.res.Configuration(context.resources.configuration).apply {
+                setLocale(java.util.Locale.forLanguageTag(tag))
+            }
+            val localizedContext = context.createConfigurationContext(cfg)
+            val locHelper = SportTypeDbHelper(localizedContext)
+            val locDbName = "test_sport_type_v6_ui_only_$tag.db"
+            context.deleteDatabase(locDbName)
+            val locDb = context.openOrCreateDatabase(locDbName, Context.MODE_PRIVATE, null)
+            try {
+                scaffoldV1Schema(locDb)
+                locHelper.onUpgrade(locDb, 1, 5)
+                // Remove English/Strava/GC fallbacks so backfill MUST rely strictly on localized UI name
+                locDb.update(
+                    SportType.TABLE,
+                    ContentValues().apply {
+                        put(SportType.UI_NAME, localizedHikeUiName)
+                        put(SportType.BASE_SPORT_TYPE, BSportType.RUN.name)
+                        put(SportType.STRAVA_NAME, "Walk")
+                        put(SportType.GOLDEN_CHEETAH_NAME, "")
+                    },
+                    "${SportType.C_ID} = 7",
+                    null
+                )
+                locHelper.onUpgrade(locDb, 5, 6)
+                val hikeSub = locDb.query(
+                    SportType.TABLE, arrayOf(SportType.GOLDEN_CHEETAH_SUB_SPORT),
+                    "${SportType.C_ID} = 7", null, null, null, null
+                ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else "" }
+                assertEquals(
+                    "[$tag] Localized UI name '$localizedHikeUiName' must backfill '$expectedGcSubSport' without English/Strava fallback",
+                    expectedGcSubSport,
+                    hikeSub
+                )
+            } finally {
+                locHelper.close()
+                RealSqliteTestHelper.cleanupDatabase(locDb, locDbName)
+            }
+        }
+    }
 }

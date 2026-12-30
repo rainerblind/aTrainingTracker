@@ -979,7 +979,7 @@ class MainActivityWithNavigation :
                         saveState = true
                     }
                     launchSingleTop = true
-                    restoreState = true
+                    restoreState = route != NavRoutes.START_TRACKING
                 }
             }
             if (itemId == R.id.drawer_start_tracking && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -1405,7 +1405,13 @@ class MainActivityWithNavigation :
         }
         TrainingApplication.setResumeFromCrash(false)
         lifecycleScope.launch(ioDispatcher) {
-            WorkoutRepository.getInstance(applicationContext).discardOrFinishUnfinishedWorkout()
+            try {
+                WorkoutRepository.getInstance(applicationContext).discardOrFinishUnfinishedWorkout()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "chooseStart: failed to finalize unfinished workouts: ${e.message}", e)
+            }
             evaluateColdLaunchBatteryCheck()
         }
     }

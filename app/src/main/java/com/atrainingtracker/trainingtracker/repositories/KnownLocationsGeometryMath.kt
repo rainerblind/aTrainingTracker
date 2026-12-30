@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.repositories
 
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.google.android.gms.maps.model.LatLng
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -90,6 +91,9 @@ object KnownLocationsGeometryMath {
         val toLng = Math.toRadians(to.longitude)
 
         val sinD = sin(d)
+        if (abs(sinD) < ANTIPODAL_SIN_EPSILON) {
+            return interpolateAntipodalGeodesic(fromLat, fromLng, fraction * d)
+        }
         val a = sin((1.0 - fraction) * d) / sinD
         val b = sin(fraction * d) / sinD
 
@@ -100,6 +104,35 @@ object KnownLocationsGeometryMath {
         val lat = atan2(z, sqrt(x * x + y * y))
         val lng = atan2(y, x)
         return LatLng(Math.toDegrees(lat), Math.toDegrees(lng))
+    }
+
+    private const val ANTIPODAL_SIN_EPSILON = 1e-12
+    private const val ORTHO_AXIS_EPSILON = 1e-9
+
+    private fun interpolateAntipodalGeodesic(fromLat: Double, fromLng: Double, theta: Double): LatLng {
+        val vx = cos(fromLat) * cos(fromLng)
+        val vy = cos(fromLat) * sin(fromLng)
+        val vz = sin(fromLat)
+        // Cross v with (0, 0, 1) — or (1, 0, 0) near poles — to construct a deterministic orthogonal unit axis
+        var ux = vy
+        var uy = -vx
+        var uz = 0.0
+        var norm = sqrt(ux * ux + uy * uy + uz * uz)
+        if (norm < ORTHO_AXIS_EPSILON) {
+            ux = 0.0
+            uy = -vz
+            uz = vy
+            norm = sqrt(ux * ux + uy * uy + uz * uz)
+        }
+        ux /= norm
+        uy /= norm
+        uz /= norm
+        val cosT = cos(theta)
+        val sinT = sin(theta)
+        val x = cosT * vx + sinT * ux
+        val y = cosT * vy + sinT * uy
+        val z = cosT * vz + sinT * uz
+        return LatLng(Math.toDegrees(atan2(z, sqrt(x * x + y * y))), Math.toDegrees(atan2(y, x)))
     }
 
     /**

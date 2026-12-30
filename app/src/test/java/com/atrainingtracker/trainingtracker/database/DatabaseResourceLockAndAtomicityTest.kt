@@ -100,20 +100,6 @@ class DatabaseResourceLockAndAtomicityTest {
         DatabaseBackfillManager.getEquipmentReconciliationMarkerFile(context)?.delete()
     }
 
-    private fun resetKnownLocationsSingleton() {
-        runCatching {
-            val f = KnownLocationsDatabaseManager::class.java.getDeclaredField("cInstance")
-            f.isAccessible = true
-            f.set(null, null)
-        }
-    }
-
-    private fun setSportTypeLinkManagerForTesting(instance: SportTypeEquipmentLinkManager?) {
-        val f = SportTypeEquipmentLinkManager::class.java.getDeclaredField("instance")
-        f.isAccessible = true
-        f.set(null, instance)
-    }
-
     private fun injectDatabaseField(target: Any, db: SQLiteDatabase) {
         val f = target.javaClass.getDeclaredField("mDatabase")
         f.isAccessible = true
@@ -125,7 +111,7 @@ class DatabaseResourceLockAndAtomicityTest {
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         WorkoutRrDatabaseManager.resetForTesting(null)
         LapsDatabaseManager.resetForTesting(null)
-        resetKnownLocationsSingleton()
+        KnownLocationsDatabaseManager.resetForTesting(null)
         KnownLocationsRepository.resetForTesting(null)
         WorkoutClusterDatabaseManager.resetForTesting(null)
         WorkoutClusterRepository.resetForTesting(null)
@@ -511,7 +497,7 @@ class DatabaseResourceLockAndAtomicityTest {
             WorkoutSummariesDatabaseManager.setInstanceForTesting(mockSummaries)
             val mockSportMgr = mockk<SportTypeEquipmentLinkManager>()
             every { mockSportMgr.getDatabase() } throws AssertionError("onUpgrade must NOT open SportTypeLinks.db")
-            setSportTypeLinkManagerForTesting(mockSportMgr)
+            SportTypeEquipmentLinkManager.resetForTesting(mockSportMgr)
 
             eDb.execSQL(
                 "CREATE TABLE ${EquipmentDbHelper.EQUIPMENT} (" +
@@ -572,7 +558,7 @@ class DatabaseResourceLockAndAtomicityTest {
             // 1. Pre-flight secondary DB open failure aborts cleanly without mutating Equipment.db
             val failingSportMgr = mockk<SportTypeEquipmentLinkManager>()
             every { failingSportMgr.getDatabase() } throws SQLiteException("sport_db_unavailable")
-            setSportTypeLinkManagerForTesting(failingSportMgr)
+            SportTypeEquipmentLinkManager.resetForTesting(failingSportMgr)
             DatabaseBackfillManager.markEquipmentReconciliationRequired(context)
             val abortedPruned = DatabaseBackfillManager.reconcileEquipmentDuplicatesIfPending(
                 context, equipmentDb = eDb, summariesDb = wDb, sportTypeDb = null

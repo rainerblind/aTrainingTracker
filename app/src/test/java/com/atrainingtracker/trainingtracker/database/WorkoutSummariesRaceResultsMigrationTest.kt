@@ -66,10 +66,8 @@ class WorkoutSummariesRaceResultsMigrationTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        setStaticField(TrainingApplication::class.java, "cAppContext", context)
-        setStaticField(
-            TrainingApplication::class.java,
-            "cSharedPreferences",
+        TrainingApplication.setAppContextForTesting(context)
+        TrainingApplication.setSharedPreferencesForTesting(
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         )
         WorkoutRepository.resetForTesting(null)
@@ -100,16 +98,8 @@ class WorkoutSummariesRaceResultsMigrationTest {
         context.deleteDatabase(WorkoutSummariesDbHelper.DB_NAME)
         context.deleteDatabase(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.DB_NAME)
         context.deleteDatabase(LapsDatabaseManager.LapsDbHelper.DB_NAME)
-        setStaticField(TrainingApplication::class.java, "cAppContext", null)
-        setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
-    }
-
-    private fun setStaticField(clazz: Class<*>, fieldName: String, value: Any?) {
-        runCatching {
-            val field = clazz.getDeclaredField(fieldName)
-            field.isAccessible = true
-            field.set(null, value)
-        }
+        TrainingApplication.setAppContextForTesting(null)
+        TrainingApplication.setSharedPreferencesForTesting(null)
     }
 
     private fun openTestDb(name: String): SQLiteDatabase {

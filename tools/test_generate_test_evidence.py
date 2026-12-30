@@ -120,6 +120,50 @@ class TestGenerateTestEvidence(unittest.TestCase):
             # ATT-10947 / REQ-UI-2824.3: ui_map registered in CRITICAL_SUBSYSTEMS
             self.assertIn("ui_map", crit)
             self.assertIn("ui_map", CRITICAL_SUBSYSTEMS)
+            # ATT-10140: database and database.hrv registered in CRITICAL_SUBSYSTEMS
+            self.assertIn("database", crit)
+            self.assertIn("database", CRITICAL_SUBSYSTEMS)
+            self.assertEqual(
+                CRITICAL_SUBSYSTEMS["database"]["packages"],
+                [
+                    "com.atrainingtracker.trainingtracker.database",
+                    "com.atrainingtracker.trainingtracker.database.hrv",
+                ],
+            )
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    def test_parse_kover_xml_report_tracks_database_and_hrv_without_double_counting(self):
+        """ATT-10140: Verify Kover critical_packages aggregates database and database.hrv without double-counting."""
+        xml = """<?xml version="1.0" ?>
+<report name="Kover">
+    <counter type="LINE" missed="20" covered="80"/>
+    <counter type="BRANCH" missed="30" covered="70"/>
+    <package name="com/atrainingtracker/trainingtracker/database">
+        <counter type="LINE" missed="20" covered="80"/>
+        <counter type="BRANCH" missed="40" covered="60"/>
+    </package>
+    <package name="com/atrainingtracker/trainingtracker/database/hrv">
+        <counter type="LINE" missed="40" covered="60"/>
+        <counter type="BRANCH" missed="60" covered="40"/>
+    </package>
+</report>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False) as f:
+            f.write(xml)
+            tmp_path = f.name
+        try:
+            res = parse_kover_xml_report(tmp_path)
+            self.assertTrue(res["measured"])
+            crit = res["critical_packages"]
+            self.assertIn("database", crit)
+            # Exact combined totals (140/200 = 70.0% line, 100/200 = 50.0% branch);
+            # double-counting database.hrv would wrongly yield 200/300 = 66.67% and 140/300 = 46.67%.
+            self.assertEqual(crit["database"]["line_percent"], 70.0)
+            self.assertEqual(crit["database"]["line_status"], "PASS")
+            self.assertEqual(crit["database"]["branch_percent"], 50.0)
+            self.assertEqual(crit["database"]["branch_status"], "PASS")
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
@@ -2259,6 +2303,16 @@ class TestGenerateTestEvidence(unittest.TestCase):
                 self.assertEqual(json.load(f)["overall_result"], "FAIL")
             with open(md_p, "r", encoding="utf-8") as f:
                 self.assertIn("- **Overall Test Result**: **FAIL**", f.read())
+
+    @tst("TST-PRO-192.3")
+    def test_att_10407_discover_python_test_files_includes_device_testing(self):
+        """ATT-10407 / TST-PRO-192.3: discover_python_test_files includes both tools/ and device_testing/ test suites."""
+        from generate_test_evidence import discover_python_test_files
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        discovered = discover_python_test_files(repo_root)
+        self.assertIn("tools/test_auto_gate.py", discovered)
+        self.assertIn("device_testing/test_agent_emulator.py", discovered)
+        self.assertIn("device_testing/test_replay_workout.py", discovered)
 
 
 if __name__ == "__main__":

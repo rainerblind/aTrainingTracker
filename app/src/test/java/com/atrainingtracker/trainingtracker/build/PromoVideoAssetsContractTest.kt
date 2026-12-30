@@ -100,8 +100,8 @@ class PromoVideoAssetsContractTest {
 
     @Test
     fun testGeneratePromoVideoScript_existsAndSupportsEncoders() {
-        val scriptFile = findRepoRootFile("tools/generate_promo_video.py")
-        assertTrue("tools/generate_promo_video.py must exist", scriptFile.exists() && scriptFile.canExecute())
+        val scriptFile = findRepoRootFile("device_testing/generate_promo_video.py")
+        assertTrue("device_testing/generate_promo_video.py must exist", scriptFile.exists() && scriptFile.canExecute())
 
         val content = scriptFile.readText()
         assertTrue("Script must declare CLI arguments", content.contains("--bg-photo") && content.contains("--output-video"))

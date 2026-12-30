@@ -1,7 +1,7 @@
 # Agile Agentic ASPICE (AAA) Core Governance Rules: aTrainingTracker
 
 **Document ID**: `DOC-GOV-RULES`  
-**Version**: 1.0.63  
+**Version**: 1.0.64  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -44,7 +44,7 @@ These **9 Core Rules** bind all agents under ASPICE 4.0 CL1/CL2 (SYS.2–5, SWE.
 ## Rule 7: Asymmetric Zipper, Models, Testing & Device Policy
 * **Rule 7.1–7.4 (`Separated Review Authorship` — `REQ-PRO-107`)**: Alternate `lane_author` (`agent1`) and `lane_reviewer` (`agent2`); never self-audit or fuse handoffs; rotate Epic pairs after 3 tickets; replace errored subagents; stage docs `<= 60–80` lines. Run 3 disjoint-Epic lanes with `<= 1` (`1-of-3 Process-Lane` cap) on Process/Governance/Tooling Epics when product tickets exist in `447`. Models: `"flash"` (`M530`) for `tier-c`/routine `tier-b` S1–5; `"pro"` (`M562`) for routine `tier-b` S6; strictly `"inherit"` (`M532`) for `tier-a`, complex, graphical, and S6 Bounce 2–5.
 * **Rule 7.5 (Two-Tier Testing)**: Tier 1 runs `./gradlew :app:testDebugUnitTest --rerun --tests <Modified>` (never `--rerun-tasks`); reuse Gate 4 evidence on unchanged SHA; `TranslationParityTest` only if `strings*.xml` changed; Kover only on `-PenableKover=true`/`kover*`. Ceremony 2: **Fast Merge-Safety Gate** (`01_Früh`/`03_Nacht` <= 24h: compile + `verify_requirement_governance.py` + `check_static_analysis_baselines.py --require-pmd`) vs. **Daily Tier-2 Gate** (`02_Spät`/`> 24h`: cumulative `app/` `:app:lintDebug -PskipTestSourceLint=true` + contract/integration/touched + Python tests; block `02_Spät` failures, `file-process-escape` for pre-existing escapes). Full suite runs weekly & on releases.
-* **Rule 7.6–7.10 (`Two-Tier Device Policy` — `REQ-TST-004`)**: Agents test exclusively on `emulator-5554` (`agent_emulator.py ensure`/`exec`) in S1–6; never deploy to physical phones mid-`Schicht` or synthesize HW results. Field `SYS.5` -> `454`; PO actions -> `453`. Ceremony 2 installs `:app:assemblePlayDebug` on `Pixel 10`; triage `debug_hprof`/`debug_heap` (`ATT-235`) and archive `files/raw_sensor/*.csv.gz`. Never `adb uninstall`/`pm clear` without confirmation + `.attbackup`. Dispatch ends Coordinator turn; zero peer subagent messaging; one `1200s` watchdog; terminate subagents post-completion.
+* **Rule 7.6–7.10 (`Two-Tier Device Policy` — `REQ-TST-004`)**: Agents test exclusively on `emulator-5554` (`device_testing/agent_emulator.py ensure`/`exec`) in S1–6; never deploy to physical phones mid-`Schicht` or synthesize HW results. Field `SYS.5` -> `454`; PO actions -> `453`. Ceremony 2 installs `:app:assemblePlayDebug` on `Pixel 10`; triage `debug_hprof`/`debug_heap` (`ATT-235`) and archive `files/raw_sensor/*.csv.gz`. Never `adb uninstall`/`pm clear` without confirmation + `.attbackup`. Dispatch ends Coordinator turn; zero peer subagent messaging; one `1200s` watchdog; terminate subagents post-completion.
 
 ## Rule 8: Atomic Commits, Risk Tiers, Visual Quality & Anti-Bloat Cap
 * **Rule 8.1 & Rule 8.2**: Use `submit-stage`/`gate-verdict`. Squash onto `sprint/<SCHICHT>` strictly post-S6 `PASS` via `--merge-ticket` (auto-deleting `feature/<KEY>*`/`review/<KEY>*`); prune merged branches at Ceremony 2.
@@ -66,3 +66,4 @@ These **9 Core Rules** bind all agents under ASPICE 4.0 CL1/CL2 (SYS.2–5, SWE.
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.63` | 2026-12-30 | Lane 3 Author (`--as agent1`) | `ATT-10410` | Condensed rulebook (`111.3 KB -> <= 15 KB`) keeping all 9 Core Rules, CL1/CL2, Wave 1.1–1.3 & KW52 invariants; installed `Rule 8.10` 3-Strikes, `<= 10` scripts / `<= 25,000` LoC cap & `tools/` Testing Policy; archived `v1.0.0`–`v1.0.62` in `docs/engineering/rule_history_archive.md`. |
+| `1.0.64` | 2026-12-30 | Lane 3 (`agent1`) | `ATT-10407` | Pointed Rule 7.6 `agent_emulator.py` to `device_testing/`. |

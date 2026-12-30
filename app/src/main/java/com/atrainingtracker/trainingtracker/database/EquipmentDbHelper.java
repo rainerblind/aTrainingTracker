@@ -348,7 +348,10 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         SQLiteDatabase db = this.getWritableDatabase();
         ContentValues values = new ContentValues();
         values.put(RETIRED, isRetired ? 1 : 0);
-        db.update(EQUIPMENT, values, C_ID + "=?", new String[]{String.valueOf(id)});
+        int updated = db.update(EQUIPMENT, values, C_ID + "=?", new String[]{String.valueOf(id)});
+        if (updated > 0) {
+            EquipmentMutationNotifier.notifyEquipmentLinksChanged(null);
+        }
     }
 
     public boolean isEquipmentRetired(long id) {
@@ -801,7 +804,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         String query = "SELECT " + LINKS + "." + WHEEL_POSITION +
                 " FROM " + LINKS +
                 " INNER JOIN " + EQUIPMENT + " ON " + LINKS + "." + EQUIPMENT_ID + " = " + EQUIPMENT + "." + C_ID +
-                " WHERE " + LINKS + "." + ANT_DEVICE_ID + "=? AND " + EQUIPMENT + "." + RETIRED + "=0" +
+                " WHERE " + LINKS + "." + ANT_DEVICE_ID + "=? AND (" + EQUIPMENT + "." + RETIRED + " IS NULL OR " + EQUIPMENT + "." + RETIRED + "=0)" +
                 " LIMIT 1";
         try (Cursor cursor = db.rawQuery(query, new String[]{String.valueOf(antDeviceId)})) {
             if (cursor != null && cursor.moveToFirst()) {
@@ -1014,7 +1017,10 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                 if (DEBUG) Log.d(TAG, "got some linked equipment");
                 int equipmentIdCol = linkCursor.getColumnIndex(EQUIPMENT_ID);
                 do {
-                    int equipmentId = equipmentIdCol != -1 ? linkCursor.getInt(equipmentIdCol) : -1;
+                    long equipmentId = equipmentIdCol != -1 ? linkCursor.getLong(equipmentIdCol) : -1L;
+                    if (equipmentId <= 0L) {
+                        continue;
+                    }
 
                     try (Cursor equipmentCursor = db.query(EQUIPMENT,
                             null,
@@ -1031,7 +1037,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                             if (DEBUG) Log.d(TAG, "adding " + name);
                             equipmentList.add(name);
                         } else {
-                            Log.e(TAG, "ERROR: more than one name to one equipment id!");
+                            Log.w(TAG, "Linked equipment id " + equipmentId + " not found in " + EQUIPMENT);
                         }
                     }
                 } while (linkCursor.moveToNext());
@@ -1418,6 +1424,10 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         ContentValues values = new ContentValues();
         values.putNull(STRAVA_ID);
         values.putNull(STRAVA_NAME);
-        return db.update(EQUIPMENT, values, null, null);
+        int updated = db.update(EQUIPMENT, values, null, null);
+        if (updated > 0) {
+            EquipmentMutationNotifier.notifyEquipmentLinksChanged(null);
+        }
+        return updated;
     }
 }

@@ -25,11 +25,18 @@ import android.database.sqlite.SQLiteOpenHelper
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager.SportTypeDbHelper
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager.KnownLocationsDbHelper
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager.LapsDbHelper
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager.RoutesDbHelper
 import com.atrainingtracker.trainingtracker.database.TrackingViewsDatabaseManager.TrackingViewsDbHelper
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager.WorkoutClusterContract
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager.WorkoutClusterDbHelper
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDbHelper
+import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrDbHelper
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.After
@@ -56,10 +63,8 @@ class SqliteSchemaParityContractTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        setStaticField(TrainingApplication::class.java, "cAppContext", context)
-        setStaticField(
-            TrainingApplication::class.java,
-            "cSharedPreferences",
+        TrainingApplication.setAppContextForTesting(context)
+        TrainingApplication.setSharedPreferencesForTesting(
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         )
     }
@@ -67,8 +72,8 @@ class SqliteSchemaParityContractTest {
     @After
     fun tearDown() {
         SettingsDataStore.setInstanceForTesting(null)
-        setStaticField(TrainingApplication::class.java, "cAppContext", null)
-        setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
+        TrainingApplication.setAppContextForTesting(null)
+        TrainingApplication.setSharedPreferencesForTesting(null)
         createdDbNames.forEach { name ->
             try {
                 context.deleteDatabase(name)
@@ -78,20 +83,18 @@ class SqliteSchemaParityContractTest {
         createdDbNames.clear()
     }
 
-    private fun setStaticField(clazz: Class<*>, fieldName: String, value: Any?) {
-        try {
-            val field = clazz.getDeclaredField(fieldName)
-            field.isAccessible = true
-            field.set(null, value)
-        } catch (_: Exception) {
-        }
-    }
-
     private fun openEmptyDb(name: String): SQLiteDatabase {
         createdDbNames.add(name)
         context.deleteDatabase(name)
         return context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null)
     }
+
+    private data class ColumnSignature(
+        val type: String,
+        val notNull: Boolean,
+        val defaultValue: String?,
+        val isPrimaryKey: Boolean
+    )
 
     private fun normalizeType(type: String): String = when (type.uppercase().trim()) {
         "INT" -> "INTEGER"
@@ -99,7 +102,12 @@ class SqliteSchemaParityContractTest {
         else -> type.uppercase().trim()
     }
 
-    private fun collectTableColumns(db: SQLiteDatabase): Map<String, Map<String, String>> {
+    private fun normalizeDefaultValue(defaultValue: String?): String? {
+        val trimmed = defaultValue?.trim() ?: return null
+        return if (trimmed.equals("NULL", ignoreCase = true)) null else trimmed
+    }
+
+    private fun collectTableColumns(db: SQLiteDatabase): Map<String, Map<String, ColumnSignature>> {
         val tables = mutableListOf<String>()
         db.rawQuery(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata' ORDER BY name",
@@ -110,15 +118,16 @@ class SqliteSchemaParityContractTest {
             }
         }
 
-        val schema = sortedMapOf<String, Map<String, String>>()
+        val schema = sortedMapOf<String, Map<String, ColumnSignature>>()
         for (table in tables) {
-            val cols = sortedMapOf<String, String>()
-            db.rawQuery("PRAGMA table_info(\"$table\")", null).use { cursor ->
-                val nameIdx = cursor.getColumnIndexOrThrow("name")
-                val typeIdx = cursor.getColumnIndexOrThrow("type")
-                while (cursor.moveToNext()) {
-                    cols[cursor.getString(nameIdx)] = normalizeType(cursor.getString(typeIdx))
-                }
+            val cols = sortedMapOf<String, ColumnSignature>()
+            for (info in SqliteSchemaUtils.getTableColumnInfos(db, table)) {
+                cols[info.name] = ColumnSignature(
+                    type = normalizeType(info.type),
+                    notNull = info.notNull,
+                    defaultValue = normalizeDefaultValue(info.defaultValue),
+                    isPrimaryKey = info.isPrimaryKey
+                )
             }
             schema[table] = cols
         }
@@ -193,7 +202,7 @@ class SqliteSchemaParityContractTest {
                     ${LapsDatabaseManager.Laps.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
                     ${LapsDatabaseManager.Laps.WORKOUT_ID} INTEGER,
                     ${LapsDatabaseManager.Laps.LAP_NR} INTEGER,
-                    ${LapsDatabaseManager.Laps.TIME_START} TEXT,
+                    ${LapsDatabaseManager.Laps.TIME_START} DATETIME DEFAULT CURRENT_TIMESTAMP,
                     ${LapsDatabaseManager.Laps.TIME_TOTAL_s} INTEGER,
                     ${LapsDatabaseManager.Laps.DISTANCE_TOTAL_m} REAL,
                     ${LapsDatabaseManager.Laps.SPEED_AVERAGE_mps} REAL
@@ -267,14 +276,27 @@ class SqliteSchemaParityContractTest {
     fun testRoutesDbHelper_onCreateAndOnUpgradeParity_TST_DAT_032() {
         val helper = RoutesDbHelper(context)
         assertSchemaParity(
-            label = "routes",
+            label = "routes_v5_to_latest",
             helper = helper,
-            initialVersion = 10,
+            initialVersion = 5,
             targetVersion = RoutesDbHelper.DB_VERSION
         ) { db ->
-            // Seed v10 tables using onCreate then drop the v11 index so v10 -> v11 upgrade recreates it symmetrically
-            helper.onCreate(db)
-            db.execSQL("DROP INDEX IF EXISTS idx_route_points_route_id")
+            db.execSQL(
+                """
+                CREATE TABLE ${RoutesDatabaseManager.RouteContract.TABLE_ROUTES} (
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_EXTERNAL_ID} TEXT,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_NAME} TEXT,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_DISTANCE} REAL,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_ELEVATION_GAIN} REAL,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_SPORT_TYPE} TEXT,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_SOURCE} TEXT,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_IS_SELECTED} INTEGER,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_DESCRIPTION} TEXT
+                )
+                """.trimIndent()
+            )
+            db.execSQL(RoutesDatabaseManager.RouteContract.CREATE_TABLE_ROUTE_POINTS)
         }
     }
 
@@ -319,12 +341,13 @@ class SqliteSchemaParityContractTest {
         val helper = TrackingViewsDbHelper(context)
         createdDbNames.add(TrackingViewsDbHelper.DB_NAME)
         assertSchemaParity(
-            label = "tracking_views",
+            label = "tracking_views_v9_to_latest",
             helper = helper,
-            initialVersion = TrackingViewsDbHelper.DB_VERSION - 1,
+            initialVersion = 9,
             targetVersion = TrackingViewsDbHelper.DB_VERSION
         ) { db ->
-            helper.onCreate(db)
+            db.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_VIEWS_TABLE_V9)
+            db.execSQL(TrackingViewsLegacySchemaFixtures.CREATE_LAYOUTS_TABLE_V8)
         }
     }
 
@@ -650,6 +673,220 @@ class SqliteSchemaParityContractTest {
                 )
                 """.trimIndent()
             )
+        }
+    }
+
+    @Test
+    fun testWorkoutSamplesDbHelper_onCreateAndOnUpgradeParity_TST_DAT_032() {
+        val helper = WorkoutSamplesDbHelper(context)
+        assertSchemaParity(
+            label = "workout_samples",
+            helper = helper,
+            initialVersion = 1,
+            targetVersion = WorkoutSamplesDbHelper.DB_VERSION
+        ) { _ -> }
+    }
+
+    @Test
+    fun testWorkoutClusterDbHelper_onCreateAndOnUpgradeV1ToLatestParity_TST_DAT_032() {
+        val helper = WorkoutClusterDbHelper(context)
+        assertSchemaParity(
+            label = "workout_clusters_v1_to_latest",
+            helper = helper,
+            initialVersion = 1,
+            targetVersion = WorkoutClusterDatabaseManager.DB_VERSION
+        ) { db ->
+            db.execSQL(
+                """
+                CREATE TABLE ${WorkoutClusterContract.TABLE_NAME} (
+                    ${android.provider.BaseColumns._ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ${WorkoutClusterContract.COLUMN_NAME} TEXT,
+                    ${WorkoutClusterContract.COLUMN_PROBABLE_SPORT_ID} INTEGER,
+                    ${WorkoutClusterContract.COLUMN_START_LAT} REAL,
+                    ${WorkoutClusterContract.COLUMN_START_LNG} REAL,
+                    ${WorkoutClusterContract.COLUMN_END_LAT} REAL,
+                    ${WorkoutClusterContract.COLUMN_END_LNG} REAL,
+                    ${WorkoutClusterContract.COLUMN_MAX_DISP_LAT} REAL,
+                    ${WorkoutClusterContract.COLUMN_MAX_DISP_LNG} REAL,
+                    ${WorkoutClusterContract.COLUMN_REF_DISTANCE} REAL,
+                    ${WorkoutClusterContract.COLUMN_HIT_COUNT} INTEGER
+                )
+                """.trimIndent()
+            )
+        }
+    }
+
+    @Test
+    fun testKnownLocationsDbHelper_onCreateAndOnUpgradeV4ToLatestParity_TST_DAT_032() {
+        val helper = KnownLocationsDbHelper(context)
+        assertSchemaParity(
+            label = "known_locations_v4_to_latest",
+            helper = helper,
+            initialVersion = 4,
+            targetVersion = KnownLocationsDbHelper.DB_VERSION
+        ) { db ->
+            db.execSQL(
+                """
+                CREATE TABLE ${KnownLocationsDbHelper.TABLE} (
+                    ${KnownLocationsDbHelper.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ${KnownLocationsDbHelper.NAME} text,
+                    ${KnownLocationsDbHelper.EXTREMA_TYPE} text,
+                    ${KnownLocationsDbHelper.ALTITUDE} real,
+                    ${KnownLocationsDbHelper.LONGITUDE} real,
+                    ${KnownLocationsDbHelper.LATITUDE} real,
+                    ${KnownLocationsDbHelper.RADIUS} int,
+                    ${KnownLocationsDbHelper.HIT_COUNT} int
+                )
+                """.trimIndent()
+            )
+        }
+    }
+
+    @Test
+    fun testClimbsDbHelper_onCreateAndOnUpgradeParity_TST_DAT_032() {
+        val helper = ClimbsDbHelper(context)
+        assertSchemaParity(
+            label = "climbs",
+            helper = helper,
+            initialVersion = 1,
+            targetVersion = ClimbsDbHelper.DATABASE_VERSION
+        ) { db ->
+            helper.onCreate(db)
+        }
+    }
+
+    @Test
+    fun testElevationCacheDbHelper_onCreateAndOnUpgradeParity_TST_DAT_032() {
+        val helper = ElevationCacheDbHelper(context)
+        assertSchemaParity(
+            label = "elevation_cache",
+            helper = helper,
+            initialVersion = 1,
+            targetVersion = ElevationCacheDbHelper.DB_VERSION
+        ) { db ->
+            helper.onCreate(db)
+        }
+    }
+
+    @Test
+    fun testAthleteMetricsDbHelper_onCreateAndOnUpgradeV1ToLatestParity_TST_DAT_032() {
+        val helper = AthleteMetricsDbHelper(context)
+        assertSchemaParity(
+            label = "athlete_metrics_v1_to_latest",
+            helper = helper,
+            initialVersion = 1,
+            targetVersion = AthleteMetricsDbHelper.DB_VERSION
+        ) { db ->
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS ${AthleteMetricsDbHelper.TABLE_HISTORY} (
+                    ${AthleteMetricsDbHelper.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ${AthleteMetricsDbHelper.TIMESTAMP_MS} INTEGER NOT NULL,
+                    ${AthleteMetricsDbHelper.METRIC_TYPE} TEXT NOT NULL,
+                    ${AthleteMetricsDbHelper.VALUE} REAL NOT NULL CHECK(${AthleteMetricsDbHelper.VALUE} > 0)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE INDEX IF NOT EXISTS idx_athlete_metrics_type_time
+                ON ${AthleteMetricsDbHelper.TABLE_HISTORY} (
+                    ${AthleteMetricsDbHelper.METRIC_TYPE},
+                    ${AthleteMetricsDbHelper.TIMESTAMP_MS} DESC,
+                    ${AthleteMetricsDbHelper.C_ID} DESC
+                )
+                """.trimIndent()
+            )
+        }
+    }
+
+    @Test
+    fun testHrvReadinessDbHelper_onCreateAndOnUpgradeV1ToLatestParity_TST_DAT_032() {
+        val helper = HrvReadinessDbHelper(context)
+        assertSchemaParity(
+            label = "hrv_readiness_v1_to_latest",
+            helper = helper,
+            initialVersion = 1,
+            targetVersion = HrvReadinessDbHelper.DB_VERSION
+        ) { db ->
+            db.execSQL(
+                """
+                CREATE TABLE ${HrvReadinessDbHelper.TABLE_HRV_READINESS} (
+                    ${HrvReadinessDbHelper.COLUMN_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ${HrvReadinessDbHelper.COLUMN_TIMESTAMP_MS} INTEGER NOT NULL,
+                    ${HrvReadinessDbHelper.COLUMN_DATE_ISO} TEXT NOT NULL,
+                    ${HrvReadinessDbHelper.COLUMN_TIMEZONE_ID} TEXT NOT NULL,
+                    ${HrvReadinessDbHelper.COLUMN_RESTING_HR_BPM} INTEGER,
+                    ${HrvReadinessDbHelper.COLUMN_RMSSD_MS} REAL,
+                    ${HrvReadinessDbHelper.COLUMN_LN_RMSSD} REAL,
+                    ${HrvReadinessDbHelper.COLUMN_HRV_SCORE_100} REAL,
+                    ${HrvReadinessDbHelper.COLUMN_SDNN_MS} REAL,
+                    ${HrvReadinessDbHelper.COLUMN_ARTIFACT_RATE_PCT} REAL,
+                    ${HrvReadinessDbHelper.COLUMN_DURATION_SEC} INTEGER,
+                    ${HrvReadinessDbHelper.COLUMN_POSTURE} TEXT NOT NULL,
+                    ${HrvReadinessDbHelper.COLUMN_IS_PRIMARY_FOR_DAY} INTEGER NOT NULL DEFAULT 0,
+                    ${HrvReadinessDbHelper.COLUMN_NOTES} TEXT
+                )
+                """.trimIndent()
+            )
+            db.execSQL(HrvReadinessDbHelper.CREATE_INDEX_DATE_POSTURE)
+            db.execSQL(HrvReadinessDbHelper.CREATE_INDEX_TIMESTAMP)
+        }
+    }
+
+    @Test
+    fun testWorkoutRrDbHelper_onCreateAndOnUpgradeV1ToLatestParity_TST_DAT_032() {
+        val helper = WorkoutRrDbHelper(context)
+        assertSchemaParity(
+            label = "workout_rr_v1_to_latest",
+            helper = helper,
+            initialVersion = 1,
+            targetVersion = WorkoutRrDbHelper.DB_VERSION
+        ) { db ->
+            db.execSQL(WorkoutRrDbHelper.CREATE_TABLE_WORKOUT_RR)
+            db.execSQL(
+                "CREATE INDEX idx_workout_rr_workout_beat ON ${WorkoutRrDbHelper.TABLE_WORKOUT_RR} " +
+                    "(${WorkoutRrDbHelper.COLUMN_WORKOUT_ID}, ${WorkoutRrDbHelper.COLUMN_BEAT_INDEX})"
+            )
+            db.execSQL(WorkoutRrDbHelper.CREATE_INDEX_WORKOUT_TS)
+            db.execSQL(
+                "INSERT INTO ${WorkoutRrDbHelper.TABLE_WORKOUT_RR} " +
+                    "(workout_id, beat_index, beat_timestamp_ms, rr_ms) VALUES (1, 0, 1000, 820.0)"
+            )
+            db.execSQL(
+                "INSERT INTO ${WorkoutRrDbHelper.TABLE_WORKOUT_RR} " +
+                    "(workout_id, beat_index, beat_timestamp_ms, rr_ms) VALUES (1, 0, 1000, 825.0)"
+            )
+        }
+        val upgradedVerify = openEmptyDb("verify_workout_rr_v2_unique.db")
+        try {
+            upgradedVerify.execSQL(WorkoutRrDbHelper.CREATE_TABLE_WORKOUT_RR)
+            upgradedVerify.execSQL(
+                "CREATE INDEX idx_workout_rr_workout_beat ON ${WorkoutRrDbHelper.TABLE_WORKOUT_RR} " +
+                    "(${WorkoutRrDbHelper.COLUMN_WORKOUT_ID}, ${WorkoutRrDbHelper.COLUMN_BEAT_INDEX})"
+            )
+            upgradedVerify.execSQL(WorkoutRrDbHelper.CREATE_INDEX_WORKOUT_TS)
+            upgradedVerify.execSQL(
+                "INSERT INTO ${WorkoutRrDbHelper.TABLE_WORKOUT_RR} " +
+                    "(workout_id, beat_index, beat_timestamp_ms, rr_ms) VALUES (1, 0, 1000, 820.0)"
+            )
+            upgradedVerify.execSQL(
+                "INSERT INTO ${WorkoutRrDbHelper.TABLE_WORKOUT_RR} " +
+                    "(workout_id, beat_index, beat_timestamp_ms, rr_ms) VALUES (1, 0, 1000, 825.0)"
+            )
+            upgradedVerify.version = 1
+            helper.onUpgrade(upgradedVerify, 1, WorkoutRrDbHelper.DB_VERSION)
+            assertTrue(isIndexUnique(upgradedVerify, WorkoutRrDbHelper.TABLE_WORKOUT_RR, "idx_workout_rr_workout_beat"))
+            upgradedVerify.rawQuery(
+                "SELECT COUNT(*) FROM ${WorkoutRrDbHelper.TABLE_WORKOUT_RR} WHERE workout_id = 1 AND beat_index = 0",
+                null
+            ).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(1, c.getInt(0))
+            }
+        } finally {
+            upgradedVerify.close()
+            helper.close()
         }
     }
 }

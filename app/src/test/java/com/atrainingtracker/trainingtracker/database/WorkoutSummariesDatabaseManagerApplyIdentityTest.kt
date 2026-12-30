@@ -42,7 +42,7 @@ class WorkoutSummariesDatabaseManagerApplyIdentityTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        setStaticField(TrainingApplication::class.java, "cAppContext", context)
+        TrainingApplication.setAppContextForTesting(context)
         DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         context.deleteDatabase(WorkoutSummariesDbHelper.DB_NAME)
@@ -54,13 +54,7 @@ class WorkoutSummariesDatabaseManagerApplyIdentityTest {
         DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
         context.deleteDatabase(WorkoutSummariesDbHelper.DB_NAME)
-        setStaticField(TrainingApplication::class.java, "cAppContext", null)
-    }
-
-    private fun setStaticField(clazz: Class<*>, fieldName: String, value: Any?) {
-        val field = clazz.getDeclaredField(fieldName)
-        field.isAccessible = true
-        field.set(null, value)
+        TrainingApplication.setAppContextForTesting(null)
     }
 
     private fun insertSummaryRow(fileBaseName: String, uploadToStrava: Int?, omitUploadColumn: Boolean = false): Long {

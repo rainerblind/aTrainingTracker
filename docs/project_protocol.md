@@ -1,11 +1,11 @@
 # Agile Agentic ASPICE (AAA) Protocol & Architecture Pointer: aTrainingTracker
 
 **Document ID**: `DOC-GOV-PROTOCOL`  
-**Version**: 1.0.7  
+**Version**: 1.0.8  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 Agile Agentic ASPICE (AAA) operationalizes Automotive SPICE for autonomous AI pair-programming agents across three core pillars *(adopted permanently in **Lean AAA v2 / `aaa-v2`** form per PO-approved evaluation [`docs/management/lean_aaa_v2_evaluation.md`](management/lean_aaa_v2_evaluation.md), `ATT-9548`, `2026-12-06`)*:
 1. **Intentional Engineering Tripwires (*Stolpersteine*)**: Risk-tiered quality controls (`tier-a` full deliverables + independent Gate 3 `[Impl-Plan]` + second-vendor Stage 6; `tier-b` single combined ticket doc + automated gate + Stage 6; `tier-c` tests + automated gate + Stage 6), automated SHA-256 machine evidence bundles (`tools/auto_gate.py`), bidirectional requirement/test traceability (`REQ-XXX` $\leftrightarrow$ `TST-XXX`), Chesterton's Fence archaeology (`REQ-PRO-022`), and independent Stage 6 Cold Final Review + weekly dual-vendor audits prevent autonomous agents from taking unverified shortcuts.
@@ -90,7 +90,7 @@ Source: independent dual-vendor ASPICE 4.0 re-assessment (`ATT-10050` / `ATT-954
 
 ## Two-Tier Device Verification Policy (ATT-6506 / REQ-TST-004)
 To ensure 24/7 autonomous agent execution without disrupting the Product Owner's physical daily driver smartphone (`Pixel 10`), a strict Two-Tier Device Policy is enforced across all tooling and governance:
-1. **In-Sprint Per-Ticket Validation (Phase 2, Stages 1–5)**: Autonomous agents execute on-device verification exclusively against an emulated device (`emulator-5554`, `Pixel_8_Android_15` via `tools/agent_emulator.py`). Desk simulation tools (`fake_gps.py`, `simulate_kill.py`, `replay_workout.py`) enforce physical phone guardrails and abort if targeting physical USB hardware in agent mode.
+1. **In-Sprint Per-Ticket Validation (Phase 2, Stages 1–5)**: Autonomous agents execute on-device verification exclusively against an emulated device (`emulator-5554`, `Pixel_8_Android_15` via `device_testing/agent_emulator.py`). Desk simulation tools (`fake_gps.py`, `simulate_kill.py`, `replay_workout.py`) enforce physical phone guardrails and abort if targeting physical USB hardware in agent mode.
 2. **Full-Sprint Integrated Evaluation (Ceremony 2, Sprint Review)**: The integrated beta build on `sprint/<SPRINT_NAME>` is built and verified on the **real physical phone** (`Pixel 10`, `ANDROID_SERIAL=<physical_serial> ./gradlew installDebug`), guaranteeing real hardware validation before sprint completion.
 
 ## Problem Resolution & Commit Hygiene (`SUP.9` / `REQ-PRO-121`)
@@ -110,3 +110,4 @@ To ensure 24/7 autonomous agent execution without disrupting the Product Owner's
 | `1.0.4` | 2026-12-06 | Workflow Architect (`Interactive-PO`) & Rainer Blind (PO) | `ATT-9548` | Interactive-PO: recorded permanent **Keep & Adjust** adoption of Lean AAA v2 (`docs/management/lean_aaa_v2_evaluation.md`) and refreshed Assessed Capability Profile to the `2026-12-05` independent Claude Opus 5.5 High re-assessment (`2026-12-04_claude_aspice_audit.md` / `ATT-10050`), preserving truthful strict ratings (`9/15` CL 1, `0/15` CL 2; `SYS.4`/`SWE.5` CL 1 candidates) and updating remaining blockers. |
 | `1.0.5` | 2026-12-10 | Review & Method Coordinator (`Interactive-PO`) & Rainer Blind (PO) | `ATT-9549` | Interactive-PO: aligned 5-Layer Swiss Cheese and Level 1–2 Governance Matrix wording with Lean AAA v2 (`aaa-v2`) empirical findings and added measured baseline-vs-v2 scorecard & dual-vendor Gemini-vs-Claude rating offset case study citing `ATT-9548` / `ATT-9502` / `ATT-10050`. |
 | `1.0.6` | 2026-12-10 | Review & Method Coordinator (`Interactive-PO`) & Rainer Blind (PO) | `ATT-8499` | Interactive-PO: linked `docs/management/schichtbetrieb.md` and `.agents/skills/schicht-orchestrator/SKILL.md` into the Höchstmaß architecture pointer, formalizing `AAA+` (*Automatic Agile Agentic ASPICE*), the 4-stage progressive adoption ladder, and the canonical persistent Schichtbuch. |
+| `1.0.8` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Updated `agent_emulator.py` path from `tools/` to `device_testing/` (`REQ-PRO-192`). |

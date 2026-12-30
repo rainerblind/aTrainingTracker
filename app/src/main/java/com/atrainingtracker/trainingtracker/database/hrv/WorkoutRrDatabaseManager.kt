@@ -63,8 +63,19 @@ class WorkoutRrDatabaseManager private constructor(context: Context) {
         @JvmStatic
         @VisibleForTesting
         fun resetForTesting(newInstance: WorkoutRrDatabaseManager? = null) {
-            instance = newInstance
+            val previous = synchronized(this) {
+                instance.also { instance = newInstance }
+            }
+            if (previous != null && previous !== newInstance) {
+                runCatching { previous.close() }
+            }
         }
+    }
+
+    /** Closes the underlying [WorkoutRrDbHelper] and releases any open SQLite handle. */
+    @Synchronized
+    fun close() {
+        runCatching { dbHelper.close() }
     }
 
     /**
@@ -94,7 +105,12 @@ class WorkoutRrDatabaseManager private constructor(context: Context) {
                     stmt.bindDouble(4, interval.rrMs.toDouble())
                     stmt.bindLong(5, interval.artifactFlag.toLong())
                     stmt.bindLong(6, interval.gapBeats.toLong())
-                    stmt.executeInsert()
+                    val rowId = stmt.executeInsert()
+                    if (rowId == -1L) {
+                        throw android.database.sqlite.SQLiteException(
+                            "Failed to insert RR interval for workout=${interval.workoutId}, beat=${interval.beatIndex}"
+                        )
+                    }
                     count++
                 }
             }

@@ -6352,6 +6352,115 @@ class TestAtt10282ControlPlaneAndDiscoveryHardening(unittest.TestCase):
             replay_sel["android_tests"],
         )
 
+    @tst("TST-PRO-192.3")
+    def test_att_10407_device_testing_python_change_and_reverse_dep_discovery(self):
+        """ATT-10407 / TST-PRO-192.3: auto_gate detects device_testing/*.py changes and selects dependent tests."""
+        self.assertTrue(auto_gate.has_python_changes(["device_testing/agent_emulator.py"], repo_root=REPO_ROOT))
+        sel_emu = auto_gate.select_dependent_tests(["device_testing/agent_emulator.py"], repo_root=REPO_ROOT)
+        self.assertIn("device_testing/test_agent_emulator.py", sel_emu["python_tests"])
+        sel_hr = auto_gate.select_dependent_tests(["device_testing/ble_hr_simulator.py"], repo_root=REPO_ROOT)
+        self.assertIn("device_testing/test_ble_hr_simulator.py", sel_hr["python_tests"])
+        self.assertIn("device_testing/test_replay_workout.py", sel_hr["python_tests"])
+
+
+class TestATT11028IsolatedHeavySuiteTimeoutFloor(unittest.TestCase):
+    """ATT-11028 / TST-PRO-193.2: ISOLATED_HEAVY_SUITES 2400s timeout floor, env override, TimeoutExpired->124, and --cmd-timeout CLI."""
+
+    SLOW_FQCN = "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest"
+
+    @tst("TST-PRO-193.2")
+    def test_resolve_android_batch_timeout_floor_and_env_override(self):
+        import io
+        regular = ["com.example.AlphaTest", "com.example.BetaTest"]
+        heavy = [self.SLOW_FQCN]
+
+        self.assertEqual(auto_gate.DEFAULT_ANDROID_BATCH_TIMEOUT_SEC, 1800)
+        self.assertEqual(auto_gate.ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC, 2400)
+
+        # Default timeouts: 1800s regular vs 2400s isolated heavy suite
+        self.assertEqual(auto_gate.resolve_android_batch_timeout(regular, env={}), 1800)
+        self.assertEqual(auto_gate.resolve_android_batch_timeout(heavy, env={}), 2400)
+
+        # Lower --cmd-timeout (1500s) stays 1500s on regular batches but raises to 2400s on heavy batch
+        self.assertEqual(auto_gate.resolve_android_batch_timeout(regular, cmd_timeout=1500, env={}), 1500)
+        self.assertEqual(auto_gate.resolve_android_batch_timeout(heavy, cmd_timeout=1500, env={}), 2400)
+
+        # Higher --cmd-timeout (3600s) is preserved for both
+        self.assertEqual(auto_gate.resolve_android_batch_timeout(regular, cmd_timeout=3600, env={}), 3600)
+        self.assertEqual(auto_gate.resolve_android_batch_timeout(heavy, cmd_timeout=3600, env={}), 3600)
+
+        # Positive env override raises floor; malformed/non-positive env falls back safely to 2400s
+        env_key = auto_gate.ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_ENV
+        self.assertEqual(auto_gate.resolve_android_batch_timeout(heavy, cmd_timeout=1500, env={env_key: "3000"}), 3000)
+        self.assertEqual(auto_gate.resolve_android_batch_timeout(regular, cmd_timeout=1500, env={env_key: "3000"}), 1500)
+        for bad_val in ("not-a-number", "0", "-50", "inf", "nan"):
+            with patch("sys.stderr", io.StringIO()) as err_buf:
+                self.assertEqual(auto_gate.resolve_android_batch_timeout(heavy, env={env_key: bad_val}), 2400)
+            self.assertIn("WARNING", err_buf.getvalue())
+
+        # Validation rejects cmd_timeout < 1
+        with self.assertRaises(ValueError):
+            auto_gate.resolve_android_batch_timeout(regular, cmd_timeout=0, env={})
+
+    @tst("TST-PRO-193.2")
+    def test_run_android_tests_applies_batch_timeouts_handles_timeout_expired_and_validates_args(self):
+        import io
+        # Empty test_classes early return includes batch_timeouts_sec=[] and validates cmd_timeout < 1
+        empty_res = auto_gate.run_android_tests([], repo_root=REPO_ROOT)
+        self.assertEqual(empty_res.get("batch_timeouts_sec"), [])
+        with self.assertRaises(ValueError):
+            auto_gate.run_android_tests([], repo_root=REPO_ROOT, cmd_timeout=0)
+        with self.assertRaises(ValueError):
+            auto_gate.run_automated_gates("ATT-11028", cmd_timeout=0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(xml_dir, exist_ok=True)
+            seen_timeouts = []
+
+            def fake_run_pass(cmd, cwd, timeout=900):
+                seen_timeouts.append(timeout)
+                # Emit passing JUnit XML for every --tests filter in cmd
+                for idx, tok in enumerate(cmd):
+                    if tok == "--tests" and idx + 1 < len(cmd):
+                        tc = cmd[idx + 1]
+                        with open(os.path.join(xml_dir, f"TEST-{tc}.xml"), "w", encoding="utf-8") as fh:
+                            fh.write(f'<testsuite name="{tc}" tests="1" failures="0" errors="0" skipped="0"><testcase classname="{tc}" name="ok" time="0.1"/></testsuite>')
+                return 0, "", ""
+
+            with patch.dict(os.environ, {}, clear=False), \
+                 patch.object(auto_gate, "_run_cmd", side_effect=fake_run_pass):
+                os.environ.pop(auto_gate.ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_ENV, None)
+                res = auto_gate.run_android_tests(
+                    ["com.example.AlphaTest", self.SLOW_FQCN],
+                    repo_root=tmp,
+                    cmd_timeout=1500,
+                )
+            self.assertTrue(res["passed"])
+            self.assertEqual(seen_timeouts, [1500, 2400])
+            self.assertEqual(res["batch_timeouts_sec"], [1500, 2400])
+
+            # subprocess.TimeoutExpired converts cleanly to rc=124 structured failure
+            def fake_run_timeout(cmd, cwd, timeout=900):
+                raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
+
+            with patch.object(auto_gate, "_run_cmd", side_effect=fake_run_timeout):
+                t_res = auto_gate.run_android_tests([self.SLOW_FQCN], repo_root=tmp, cmd_timeout=1500)
+            self.assertFalse(t_res["passed"])
+            self.assertEqual(t_res["batch_timeouts_sec"], [2400])
+            self.assertTrue(any("timed out after 2400s (rc=124)" in msg for msg in t_res["failing_tests"]))
+
+        # CLI --cmd-timeout parsing threads to run_automated_gates and rejects <= 0
+        with patch.object(auto_gate, "run_automated_gates", return_value={"verdict": "PASS", "checks": [], "ticket_key": "ATT-11028", "risk_tier": "tier-a", "commit_sha": "abc"}) as mock_gate, \
+             patch("sys.stdout", io.StringIO()):
+            rc = auto_gate.main(["--ticket", "ATT-11028", "--tier", "tier-a", "--cmd-timeout", "1500", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(mock_gate.call_args.kwargs.get("cmd_timeout"), 1500)
+        with patch("sys.stderr", io.StringIO()):
+            with self.assertRaises(SystemExit) as cm_cli:
+                auto_gate.main(["--ticket", "ATT-11028", "--cmd-timeout", "0"])
+        self.assertEqual(cm_cli.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

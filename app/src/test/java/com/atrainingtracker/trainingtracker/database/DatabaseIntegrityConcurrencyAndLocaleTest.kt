@@ -99,10 +99,8 @@ class DatabaseIntegrityConcurrencyAndLocaleTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        setStaticField(TrainingApplication::class.java, "cAppContext", context)
-        setStaticField(
-            TrainingApplication::class.java,
-            "cSharedPreferences",
+        TrainingApplication.setAppContextForTesting(context)
+        TrainingApplication.setSharedPreferencesForTesting(
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         )
         resetSingletons()
@@ -132,8 +130,8 @@ class DatabaseIntegrityConcurrencyAndLocaleTest {
             } catch (_: Exception) {
             }
         }
-        setStaticField(TrainingApplication::class.java, "cAppContext", null)
-        setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
+        TrainingApplication.setAppContextForTesting(null)
+        TrainingApplication.setSharedPreferencesForTesting(null)
     }
 
     private fun resetSingletons() {
@@ -143,20 +141,11 @@ class DatabaseIntegrityConcurrencyAndLocaleTest {
         RoutesDatabaseManager.resetForTesting(null)
         ClimbsDatabaseManager.resetForTesting(null)
         ElevationCacheDatabaseManager.resetForTesting(null)
-        setStaticField(KnownLocationsDatabaseManager::class.java, "cInstance", null)
+        KnownLocationsDatabaseManager.resetForTesting(null)
         KnownLocationsDatabaseManager.resetHealingDispatchedForTesting()
         DevicesDatabaseManager.resetForTesting()
         WorkoutClusterDatabaseManager.resetForTesting(null)
         WorkoutClusterRepository.resetForTesting()
-    }
-
-    private fun setStaticField(clazz: Class<*>, fieldName: String, value: Any?) {
-        try {
-            val field = clazz.getDeclaredField(fieldName)
-            field.isAccessible = true
-            field.set(null, value)
-        } catch (_: Exception) {
-        }
     }
 
     // ============================================================================================

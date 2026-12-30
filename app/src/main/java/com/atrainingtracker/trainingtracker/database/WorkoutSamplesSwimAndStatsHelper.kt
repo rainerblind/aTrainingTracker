@@ -124,7 +124,7 @@ internal object WorkoutSamplesSwimAndStatsHelper {
         durationMs: Long,
         turnTimestampsMs: List<Long?>,
         poolLengthM: Double,
-        ensureColumn: (SQLiteDatabase, String, String, String) -> Unit
+        ensureColumn: (SQLiteDatabase, String, String, String) -> Boolean
     ) {
         val sortedTurns = turnTimestampsMs.filterNotNull().filter { it > startTimeMs }.sorted()
         val intervals = ArrayList<SwimInterval>()
@@ -152,7 +152,7 @@ internal object WorkoutSamplesSwimAndStatsHelper {
         durationMs: Long,
         lengthCount: Int,
         poolLengthM: Double,
-        ensureColumn: (SQLiteDatabase, String, String, String) -> Unit
+        ensureColumn: (SQLiteDatabase, String, String, String) -> Boolean
     ) {
         val count = maxOf(1, lengthCount)
         val totalDur = maxOf(MIN_DURATION_MS, durationMs)
@@ -175,13 +175,17 @@ internal object WorkoutSamplesSwimAndStatsHelper {
         durationMs: Long,
         intervals: List<SwimInterval>,
         poolLengthM: Double,
-        ensureColumn: (SQLiteDatabase, String, String, String) -> Unit
+        ensureColumn: (SQLiteDatabase, String, String, String) -> Boolean
     ) {
         if (intervals.isEmpty()) return
 
-        ensureColumn(db, table, SensorType.DISTANCE_m.name, "REAL DEFAULT 0.0")
-        ensureColumn(db, table, SensorType.SPEED_mps.name, "REAL DEFAULT 0.0")
-        ensureColumn(db, table, SensorType.LAP_NR.name, "INTEGER DEFAULT 1")
+        val hasDist = ensureColumn(db, table, SensorType.DISTANCE_m.name, "REAL DEFAULT 0.0")
+        val hasSpeed = ensureColumn(db, table, SensorType.SPEED_mps.name, "REAL DEFAULT 0.0")
+        val hasLap = ensureColumn(db, table, SensorType.LAP_NR.name, "INTEGER DEFAULT 1")
+        if (!hasDist || !hasSpeed || !hasLap) {
+            Log.w(TAG, "Skipping swim kinematics patch for $table: required columns unavailable")
+            return
+        }
 
         db.beginTransaction()
         try {

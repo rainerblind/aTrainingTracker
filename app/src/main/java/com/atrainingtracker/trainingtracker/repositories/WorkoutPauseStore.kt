@@ -148,9 +148,11 @@ internal class WorkoutPauseStore(
             }
         }
 
-    fun closeOpenPausesForUnfinishedWorkouts(endTimeMs: Long): Int =
+    fun closeOpenPausesForUnfinishedWorkouts(endTimeMs: Long, excludeWorkoutId: Long? = null): Int =
         withOpenDb(defaultValue = 0, opName = "closing open pauses for unfinished workouts") { db ->
-            db.inTransaction { closeOpenPauseRows(db, queryOpenPausesForUnfinishedWorkouts(db), endTimeMs) }
+            db.inTransaction {
+                closeOpenPauseRows(db, queryOpenPausesForUnfinishedWorkouts(db, excludeWorkoutId), endTimeMs)
+            }
         }
 
     private fun closeOpenPauseRows(db: SQLiteDatabase, openRows: List<WorkoutPause>, endTimeMs: Long): Int {
@@ -303,15 +305,23 @@ internal class WorkoutPauseStore(
     ): Int = com.atrainingtracker.trainingtracker.database.WorkoutPauseTimelineSyncHelper
         .syncPausesWithSmoothedTimeline(db, workoutId, sampleWallTsMs, sampleDistM, sampleLat, sampleLon)
 
-    private fun queryOpenPausesForUnfinishedWorkouts(db: SQLiteDatabase): List<WorkoutPause> {
+    private fun queryOpenPausesForUnfinishedWorkouts(
+        db: SQLiteDatabase,
+        excludeWorkoutId: Long? = null
+    ): List<WorkoutPause> {
         val rows = ArrayList<WorkoutPause>()
         val summaries = WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE
         val cid = WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID
         val fin = WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED
-        val where = "${WorkoutPauseSchema.END_TIME_MS} IS NULL AND ${WorkoutPauseSchema.WORKOUT_ID} IN " +
-            "(SELECT $cid FROM $summaries WHERE $fin IS NULL OR $fin = 0)"
+        val hasExclude = excludeWorkoutId != null && excludeWorkoutId > 0L
+        val where = buildString {
+            append("${WorkoutPauseSchema.END_TIME_MS} IS NULL AND ${WorkoutPauseSchema.WORKOUT_ID} IN ")
+            append("(SELECT $cid FROM $summaries WHERE $fin IS NULL OR $fin = 0)")
+            if (hasExclude) append(" AND ${WorkoutPauseSchema.WORKOUT_ID} != ?")
+        }
+        val args = if (hasExclude) arrayOf(excludeWorkoutId.toString()) else null
         val orderBy = "${WorkoutPauseSchema.START_TIME_MS} ASC"
-        db.query(WorkoutPauseSchema.TABLE, null, where, null, null, null, orderBy).use { c ->
+        db.query(WorkoutPauseSchema.TABLE, null, where, args, null, null, orderBy).use { c ->
             while (c.moveToNext()) rows.add(readCursorRow(c))
         }
         return rows

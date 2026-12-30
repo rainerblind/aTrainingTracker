@@ -176,9 +176,13 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
             return linkedOther?.takeIf { it > 0L } ?: fallbackId.takeIf { it > 0L } ?: -1L
         }
 
+        @JvmStatic
+        @JvmOverloads
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: EquipmentAndSportTypeDiscoveryManager? = null) {
-            INSTANCE = newInstance
+            synchronized(this) {
+                INSTANCE = newInstance
+            }
         }
     }
 

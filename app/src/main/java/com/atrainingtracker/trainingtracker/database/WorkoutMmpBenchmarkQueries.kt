@@ -182,7 +182,7 @@ object WorkoutMmpBenchmarkQueries {
         val sql = "SELECT e.${WorkoutSummaries.SENSOR_TYPE}, " +
             "MAX(CAST(e.${WorkoutSummaries.VALUE} AS REAL)) AS max_val " +
             "FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
-            "LEFT JOIN ${WorkoutSummaries.TABLE} w ON w.${WorkoutSummaries.C_ID} = e.${WorkoutSummaries.WORKOUT_ID} " +
+            "INNER JOIN ${WorkoutSummaries.TABLE} w ON w.${WorkoutSummaries.C_ID} = e.${WorkoutSummaries.WORKOUT_ID} " +
             "WHERE e.${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_PEAK_SENSORS_SQL) " +
             "AND e.${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.MAX.name}' " +
             "AND $ceilingSql " +

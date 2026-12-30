@@ -112,10 +112,8 @@ class WorkoutSummariesRealSqliteMigrationTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        setStaticField(TrainingApplication::class.java, "cAppContext", context)
-        setStaticField(
-            TrainingApplication::class.java,
-            "cSharedPreferences",
+        TrainingApplication.setAppContextForTesting(context)
+        TrainingApplication.setSharedPreferencesForTesting(
             androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
         )
         DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
@@ -131,17 +129,8 @@ class WorkoutSummariesRealSqliteMigrationTest {
         RealSqliteTestHelper.cleanupDatabase(db, dbName)
         DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
-        setStaticField(TrainingApplication::class.java, "cAppContext", null)
-        setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
-    }
-
-    private fun setStaticField(clazz: Class<*>, fieldName: String, value: Any?) {
-        try {
-            val field = clazz.getDeclaredField(fieldName)
-            field.isAccessible = true
-            field.set(null, value)
-        } catch (_: Exception) {
-        }
+        TrainingApplication.setAppContextForTesting(null)
+        TrainingApplication.setSharedPreferencesForTesting(null)
     }
 
     private fun scaffoldV22Schema(database: SQLiteDatabase) {

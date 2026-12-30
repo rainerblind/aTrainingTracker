@@ -45,6 +45,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -70,7 +71,9 @@ import com.atrainingtracker.trainingtracker.ui.onboarding.permission.PostWorkout
 import com.atrainingtracker.trainingtracker.ui.theme.getBatterySnackbarColors
 import com.atrainingtracker.trainingtracker.ui.aftermath.DeletionProgress
 import com.atrainingtracker.trainingtracker.ui.aftermath.TrackOnMapScreen
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionType
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import com.atrainingtracker.trainingtracker.ui.aftermath.toWorkoutDetailSectionType
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutScreen
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModel
@@ -275,9 +278,12 @@ fun WorkoutSummariesTabbedScreen(
         }
     )
 
-    val selectedWorkoutForDetails = selectedWorkoutIdForDetails?.let { id ->
-        workouts.find { it.id == id } ?: allWorkouts.find { it.id == id }
-    }
+    val selectedWorkoutForDetails = rememberResolvedWorkoutForDetails(
+        selectedWorkoutIdForDetails = selectedWorkoutIdForDetails,
+        workouts = workouts,
+        allWorkouts = allWorkouts,
+        viewModel = viewModel
+    )
 
     // Process-death and configuration change restoration (REQ-UI-427.2)
     LaunchedEffect(selectedWorkoutIdForDetails, selectedWorkoutForDetails != null) {
@@ -537,4 +543,35 @@ fun WorkoutSummariesTabbedScreen(
             }
         }
     }
+}
+
+/**
+ * Resolves [selectedWorkoutIdForDetails] from [workouts]/[allWorkouts] first and falls back to an
+ * off-main-thread single-row lookup via [WorkoutSummariesViewModel.loadWorkoutByIdDirect] when the
+ * workout list is still loading or does not yet contain the target ID (`REQ-SET-138.4`, `ATT-10997`).
+ * Preserves in-place handoff without unmounting `TrackOnMapScreen` (`Coding Standards §5.9`).
+ */
+@Composable
+private fun rememberResolvedWorkoutForDetails(
+    selectedWorkoutIdForDetails: Long?,
+    workouts: List<WorkoutData>,
+    allWorkouts: List<WorkoutData>,
+    viewModel: WorkoutSummariesViewModel
+): WorkoutData? {
+    val matchedFromList = selectedWorkoutIdForDetails?.let { id ->
+        workouts.find { it.id == id } ?: allWorkouts.find { it.id == id }
+    }
+    val directLoadedWorkout by produceState<WorkoutData?>(
+        initialValue = null,
+        key1 = selectedWorkoutIdForDetails,
+        key2 = matchedFromList != null
+    ) {
+        val id = selectedWorkoutIdForDetails
+        value = if (id != null && matchedFromList == null) {
+            runCatchingCancellable { viewModel.loadWorkoutByIdDirect(id) }.getOrNull()
+        } else {
+            null
+        }
+    }
+    return matchedFromList ?: directLoadedWorkout?.takeIf { it.id == selectedWorkoutIdForDetails }
 }

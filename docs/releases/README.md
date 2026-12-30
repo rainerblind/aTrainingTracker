@@ -15,7 +15,7 @@ docs/releases/<tag>/
 ```
 *(Sprint baselines cut at Ceremony 2 also persist `docs/releases/<sprint_baseline>/manifest.md` via `python3 tools/baseline_manager.py manifest <baseline>`.)*
 
-*(Note per `REQ-PRO-112` / `ATT-8157`: `system_integration_results.json` from Python sensor simulators is **retired as a blocking release gate**. Developer simulator self-tests are run via `python3 tools/run_simulator_self_tests.py --output <path>` and never represent Android app execution.)*
+*(Note per `REQ-PRO-112` / `ATT-8157`: `system_integration_results.json` from Python sensor simulators is **retired as a blocking release gate**. Developer simulator self-tests are run via `python3 device_testing/run_simulator_self_tests.py --output <path>` and never represent Android app execution.)*
 
 ---
 
@@ -25,7 +25,7 @@ docs/releases/<tag>/
 * **App Integration Gate**: Executed via `./gradlew :app:testDebugUnitTest` (`INT-SWE-01..08` in `app/src/test/.../integration/`) and CI `AppSmokeAndroidTest.kt`.
 * **Developer Simulator Self-Tests (Non-Gating)**:
   ```bash
-  python3 tools/run_simulator_self_tests.py --output build/reports/simulator_self_tests.json
+  python3 device_testing/run_simulator_self_tests.py --output build/reports/simulator_self_tests.json
   ```
   Verifies Python simulator modules (`ble_hr_simulator.py`, `ble_power_simulator.py`, `ble_radar_simulator.py`, `fake_gps.py`, `replay_workout.py`) only; **not** a release-gating artifact.
 

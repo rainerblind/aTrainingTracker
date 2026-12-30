@@ -34,7 +34,7 @@ from verify_requirement_governance import tst
 
 
 class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
-    """ATT-9898: Validates incremental post-squash :app:compileDebugUnitTestKotlin smoke check and rollback."""
+    """ATT-9898 / ATT-11029: Validates incremental post-squash :app:compilePlayDebugUnitTestKotlin smoke check, fast-skip, timeout forwarding & rollback."""
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -79,8 +79,8 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
 
     @tst("TST-PRO-125.1")
     def test_merge_ticket_runs_incremental_smoke_check_on_kotlin_change_and_passes(self):
-        """Kotlin changes invoke ./gradlew :app:compileDebugUnitTestKotlin (without --rerun-tasks or -PstampGitHash=true) and squash cleanly."""
-        main_repo = self._init_git_repo(gradlew_exit_code=0, gradlew_output="> Task :app:compileDebugUnitTestKotlin UP-TO-DATE")
+        """Kotlin changes invoke ./gradlew :app:compilePlayDebugUnitTestKotlin --max-workers=1 (without --rerun-tasks or -PstampGitHash=true) and squash cleanly."""
+        main_repo = self._init_git_repo(gradlew_exit_code=0, gradlew_output="> Task :app:compilePlayDebugUnitTestKotlin UP-TO-DATE")
         wt_feat = os.path.join(self.temp_dir.name, "wt_kt")
         subprocess.run(
             ["git", "worktree", "add", "-b", "feature/ATT-9898-KT", wt_feat, "sprint/2026-11-30_01_Früh"],
@@ -110,12 +110,12 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
         self.assertTrue(os.path.isfile(args_log))
         with open(args_log, "r", encoding="utf-8") as f:
             recorded = f.read().strip()
-        self.assertEqual(recorded, ":app:compileDebugUnitTestKotlin")
+        self.assertEqual(recorded, ":app:compilePlayDebugUnitTestKotlin --max-workers=1")
         self.assertNotIn("--rerun-tasks", recorded)
         self.assertNotIn("-PstampGitHash=true", recorded)
 
     def test_merge_ticket_runs_smoke_check_on_java_change_and_links_local_properties(self):
-        """Java changes invoke ./gradlew :app:compileDebugUnitTestKotlin and link main_repo local.properties in cross-worktree cold invocations."""
+        """Java changes invoke ./gradlew :app:compilePlayDebugUnitTestKotlin --max-workers=1 and link main_repo local.properties in cross-worktree cold invocations."""
         main_repo = self._init_git_repo(gradlew_exit_code=0, gradlew_output="BUILD SUCCESSFUL")
         with open(os.path.join(main_repo, "local.properties"), "w", encoding="utf-8") as f:
             f.write("sdk.dir=/fake/android/sdk\n")
@@ -145,7 +145,7 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
         self.assertEqual(ret, 0)
         self.assertTrue(os.path.exists(os.path.join(wt_feat, "local.properties")))
         with open(os.path.join(wt_feat, "gradlew_args.log"), "r", encoding="utf-8") as f:
-            self.assertEqual(f.read().strip(), ":app:compileDebugUnitTestKotlin")
+            self.assertEqual(f.read().strip(), ":app:compilePlayDebugUnitTestKotlin --max-workers=1")
 
     def test_merge_ticket_skips_compile_smoke_check_when_only_docs_or_python_changed(self):
         """Non-Kotlin/Java merges skip ./gradlew cleanly without invoking Gradle."""
@@ -210,7 +210,7 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
                 lock_path=self.lock_file,
                 verify_stage6_verdict=False,
             )
-        self.assertIn(":app:compileDebugUnitTestKotlin", str(ctx.exception))
+        self.assertIn(":app:compilePlayDebugUnitTestKotlin", str(ctx.exception))
         self.assertIn("Conflicting overloads", str(ctx.exception))
 
         # Sprint and feature branches must be untouched
@@ -341,7 +341,7 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
             text=True,
         )
         self.assertEqual(res.returncode, 1)
-        self.assertIn(":app:compileDebugUnitTestKotlin", res.stderr)
+        self.assertIn(":app:compilePlayDebugUnitTestKotlin", res.stderr)
         self.assertEqual(
             subprocess.check_output(["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True).strip(),
             sprint_before,
@@ -1998,6 +1998,305 @@ class TestAtt10279MergeAndSmokeHardening(unittest.TestCase):
                     compile_smoke_check=False,
                 )
             self.assertIn("--sync-indexes failed", str(ctx_sync.exception))
+
+
+class TestAtt11029PostSquashCompileOptimization(unittest.TestCase):
+    """ATT-11029 / TST-PRO-125.1: Unchanged sprint HEAD fast-skip, playDebug single-worker task, 900s/CLI/env timeout & rollback."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.lock_file = os.path.join(self.temp_dir.name, "test_att11029.lock")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _init_repo(self, gradlew_body=None, sprint_branch="sprint/2026-12-30_02_Spät"):
+        repo = os.path.join(self.temp_dir.name, "repo")
+        os.makedirs(repo, exist_ok=True)
+        subprocess.run(["git", "init", "-b", sprint_branch], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test Agent"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.email", "test@atrainingtracker.local"], cwd=repo, check=True)
+        with open(os.path.join(repo, ".gitignore"), "w", encoding="utf-8") as fh:
+            fh.write("gradlew_args.log\n")
+        gradlew = os.path.join(repo, "gradlew")
+        body = gradlew_body or (
+            "#!/usr/bin/env bash\n"
+            "echo \"$*\" >> \"$(dirname \"$0\")/gradlew_args.log\"\n"
+            "exit 0\n"
+        )
+        with open(gradlew, "w", encoding="utf-8") as fh:
+            fh.write(body)
+        os.chmod(gradlew, 0o755)
+        subprocess.run(["git", "add", ".gitignore", "gradlew"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "Base sprint"], cwd=repo, check=True, capture_output=True)
+        return repo, sprint_branch
+
+    @tst("TST-PRO-125.1")
+    def test_fast_path_skips_gradle_when_sprint_head_unchanged_and_stage6_verified_and_runs_when_advanced_or_skipped(self):
+        """
+        ATT-11029 AC 1 & AC 2:
+        1) merge-base(sprint, feature) == sprint HEAD + Stage 6 verified -> skip Gradle with explicit log.
+        2) sprint advanced past merge-base -> execute :app:compilePlayDebugUnitTestKotlin --max-workers=1.
+        3) unchanged sprint HEAD + --skip-verdict-check / ATT_SKIP_MERGE_VERDICT_CHECK=1 -> execute compile check.
+        """
+        import io
+        from unittest.mock import patch
+
+        # 1. Unchanged sprint HEAD + Stage 6 PASS -> Gradle skipped
+        repo, sprint_branch = self._init_repo()
+        wt1 = os.path.join(self.temp_dir.name, "wt_fast")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-11029", wt1, sprint_branch],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        kt1 = os.path.join("app", "src", "main", "java", "FastSkip.kt")
+        os.makedirs(os.path.join(wt1, os.path.dirname(kt1)), exist_ok=True)
+        with open(os.path.join(wt1, kt1), "w", encoding="utf-8") as fh:
+            fh.write("class FastSkip\n")
+        subprocess.run(["git", "add", kt1], cwd=wt1, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-11029: kt"], cwd=wt1, check=True, capture_output=True)
+
+        stderr_buf = io.StringIO()
+        with patch("jira_util.verify_stage6_pass_verdict", return_value=(True, "Verified PASS")), \
+             patch("jira_util.get_actor_provenance", return_value={}), \
+             patch("jira_util.get_stage6_provenance", return_value={}), \
+             patch("sys.stderr", stderr_buf):
+            rc = run_merge_ticket(
+                ticket_key="ATT-11029",
+                sprint=sprint_branch,
+                summary="ATT-11029: fast skip",
+                cwd=repo,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=True,
+            )
+        self.assertEqual(rc, 0)
+        self.assertFalse(os.path.exists(os.path.join(repo, "gradlew_args.log")))
+        self.assertIn(
+            "Post-squash compile smoke check skipped (sprint HEAD unchanged since verified feature merge-base)",
+            stderr_buf.getvalue(),
+        )
+        self.assertTrue(os.path.isfile(os.path.join(repo, kt1)))
+
+        # 2. Sprint HEAD advanced (sibling commit landed) -> executes :app:compilePlayDebugUnitTestKotlin --max-workers=1
+        wt2 = os.path.join(self.temp_dir.name, "wt_adv")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-11030", wt2, sprint_branch],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        kt2 = os.path.join("app", "src", "main", "java", "MovedSprint.kt")
+        os.makedirs(os.path.join(wt2, os.path.dirname(kt2)), exist_ok=True)
+        with open(os.path.join(wt2, kt2), "w", encoding="utf-8") as fh:
+            fh.write("class MovedSprint\n")
+        subprocess.run(["git", "add", kt2], cwd=wt2, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-11030: kt"], cwd=wt2, check=True, capture_output=True)
+
+        # Advance sprint branch with sibling commit
+        with open(os.path.join(repo, "sibling.md"), "w", encoding="utf-8") as fh:
+            fh.write("sibling landed\n")
+        subprocess.run(["git", "add", "sibling.md"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-99999: sibling"], cwd=repo, check=True, capture_output=True)
+
+        with patch("jira_util.verify_stage6_pass_verdict", return_value=(True, "Verified PASS")), \
+             patch("jira_util.get_actor_provenance", return_value={}), \
+             patch("jira_util.get_stage6_provenance", return_value={}):
+            rc2 = run_merge_ticket(
+                ticket_key="ATT-11030",
+                sprint=sprint_branch,
+                summary="ATT-11030: sprint moved",
+                cwd=repo,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=True,
+            )
+        self.assertEqual(rc2, 0)
+        with open(os.path.join(repo, "gradlew_args.log"), "r", encoding="utf-8") as fh:
+            args_recorded = fh.read().strip()
+        self.assertEqual(args_recorded, ":app:compilePlayDebugUnitTestKotlin --max-workers=1")
+        self.assertNotIn("--rerun-tasks", args_recorded)
+        self.assertNotIn("-PstampGitHash=true", args_recorded)
+        os.unlink(os.path.join(repo, "gradlew_args.log"))
+
+        # 3. Unchanged sprint HEAD + ATT_SKIP_MERGE_VERDICT_CHECK=1 -> still runs compile smoke check
+        wt3 = os.path.join(self.temp_dir.name, "wt_skipv")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-11031", wt3, sprint_branch],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        kt3 = os.path.join("app", "src", "main", "java", "VerdictBypass.kt")
+        os.makedirs(os.path.join(wt3, os.path.dirname(kt3)), exist_ok=True)
+        with open(os.path.join(wt3, kt3), "w", encoding="utf-8") as fh:
+            fh.write("class VerdictBypass\n")
+        subprocess.run(["git", "add", kt3], cwd=wt3, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-11031: kt"], cwd=wt3, check=True, capture_output=True)
+
+        with patch.dict(
+            os.environ,
+            {"ATT_SKIP_MERGE_VERDICT_CHECK": "1", "ATT_SKIP_MERGE_REASON": "unit-test-bypass"},
+            clear=False,
+        ):
+            rc3 = run_merge_ticket(
+                ticket_key="ATT-11031",
+                sprint=sprint_branch,
+                summary="ATT-11031: bypass verdict runs compile",
+                cwd=repo,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=None,
+            )
+        self.assertEqual(rc3, 0)
+        with open(os.path.join(repo, "gradlew_args.log"), "r", encoding="utf-8") as fh:
+            self.assertEqual(fh.read().strip(), ":app:compilePlayDebugUnitTestKotlin --max-workers=1")
+        os.unlink(os.path.join(repo, "gradlew_args.log"))
+
+        # 4. Uncommitted .kt edit in feature worktree (wip_committed=True) still runs compile smoke check
+        wt4 = os.path.join(self.temp_dir.name, "wt_wip")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-11032", wt4, sprint_branch],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        kt4 = os.path.join("app", "src", "main", "java", "UncommittedWip.kt")
+        os.makedirs(os.path.join(wt4, os.path.dirname(kt4)), exist_ok=True)
+        with open(os.path.join(wt4, kt4), "w", encoding="utf-8") as fh:
+            fh.write("class UncommittedWip\n")
+
+        with patch("jira_util.verify_stage6_pass_verdict", return_value=(True, "Verified PASS")), \
+             patch("jira_util.get_actor_provenance", return_value={}), \
+             patch("jira_util.get_stage6_provenance", return_value={}):
+            rc4 = run_merge_ticket(
+                ticket_key="ATT-11032",
+                sprint=sprint_branch,
+                summary="ATT-11032: uncommitted kt runs compile",
+                cwd=wt4,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=True,
+            )
+        self.assertEqual(rc4, 0)
+        with open(os.path.join(wt4, "gradlew_args.log"), "r", encoding="utf-8") as fh:
+            self.assertEqual(fh.read().strip(), ":app:compilePlayDebugUnitTestKotlin --max-workers=1")
+
+    @tst("TST-PRO-125.1")
+    def test_timeout_900s_default_precedence_validation_and_cli_env_rollback(self):
+        """
+        ATT-11029 AC 3:
+        - POST_SQUASH_COMPILE_TIMEOUT_SEC == 900.0
+        - Precedence: --cmd-timeout > ATT_POST_SQUASH_COMPILE_TIMEOUT > 900.0
+        - Safe numeric validation rejects non-numeric / <= 0 / non-finite overrides
+        - CLI --cmd-timeout and ATT_POST_SQUASH_COMPILE_TIMEOUT trigger clean rollback on timeout
+        """
+        from unittest.mock import patch
+
+        self.assertEqual(_psl_mod.POST_SQUASH_COMPILE_TIMEOUT_SEC, 900.0)
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ATT_POST_SQUASH_COMPILE_TIMEOUT", None)
+            self.assertEqual(_psl_mod._resolve_post_squash_compile_timeout(), 900.0)
+            self.assertEqual(_psl_mod._resolve_post_squash_compile_timeout(450), 450.0)
+
+        with patch.dict(os.environ, {"ATT_POST_SQUASH_COMPILE_TIMEOUT": "600"}, clear=False):
+            self.assertEqual(_psl_mod._resolve_post_squash_compile_timeout(), 600.0)
+            self.assertEqual(_psl_mod._resolve_post_squash_compile_timeout(120), 120.0)
+
+        for bad_val in ("abc", "0", "-5", "nan", "inf", "-inf"):
+            with patch.dict(os.environ, {"ATT_POST_SQUASH_COMPILE_TIMEOUT": bad_val}, clear=False):
+                with self.assertRaises(ValueError):
+                    _psl_mod._resolve_post_squash_compile_timeout()
+            with self.assertRaises(ValueError):
+                _psl_mod._resolve_post_squash_compile_timeout(bad_val)
+
+        # CLI --cmd-timeout forwarding overrides env and rolls back cleanly on timeout
+        repo, sprint_branch = self._init_repo(gradlew_body="#!/usr/bin/env bash\nsleep 30\n")
+        sprint_before = subprocess.check_output(
+            ["git", "rev-parse", f"refs/heads/{sprint_branch}"], cwd=repo, text=True
+        ).strip()
+        wt = os.path.join(self.temp_dir.name, "wt_to")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-11029-TO", wt, sprint_branch],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        kt_rel = os.path.join("app", "src", "test", "java", "SlowCompileTest.kt")
+        os.makedirs(os.path.join(wt, os.path.dirname(kt_rel)), exist_ok=True)
+        with open(os.path.join(wt, kt_rel), "w", encoding="utf-8") as fh:
+            fh.write("class SlowCompileTest\n")
+        subprocess.run(["git", "add", kt_rel], cwd=wt, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-11029-TO: slow"], cwd=wt, check=True, capture_output=True)
+        feat_before = subprocess.check_output(
+            ["git", "rev-parse", "refs/heads/feature/ATT-11029-TO"], cwd=repo, text=True
+        ).strip()
+
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        env_with_large = os.environ.copy()
+        env_with_large["ATT_POST_SQUASH_COMPILE_TIMEOUT"] = "120"
+        res = subprocess.run(
+            [
+                sys.executable,
+                cli_path,
+                "--lock-file",
+                self.lock_file,
+                "--skip-verdict-check",
+                "--cmd-timeout",
+                "0.25",
+                "--merge-ticket",
+                "ATT-11029-TO",
+                "--sprint",
+                sprint_branch,
+                "--summary",
+                "ATT-11029-TO: cli timeout",
+            ],
+            cwd=repo,
+            env=env_with_large,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(res.returncode, 1)
+        self.assertIn(":app:compilePlayDebugUnitTestKotlin timed out", res.stderr)
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", f"refs/heads/{sprint_branch}"], cwd=repo, text=True).strip(),
+            sprint_before,
+        )
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "refs/heads/feature/ATT-11029-TO"], cwd=repo, text=True).strip(),
+            feat_before,
+        )
+        self.assertEqual(subprocess.check_output(["git", "status", "--porcelain"], cwd=repo, text=True).strip(), "")
+
+        # ATT_POST_SQUASH_COMPILE_TIMEOUT env override without --cmd-timeout also times out & rolls back
+        env_with_small = os.environ.copy()
+        env_with_small["ATT_POST_SQUASH_COMPILE_TIMEOUT"] = "0.25"
+        res_env = subprocess.run(
+            [
+                sys.executable,
+                cli_path,
+                "--lock-file",
+                self.lock_file,
+                "--skip-verdict-check",
+                "--merge-ticket",
+                "ATT-11029-TO",
+                "--sprint",
+                sprint_branch,
+                "--summary",
+                "ATT-11029-TO: env timeout",
+            ],
+            cwd=repo,
+            env=env_with_small,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(res_env.returncode, 1)
+        self.assertIn(":app:compilePlayDebugUnitTestKotlin timed out", res_env.stderr)
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", f"refs/heads/{sprint_branch}"], cwd=repo, text=True).strip(),
+            sprint_before,
+        )
 
 
 if __name__ == "__main__":

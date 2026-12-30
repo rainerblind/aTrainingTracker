@@ -18,7 +18,22 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import com.atrainingtracker.trainingtracker.migration.LegacyImportEngine
 import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutSensorMergeRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
+import com.garmin.fit.DateTime
+import com.garmin.fit.FileEncoder
+import com.garmin.fit.FileIdMesg
+import com.garmin.fit.Fit
+import com.garmin.fit.LapMesg
+import com.garmin.fit.Manufacturer
+import com.garmin.fit.RecordMesg
+import com.garmin.fit.SessionMesg
+import com.garmin.fit.Sport
+import com.garmin.fit.SubSport
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -34,7 +49,6 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import io.mockk.*
@@ -470,27 +484,220 @@ class WorkoutClusterApexMigrationTest {
     }
 
     /**
-     * TST-DAT-035.2: Verifies LegacyImportEngine uses findApexFromPoints and passes workoutPolyline.
+     * TST-DAT-035.2: Verifies behaviorally that [LegacyImportEngine] computes apex via
+     * [WorkoutClusterEngine.findApexFromPoints] (resolving the off-axis A->B apex instead of `end`)
+     * and forwards the full `workoutPolyline` to [WorkoutClusterEngine.suggestCluster] (REQ-DAT-039.3).
      */
     @Test
-    fun testLegacyImportEngine_usesUnifiedApexAndForwardsPolyline() {
-        val candidateFiles = listOf(
-            File("src/main/java/com/atrainingtracker/trainingtracker/migration/LegacyImportEngine.kt"),
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/migration/LegacyImportEngine.kt"),
-            File("../app/src/main/java/com/atrainingtracker/trainingtracker/migration/LegacyImportEngine.kt")
+    fun testLegacyImportEngine_usesUnifiedApexAndForwardsPolyline() = runBlocking {
+        val start = LatLng(48.7083, 9.0028)
+        val end = LatLng(48.6570, 9.0640)
+        val forestApex = LatLng(48.6950, 9.0450)
+        val points = listOf(
+            start,
+            LatLng(48.7050, 9.0150),
+            LatLng(48.7000, 9.0300),
+            forestApex,
+            LatLng(48.6750, 9.0550),
+            LatLng(48.6650, 9.0600),
+            end
         )
-        val sourceFile = candidateFiles.firstOrNull { it.exists() }
-        assertNotNull("LegacyImportEngine.kt must exist", sourceFile)
-        val source = sourceFile!!.readText()
 
-        assertTrue(
-            "LegacyImportEngine must compute apex via findApexFromPoints (REQ-DAT-039.3)",
-            source.contains("findApexFromPoints(start, points, end)")
+        val tempFitFile = File.createTempFile("apex_migration_test_", ".fit")
+        fun toSemicircles(deg: Double): Int = (deg * (2147483648.0 / 180.0)).toInt()
+
+        mockkStatic(android.location.Location::class)
+        every { android.location.Location.distanceBetween(any(), any(), any(), any(), any()) } answers {
+            val lat1 = Math.toRadians(firstArg())
+            val lon1 = Math.toRadians(secondArg())
+            val lat2 = Math.toRadians(thirdArg())
+            val lon2 = Math.toRadians(arg(3))
+            val dLat = lat2 - lat1
+            val dLon = lon2 - lon1
+            val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2)
+            val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+            arg<FloatArray>(4)[0] = (6371000.0 * c).toFloat()
+        }
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStore.createForTesting(
+                mockContext,
+                com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
         )
-        assertTrue(
-            "LegacyImportEngine must forward workoutPolyline to suggestCluster (REQ-DAT-039.3)",
-            source.contains("workoutPolyline = points")
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(
+            com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.createForTesting(
+                mockContext,
+                dataStoreOverride = com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
         )
+
+        val cvStores = java.util.Collections.synchronizedMap(
+            java.util.IdentityHashMap<android.content.ContentValues, MutableMap<String, Any?>>()
+        )
+        fun io.mockk.MockKAnswerScope<*, *>.cvInstance(): android.content.ContentValues {
+            var obj: Any? = call.invocation.originalCall
+            while (obj != null) {
+                for (f in obj.javaClass.declaredFields) {
+                    if (f.name == "self" || f.name == "\$self" || f.name.endsWith("\$self")) {
+                        f.isAccessible = true
+                        val s = f.get(obj)
+                        if (s is android.content.ContentValues && s !== this.self) return s
+                    }
+                }
+                val nextField = obj.javaClass.declaredFields.firstOrNull {
+                    it.name.contains("originalCall") || it.name.contains("callable")
+                }
+                obj = nextField?.apply { isAccessible = true }?.get(obj)
+            }
+            return self as android.content.ContentValues
+        }
+        mockkConstructor(android.content.ContentValues::class)
+        every { constructedWith<android.content.ContentValues>().put(any<String>(), any<String>()) } answers {
+            cvStores.computeIfAbsent(cvInstance()) { mutableMapOf() }[firstArg()] = secondArg<String>()
+        }
+        every { constructedWith<android.content.ContentValues>().put(any<String>(), any<Long>()) } answers {
+            cvStores.computeIfAbsent(cvInstance()) { mutableMapOf() }[firstArg()] = secondArg<Long>()
+        }
+        every { constructedWith<android.content.ContentValues>().put(any<String>(), any<Int>()) } answers {
+            cvStores.computeIfAbsent(cvInstance()) { mutableMapOf() }[firstArg()] = secondArg<Int>()
+        }
+        every { constructedWith<android.content.ContentValues>().put(any<String>(), any<Double>()) } answers {
+            cvStores.computeIfAbsent(cvInstance()) { mutableMapOf() }[firstArg()] = secondArg<Double>()
+        }
+        every { constructedWith<android.content.ContentValues>().put(any<String>(), any<Float>()) } answers {
+            cvStores.computeIfAbsent(cvInstance()) { mutableMapOf() }[firstArg()] = secondArg<Float>()
+        }
+        every { constructedWith<android.content.ContentValues>().containsKey(any<String>()) } answers {
+            cvStores[cvInstance()]?.containsKey(firstArg()) ?: false
+        }
+        every { constructedWith<android.content.ContentValues>().getAsString(any<String>()) } answers {
+            cvStores[cvInstance()]?.get(firstArg())?.toString()
+        }
+        every { constructedWith<android.content.ContentValues>().getAsLong(any<String>()) } answers {
+            (cvStores[cvInstance()]?.get(firstArg()) as? Number)?.toLong()
+        }
+        every { constructedWith<android.content.ContentValues>().getAsInteger(any<String>()) } answers {
+            (cvStores[cvInstance()]?.get(firstArg()) as? Number)?.toInt()
+        }
+        every { constructedWith<android.content.ContentValues>().getAsDouble(any<String>()) } answers {
+            (cvStores[cvInstance()]?.get(firstArg()) as? Number)?.toDouble()
+        }
+        every { constructedWith<android.content.ContentValues>().size() } answers {
+            cvStores[cvInstance()]?.size ?: 0
+        }
+
+        try {
+            val encoder = FileEncoder(tempFitFile, Fit.ProtocolVersion.V2_0)
+            val baseTimeMs = 1700000000000L
+            encoder.write(FileIdMesg().apply {
+                type = com.garmin.fit.File.ACTIVITY
+                manufacturer = Manufacturer.GARMIN
+                timeCreated = DateTime(java.util.Date(baseTimeMs))
+            })
+            points.forEachIndexed { idx, pt ->
+                encoder.write(RecordMesg().apply {
+                    timestamp = DateTime(java.util.Date(baseTimeMs + idx * 10_000L))
+                    positionLat = toSemicircles(pt.latitude)
+                    positionLong = toSemicircles(pt.longitude)
+                    distance = idx * 1000f
+                    altitude = 350f
+                })
+            }
+            encoder.write(LapMesg().apply {
+                startTime = DateTime(java.util.Date(baseTimeMs))
+                totalElapsedTime = 60f
+                totalTimerTime = 60f
+                totalDistance = 6000f
+            })
+            encoder.write(SessionMesg().apply {
+                sport = Sport.RUNNING
+                subSport = SubSport.GENERIC
+                startTime = DateTime(java.util.Date(baseTimeMs))
+                totalElapsedTime = 60f
+                totalTimerTime = 60f
+                totalDistance = 6000f
+            })
+            encoder.close()
+
+            val workoutId = 42L
+            val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+            every { mockWorkoutRepo.isWorkoutExisting(any(), any(), any()) } returns false
+            every { mockWorkoutRepo.getWorkoutIdByBaseFileName(any()) } returns -1L
+            every {
+                mockWorkoutRepo.insertImportedWorkout(
+                    any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                    any(), any(), any(), any(), any(), any(), any(), any()
+                )
+            } returns workoutId
+            every { mockWorkoutRepo.getWorkoutClusterId(workoutId) } returns -1L
+            every { mockWorkoutRepo.getPowerSpeedHrSamples(any()) } returns
+                com.atrainingtracker.trainingtracker.ui.aftermath.PowerSpeedHrSamples(
+                    emptyList(), emptyList(), emptyList()
+                )
+
+            val mockExportRepo = mockk<ExportStatusRepository>(relaxed = true)
+            val mockMergeRepo = mockk<WorkoutSensorMergeRepository>(relaxed = true)
+            every { mockMergeRepo.findMatchingWorkout(any(), any(), any()) } returns null
+            every { TrainingApplication.uploadImportedWorkoutsToStrava() } returns false
+            every { TrainingApplication.uploadToCommunity(any()) } returns false
+
+            val spyEngine = spyk(clusterEngine)
+            every { mockClusterDb.getAllClusters() } returns emptyList()
+
+            WorkoutRepository.resetForTesting(mockWorkoutRepo)
+            ExportStatusRepository.resetForTesting(mockExportRepo)
+            WorkoutSensorMergeRepository.resetForTesting(mockMergeRepo)
+            WorkoutClusterEngine.resetForTesting(spyEngine)
+
+            val result = LegacyImportEngine.importFromFitResult(
+                context = mockContext,
+                fitFile = tempFitFile,
+                uploadToStrava = false
+            )
+
+            assertEquals(LegacyImportEngine.ImportStatus.SUCCESS, result.status)
+            assertEquals(workoutId, result.workoutId)
+
+            verify(exactly = 1) {
+                spyEngine.findApexFromPoints(
+                    match { Math.abs(it.latitude - start.latitude) < 1e-3 && Math.abs(it.longitude - start.longitude) < 1e-3 },
+                    match { it.size == points.size },
+                    match { Math.abs(it.latitude - end.latitude) < 1e-3 && Math.abs(it.longitude - end.longitude) < 1e-3 }
+                )
+            }
+            verify(exactly = 1) {
+                mockWorkoutRepo.updateSpatialExtrema(
+                    workoutId,
+                    any(),
+                    any(),
+                    match { Math.abs(it.latitude - forestApex.latitude) < 1e-3 && Math.abs(it.longitude - forestApex.longitude) < 1e-3 },
+                    any()
+                )
+            }
+            verify(exactly = 1) {
+                spyEngine.suggestCluster(
+                    start = any(),
+                    end = any(),
+                    apex = match { Math.abs(it.latitude - forestApex.latitude) < 1e-3 && Math.abs(it.longitude - forestApex.longitude) < 1e-3 },
+                    distance = any(),
+                    workoutName = any(),
+                    candidateSportTypes = any<Set<BSportType>>(),
+                    minAltPos = any(),
+                    maxAltPos = any(),
+                    cachedClusters = isNull(),
+                    scoreThreshold = any(),
+                    workoutPolyline = match<List<LatLng>> { it.size == points.size },
+                    minAltValue = any(),
+                    maxAltValue = any()
+                )
+            }
+        } finally {
+            WorkoutSensorMergeRepository.resetForTesting(null)
+            ExportStatusRepository.resetForTesting(null)
+            WorkoutRepository.resetForTesting(null)
+            tempFitFile.delete()
+        }
     }
 
     /**

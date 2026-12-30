@@ -96,8 +96,10 @@ class WorkoutPauseRepository internal constructor(
      * Closes any open pauses belonging to unfinished workouts prior to bulk startup finalization
      * (`REQ-WKO-042.2`).
      */
-    internal fun closeOpenPausesForUnfinishedWorkouts(endTimeMs: Long = System.currentTimeMillis()): Int =
-        store.closeOpenPausesForUnfinishedWorkouts(endTimeMs)
+    internal fun closeOpenPausesForUnfinishedWorkouts(
+        endTimeMs: Long = System.currentTimeMillis(),
+        excludeWorkoutId: Long? = null
+    ): Int = store.closeOpenPausesForUnfinishedWorkouts(endTimeMs, excludeWorkoutId)
 
     /**
      * Prunes/clamps persisted pauses to `[retainedStartMs, retainedEndMs]` and shifts retained

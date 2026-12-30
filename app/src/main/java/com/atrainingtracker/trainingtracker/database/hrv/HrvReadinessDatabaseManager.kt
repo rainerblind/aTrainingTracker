@@ -214,7 +214,12 @@ class HrvReadinessDatabaseManager private constructor(context: Context) {
         @JvmStatic
         @VisibleForTesting
         fun resetForTesting(newInstance: HrvReadinessDatabaseManager? = null) {
-            instance = newInstance
+            val previous = synchronized(this) {
+                instance.also { instance = newInstance }
+            }
+            if (previous != null && previous !== newInstance) {
+                runCatching { previous.close() }
+            }
         }
     }
 

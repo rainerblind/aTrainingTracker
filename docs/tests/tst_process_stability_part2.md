@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.290  
+**Version**: 1.0.297  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 194
+**Total Tests**: 197
 **Total Tests**: 169
 
 ---
@@ -1367,16 +1367,16 @@
 
 ---
 
-### TST-PRO-125: **Post-Stage-6 Atomic Sprint Integration, Evidence Reconciliation, Branch-Diff Audit & BOUNCE Subtask Reuse Suite (ATT-8207, ATT-10512)** [Verified]
+### TST-PRO-125: **Post-Stage-6 Atomic Sprint Integration, Evidence Reconciliation, Branch-Diff Audit & BOUNCE Subtask Reuse Suite (ATT-8207, ATT-10512, ATT-11029)** [Verified]
 - **Requirement(s)**: `REQ-PRO-125`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Component**: `tools/jira_util.py`, `tools/parallel_sprint_lock.py`, `tools/locked_build_merge.py`, `tools/test_jira_accounts.py`, `tools/test_flock_serialization.py`, `tools/test_parallel_sprint_lock.py`, `tools/hoechstmass/tools/jira_util.py`, `tools/hoechstmass/tools/parallel_sprint_lock.py`, `tools/hoechstmass/tools/test_hoechstmass_tools.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/{stage5-verification,stage6-final-review,sprint-planner}/SKILL.md`, `docs/management/cm_plan.md`
-- **Jira**: `ATT-8207`, `ATT-10512`
+- **Jira**: `ATT-8207`, `ATT-10512`, `ATT-11029`
 - **Test Description**:
   1. *Post-Stage-6 Atomic Squash-Merge, Evidence Reconciliation, Rebase & Post-Squash Compile Smoke Under `flock` (`TST-PRO-125.1`, tools/test_flock_serialization.py, tools/test_parallel_sprint_lock.py)*:
-     • *Given* an isolated temporary multi-worktree Git repository with `sprint/<SPRINT>` and `feature/<KEY>` (including concurrent sibling commits + `docs/requirements.md` / `docs/tests.md` index updates landed on `sprint/<SPRINT>` while `<KEY>` waited in Stage 6, plus staged per-ticket `docs/engineering/test_evidence/tickets/<KEY>/` and/or `weekly_*.{json,md,manifest.json}` evidence bundles), *When* `parallel_sprint_lock.py --merge-ticket <KEY>` executes post-`PASS`, *Then* `feature/<KEY>` rebases cleanly without conflict, `--sync-indexes` reconciles counters, staged per-ticket and weekly evidence bundles are stamped with ancestral `integrated_commit` (`sprint_sha`), `integrated_source_tree_sha`, weekly `drift_since_baseline`, and refreshed SHA-256 manifests prior to commit, when Kotlin/Java files changed `./gradlew :app:compileDebugUnitTestKotlin` runs incrementally (never `--rerun-tasks`, never `-PstampGitHash=true`) before finalizing the commit (rolling back index/working tree cleanly and preserving `sprint/<SPRINT>` and `feature/<KEY>` on compile failure; skipping `./gradlew` on non-Kotlin/Java changes), `sprint/<SPRINT>` receives strictly one squashed atomic commit with `REQ-PRO-108.3` trailers, and `feature/<KEY>` is deleted (`ATT-9898`, `ATT-10512`). Tag `@tst("TST-PRO-125.1")`.
+     • *Given* an isolated temporary multi-worktree Git repository with `sprint/<SPRINT>` and `feature/<KEY>` (including concurrent sibling commits + `docs/requirements.md` / `docs/tests.md` index updates landed on `sprint/<SPRINT>` while `<KEY>` waited in Stage 6, plus staged per-ticket `docs/engineering/test_evidence/tickets/<KEY>/` and/or `weekly_*.{json,md,manifest.json}` evidence bundles), *When* `parallel_sprint_lock.py --merge-ticket <KEY>` executes post-`PASS`, *Then* `feature/<KEY>` rebases cleanly without conflict, `--sync-indexes` reconciles counters, staged per-ticket and weekly evidence bundles are stamped with ancestral `integrated_commit` (`sprint_sha`), `integrated_source_tree_sha`, weekly `drift_since_baseline`, and refreshed SHA-256 manifests prior to commit, when Kotlin/Java files changed, if `merge-base(sprint_ref, feature_ref) == sprint_sha` and Stage 6 verdict verification was not skipped then `--merge-ticket` skips Gradle with explicit fast-path log, otherwise `./gradlew :app:compilePlayDebugUnitTestKotlin --max-workers=1` runs incrementally (never `--rerun-tasks`, never `-PstampGitHash=true`) with `--cmd-timeout > ATT_POST_SQUASH_COMPILE_TIMEOUT > 900.0s` validated timeout precedence (rolling back index/working tree cleanly and preserving `sprint/<SPRINT>` and `feature/<KEY>` on compile failure or timeout; skipping `./gradlew` on non-Kotlin/Java changes), `sprint/<SPRINT>` receives strictly one squashed atomic commit with `REQ-PRO-108.3` trailers, and `feature/<KEY>` is deleted (`ATT-9898`, `ATT-10512`, `ATT-11029`). Tag `@tst("TST-PRO-125.1")`.
   2. *Zero-Build / Zero-Lock Stage 6 Branch-Diff Audit (`TST-PRO-125.2`, skills/rules/cm_plan review & grep)*:
      • *Given* updated `.agents/rules/aspice_governance.md` (`Rule 3.3`, `Rule 8.2`), `.agents/skills/{stage5-verification,stage6-final-review,sprint-planner}/SKILL.md`, and `docs/management/cm_plan.md`, *When* reviewed, *Then* Gate 5 `PASS` keeps `feature/<KEY>` intact, Stage 6 audits `git diff sprint/<SPRINT_NAME>...feature/<KEY>` strictly read-only (zero `./gradlew` and zero `/tmp/att_build_merge.lock` calls during review), and `--merge-ticket` triggers strictly post-`PASS`.
   3. *Subtask Reuse & Reopening on `final-review-verdict BOUNCE` (`TST-PRO-125.3`, tools/test_jira_accounts.py)*:
@@ -2905,6 +2905,48 @@
 
 ---
 
+### TST-STB-064: **`database/` Finalization Propagation, Crop Baseline Integrity, Cache-Synced DDL & Query/Sentinel Hardening Suite (`ATT-10976`)** [Verified]
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-064` (`REQ-STB-064.1`–`REQ-STB-064.5`)
+- **Component**: `WorkoutSummariesDatabaseManager.java`, `WorkoutSummariesClusterStatsQueries.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutSamplesCropHelper.kt`, `WorkoutSamplesHrRrBackfillHelper.kt`, `ErtsRunningDynamicsRecomputer.kt`, `ErtsSummaryPersistenceHelper.kt`, `hrv/HrvPostWorkoutRecomputer.kt`, `RoutesDatabaseManager.kt`, `KnownLocationsDatabaseManager.java`, `TrackingViewsDefaultLayoutSeeder.kt`, `TrackingViewsGridMutationHelper.kt`, `hrv/WorkoutRrDatabaseManager.kt`, `WorkoutClusterCorridorDetector.kt`, `WorkoutClusterDatabaseManager.kt`, `WorkoutClusterEngine.kt`, `WorkoutClusterSimilarityMath.kt`, `repositories/KnownLocationsGeometryMath.kt`, `WorkoutMmpBenchmarkQueries.kt`, `EquipmentDbHelper.java`, `WorkoutRepository.kt`, `MainActivityWithNavigation.kt`, `WorkoutPauseStore.kt`, `WorkoutPauseRepository.kt`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`
+- **Jira**: `ATT-10976`
+- **Test Description**:
+  1. *Workout Finalization Status Propagation & Active-Recording Exclusion (`TST-STB-064.1`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`, `WorkoutSummariesDatabaseManagerTest.kt`, `WorkoutSummariesPauseMigrationTest.kt`)*:
+     • Verify on real SQLite and failing mocked DB that `setWorkoutFinished(workoutId)` returns `true` on updated row, `false` on missing/`<= 0` ID, throws `IllegalStateException` on closed/null DB, and propagates `SQLiteException` rather than swallowing; verify `WorkoutRepository.markWorkoutFinished` does NOT flip in-memory `finished = true` or emit `WorkoutMutationEvent.Finalized` on failure.
+     • Verify `discardOrFinishUnfinishedWorkout(activeId)` updates only stale unfinished rows (`FINISHED IS NULL OR FINISHED = 0`), returns exact updated row count, leaves `activeId` (`FINISHED = 0`) and its open `workout_pauses` row untouched, preserves exact 0-arg `whereClause` when `excludeWorkoutId == null`, and propagates SQLite exceptions. Tag `@Tst("TST-STB-064.1")`.
+  2. *Crop `pruneAndShiftSamples` NULL/Missing Baselines, Bind Parameters, Non-GPS `LINE_DISTANCE_m` & Post-Conditions (`TST-STB-064.2`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`, `WorkoutSamplesDatabaseManagerTest.kt`)*:
+     • Exercise real SQLite sample tables covering: (a) absent `startRowId` throwing `IllegalStateException` with full rollback leaving all rows intact; (b) `NULL` cumulative columns at `startRowId` rebasing cleanly from the first non-null retained value while preserving SQL `NULL` cells and all-`NULL` columns; (c) retained non-GPS rows (`LATITUDE/LONGITUDE IS NULL`) clearing stale pre-crop `LINE_DISTANCE_m` to `NULL` while GPS rows compute Haversine distance; (d) single-`PRAGMA` schema lookup preserved (`TST-DAT-044.2`) and post-conditions rejecting mismatched `MIN(_id)`/`MAX(_id)` or negative rebased cumulatives. Tag `@Tst("TST-STB-064.2")`.
+  3. *Cache-Synchronized `WorkoutSamples.db` Dynamic DDL, Failure Gating & Sorted HRV Anchor (`TST-STB-064.3`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`, `WorkoutSamplesColumnCacheTest.kt`, `WorkoutSamplesHrBackfillTest.kt`, `ErtsRunningDynamicsRecomputerTest.kt`, `HrvPostWorkoutRecomputerTest.kt`)*:
+     • Verify `WorkoutSamplesDatabaseManager.ensureColumnExists` updates `WorkoutSamplesColumnCache` (`getCachedTableColumnsForTesting`) across `WorkoutSamplesHrRrBackfillHelper`, `ErtsRunningDynamicsRecomputer`, `WorkoutSamplesSwimAndStatsHelper`, and `HrvPostWorkoutRecomputer`, and invalidates cache + returns `false` on DDL failure without compiling broken `UPDATE` SQL.
+     • Verify `HrvPostWorkoutRecomputer` anchors unparseable sample timestamps to `sortedBeats.first().beatTimestampMs` when raw `beats` are out of chronological order. Tag `@Tst("TST-STB-064.3")`.
+  4. *Checked `-1L` Inserts, Null-Safe Sentinels, Polyline Decode & Math Guards (`TST-STB-064.4`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`, `RrBeatTimestampReconstructionTest.kt`)*:
+     • Verify `RoutesDatabaseManager.saveOrUpdateRoute`/`insertWaypointsInternal`, `TrackingViewsDefaultLayoutSeeder.addDefaultActivity`/`insertDefaultRowData`, `TrackingViewsGridMutationHelper.insertClonedChildren`, and `WorkoutRrDatabaseManager.insertIntervals` abort/roll back on `insert() == -1L` with zero orphan `-1` child rows, and `KnownLocationsDatabaseManager.addNewLocation` returns `null` on `-1L`.
+     • Verify `RoutesDatabaseManager.mapCursorToRouteSummary` maps SQL `NULL` `cluster_id` to `-1L`; `ClusterPreviewStationCache.getOrCompute` degrades cleanly on corrupt polylines; `WorkoutClusterDatabaseManager.mapCursorToCluster`/`getClusterNamesForIds` guard SQL `NULL` `COLUMN_NAME`; `WorkoutClusterEngine` & `WorkoutClusterSimilarityMath.computeDistanceRatio` return finite scores for `tol <= 0`; `KnownLocationsGeometryMath.interpolateGeodesic` returns finite `LatLng` for antipodal coordinates `(0, 0) <-> (0, 180)`; and re-run `RrBeatTimestampReconstructionTest` verifying 32-bit `Int` overflow clamp regression (`ATT-10139`). Tag `@Tst("TST-STB-064.4")`.
+  5. *Divider-Synced `moveSensorField`, Numeric `MAX(CAST(strftime))`, `INNER JOIN` MMP PRs, `EquipmentDbHelper` & DB-First Photo Deletion (`TST-STB-064.5`, `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`, `TrackingViewsDatabaseManagerTest.kt`, `WorkoutMmpBenchmarkQueriesTest.kt`)*:
+     • Verify on real SQLite `TrackingViews.db` that `moveSensorField` rejects `targetRow < 1` / invalid `targetCol` as safe no-op, and shifts consecutive `SECTION_DIVIDERS_TABLE` rows (`UNIQUE(ViewId, RowNr) ON CONFLICT REPLACE`) collision-free across both origin-row collapse and `targetCol == -1` new-row insertion without wiping adjacent dividers.
+     • Verify `WorkoutSummariesClusterStatsQueries` returns numeric max epoch (`2025` > `2001` despite `"999..." > "170..."`); `WorkoutMmpBenchmarkQueries.queryHistoricalPowerBenchmarks` excludes orphaned `ExtremumValues` lacking a `WorkoutSummaries` parent in `ALL_TIME` mode; `EquipmentDbHelper` matches `Retired IS NULL` in `getWheelPositionForDevice(long)`, handles `EQUIPMENT_ID > Int.MAX_VALUE` in `getLinkedEquipmentFromDeviceId`, and notifies `EquipmentMutationNotifier` on `setEquipmentRetired` & `unlinkAllStravaEquipment`; and `WorkoutSummariesDatabaseManager.deletePhotosForWorkout` preserves physical photo files when `db.delete` throws and deletes them after DB deletion succeeds. Tag `@Tst("TST-STB-064.5")`.
+
+---
+
+### TST-STB-065: **Locale-Preserving Application-Context Normalization for `SportTypeDbHelper` & `SportTypeDatabaseManager` Suite (`ATT-11043`)** [Verified]
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-065` (`REQ-STB-065.1`–`REQ-STB-065.2`)
+- **Component**: `TrackingSQLiteOpenHelper.kt`, `SportTypeDatabaseManager.java`, `DatabaseContextExceptionAndHygieneHardeningTest.kt`, `SportTypeRealSqliteMigrationTest.kt`
+- **Jira**: `ATT-11043`
+- **Test Description**:
+  1. *`SqliteConnectionConfig.normalizeLocalizedApplicationContext` Leak-Safety, Locale Preservation & Null/JVM Fallback (`TST-STB-065.1`, `DatabaseContextExceptionAndHygieneHardeningTest.kt`)*:
+     • Assert `normalizeLocalizedApplicationContext(null) == null`, `normalizeLocalizedApplicationContext(appContext) === appContext`, `normalizeLocalizedApplicationContext(ActivityLikeContextWrapper(appContext)) === appContext` (no wrapper retained), and `normalizeLocalizedApplicationContext(NullAppContextWrapper(appContext)) === nullAppWrapper` (no NPE).
+     • Wrap a `Locale.FRENCH` configuration context inside `ActivityLikeContextWrapper` and assert `normalizeLocalizedApplicationContext(frActivityWrapper)` returns a distinct `Context` (`!== frActivityWrapper`, `applicationContext === appContext`) whose `getString(R.string.sport_type_hike)` resolves `"Randonnée"`, while `normalizeApplicationContext(frActivityWrapper)` continues returning `appContext` directly. Tag `@Tst("TST-STB-065.1")`.
+  2. *`SportTypeDbHelper` & `SportTypeDatabaseManager` Localized Migration Deduplication & Leak-Safety (`TST-STB-065.2`, `SportTypeRealSqliteMigrationTest.kt`, `DatabaseContextExceptionAndHygieneHardeningTest.kt`, `SportTypeDatabaseUpgradeTest.kt`)*:
+     • Verify `SportTypeRealSqliteMigrationTest` (`TST-SET-142.2`, `TST-MAP-082.1`, `TST-SET-144.1`) passes 100%, including French `"RANDONNÉE"` & Polish `"WĘDRÓWKA"` v3$\rightarrow$v4 deduplication without duplicate `Hike` seeding and German/Japanese localized v4$\rightarrow$v5 / v5$\rightarrow$v6 backfills (including a custom-named localized row without English/Strava fallback).
+     • Instantiate `SportTypeDbHelper` with both `ActivityLikeContextWrapper(appContext)` and `ActivityLikeContextWrapper(frConfigContext)` and assert retained `mContext` never equals the Activity wrapper (`!== wrapper`) while preserving French `getString(R.string.sport_type_hike) == "Randonnée"`. Tag `@Tst("TST-STB-065.2")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3629,6 +3671,26 @@
 
 ---
 
+### TST-PRO-192: **Device Testing & Sensor Simulator Relocation (`tools/` -> `device_testing/`), Discovery Parity & Reference Hygiene Verification Suite (`ATT-10407`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-192` (`REQ-PRO-192.1`, `REQ-PRO-192.2`, `REQ-PRO-192.3`, `REQ-PRO-192.4`)
+- **Component**: `device_testing/test_*.py` (11 suites), `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_aspice_swe_audit.py`, `tools/test_flock_serialization.py`, `tools/test_host_memory_hygiene.py`, `tools/test_jira_accounts.py`
+- **Jira**: `ATT-10407`
+- **Test Description**:
+  1. *24-File Relocation & `tools/` Isolation Verification (`TST-PRO-192.1`, `tools/test_doc_and_system_contracts.py`)*:
+     • Assert zero of the 12 simulator scripts, 11 test suites, or `sample_workout.tcx` remain in `tools/`, and assert all 24 files plus `device_testing/__init__.py` exist in `device_testing/` with `generate_promo_video.py` retaining executable bit. Tag `@tst("TST-PRO-192.1")`.
+  2. *Standalone `device_testing/` Unittest Discovery & Import Integrity Verification (`TST-PRO-192.2`, `device_testing/test_*.py`)*:
+     • Execute `python3 -m unittest discover -s device_testing -p 'test_*.py'` from repo root without pre-set `PYTHONPATH`, asserting 100% pass rate across all 11 moved simulator test suites (including `agent_emulator.py` `../tools/auto_gate.py` resolution, `replay_workout.py` `device_testing/sample_workout.tcx` default, AST stdlib compliance, and `@tst` imports). Tag `@tst("TST-PRO-192.2")`.
+  3. *Governance `@tst`, `auto_gate.py`, `generate_test_evidence.py` & `parallel_sprint_lock.py` Discovery Parity Verification (`TST-PRO-192.3`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`)*:
+     • Verify `_collect_test_files_for_scanning()` & `_collect_test_file_index()` discover `device_testing/test_*.py` `@tst` decorators, `find_code_traceability_orphans()` scans `device_testing/`, `_is_gated_code_or_test_path()` & `_validate_merge_commit_hygiene()` gate `device_testing/`, `auto_gate.select_dependent_tests(["device_testing/agent_emulator.py"])` selects `device_testing/test_agent_emulator.py` (and `has_python_changes` returns `True`), and `generate_test_evidence.discover_python_test_files()` includes `device_testing/test_*.py`. Tag `@tst("TST-PRO-192.3")`.
+  4. *Active Reference Synchronization & `<= 15 KB` Rulebook Regression Verification (`TST-PRO-192.4`, `tools/test_doc_and_system_contracts.py`, `tools/test_aspice_swe_audit.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify zero stale active `tools/<simulator>.py` references remain across `.agents/`, `tools/`, `.github/workflows/`, `docs/management/`, and active `docs/`, verify `os.path.getsize(".agents/rules/aspice_governance.md") <= 15360`, verify `docs/management/tooling_and_doc_inventory.md` reflects the `device_testing/` relocation, and confirm `verify_skills.py`, `verify_requirement_governance.py`, and all affected `tools/test_*.py` suites pass `100%`. Tag `@tst("TST-PRO-192.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3929,3 +3991,10 @@
 | `1.0.288` | 2026-12-30 | Lane 3 Author (`ATT-10665`, `--as agent1`) | `ATT-10665` | Promoted `TST-PRO-190` (`TST-PRO-190.1`–`.4`, symmetric with `REQ-PRO-190` `v1.0.162`, `@tst`-linked across `test_po_weekly_session.py`, `test_baseline_manager.py`, `test_method_scorecard.py`, `test_sprint_metrics.py`, `test_jira_util.py`, `test_verify_requirement_governance.py`) to `[Verified]` after `473/473` Python tests PASS (`0` failed, `0` skipped) and `verify_skills.py` `13/13` PASS. |
 | `1.0.289` | 2026-12-30 | Lane 3 Author (`ATT-10410`, `--as agent1`) | `ATT-10410` | Added `[Planned]` `TST-PRO-191` (`TST-PRO-191.1`–`.4`, symmetric with `REQ-PRO-191` `v1.0.163`) verifying `.agents/rules/aspice_governance.md` `<= 15,360 B` budget + ASPICE CL1/CL2 invariants, `docs/engineering/rule_history_archive.md` zero-loss archival (`v1.0.0`–`v1.0.62`), `Rule 8.10` 3-Strikes / `<= 10` scripts / `<= 25,000` LoC cap / `tools/` Testing Policy sync, and 100% Python + Kotlin (`ReleaseCiAndLintConfigContractTest`) + `verify_skills.py` + `verify_requirement_governance.py` regression parity. |
 | `1.0.290` | 2026-12-30 | Lane 3 Author (`ATT-10410`, `--as agent1`) | `ATT-10410` | Promoted `TST-PRO-191` (`TST-PRO-191.1`–`.4`, symmetric with `REQ-PRO-191` `v1.0.164`, `@tst`-linked in `tools/test_aspice_swe_audit.py`) to `[Verified]` after `789/789` Python unit tests PASS across all `11` suites (`0` failed, `0` skipped) and `verify_skills.py` `13/13` PASS. |
+| `1.0.291` | 2026-12-30 | Lane 3 Author (`ATT-10976`, `--as agent1`) | `ATT-10976` | Added `[Planned]` `TST-STB-064` (`TST-STB-064.1`–`.5`, symmetric with `REQ-STB-064` `v1.0.165`) covering workout finalization status/error propagation & active-ID exclusion (`M-2`), crop NULL/missing baseline rebasing, bind args, non-GPS `LINE_DISTANCE_m` & post-conditions (`M-6`/`G-15`), cache-synchronized dynamic `WorkoutSamples.db` DDL & sorted HRV anchor (`G-03`/`G-08`), checked `-1L` inserts / sentinels / polyline / math guards (`G-06`), and collision-free divider-synced `moveSensorField`, numeric `MAX(CAST(strftime))`, `INNER JOIN` MMP PRs, `EquipmentDbHelper` integrity & DB-first photo deletion (`G-08`). |
+| `1.0.292` | 2026-12-30 | Lane 3 Author (`ATT-10976`, `--as agent1`) | `ATT-10976` | Promoted `TST-STB-064` (`TST-STB-064.1`–`.5`, symmetric with `REQ-STB-064` `v1.0.166`, `@Tst`-linked in `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`) to `[Verified]` after `216/216 PASS` across `18` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, `4/4` Python safety linters PASS, `check_static_analysis_baselines.py --require-pmd` PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10976/`. |
+| `1.0.293` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Added `[Planned]` `TST-PRO-192` (`TST-PRO-192.1`–`.4`, symmetric with `REQ-PRO-192` `v1.0.167`) verifying 24-file relocation to `device_testing/`, standalone `python3 -m unittest discover -s device_testing -p 'test_*.py'` pass, governance/`auto_gate`/`generate_test_evidence`/`parallel_sprint_lock` `device_testing/` discovery parity, zero stale active references, and `.agents/rules/aspice_governance.md <= 15,360 B`. |
+| `1.0.294` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Advanced `TST-PRO-192` (`TST-PRO-192.1`–`.4`, symmetric with `REQ-PRO-192` `v1.0.168`, `@tst`-linked across `device_testing/test_agent_emulator.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`) to `[Implemented]` pending `ATT-11045` Kotlin unblock for `PromoVideoAssetsContractTest`. |
+| `1.0.295` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Promoted `TST-PRO-192` (`TST-PRO-192.1`–`.4`, symmetric with `REQ-PRO-192` `v1.0.169`, `@tst`-linked across `device_testing/test_agent_emulator.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`) to `[Verified]` after `215/215` `device_testing/` + `1,050/1,050` `tools/` (`1,265/1,265` Python) tests PASS, `PromoVideoAssetsContractTest` `3/3` PASS + `:app:compilePlayDebugAndroidTestKotlin` PASS, `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle`. |
+| `1.0.296` | 2026-12-30 | Lane 1 Author (`ATT-11043`, `--as agent1`) | `ATT-11043` | Added and verified `TST-STB-065` (`TST-STB-065.1`–`.2`, symmetric with `REQ-STB-065` `v1.0.170`, `@Tst`-linked in `DatabaseContextExceptionAndHygieneHardeningTest.kt` & `SportTypeRealSqliteMigrationTest.kt`) after `81/81` Tier-1 targeted/contract tests + `auto_gate.py` PASS (`0` failed, `0` skipped), `:app:detekt` `0`, live `emulator-5554` smoke (`ATT-11043_emulator_smoke.png`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11043/`. |
+| `1.0.297` | 2026-12-30 | Lane 1 Author (`ATT-11029`, `--as agent1`) | `ATT-11029` | Updated `[Verified]` `TST-PRO-125.1` (symmetric with `REQ-PRO-125` `v1.0.133`, `@tst`-linked in `tools/test_parallel_sprint_lock.py` & `tools/test_flock_serialization.py`) covering unchanged-sprint-HEAD fast-path skip, `:app:compilePlayDebugUnitTestKotlin --max-workers=1`, and `900.0s`/`--cmd-timeout`/`ATT_POST_SQUASH_COMPILE_TIMEOUT` precedence + rollback. |

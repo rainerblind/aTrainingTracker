@@ -89,14 +89,15 @@ def _collect_test_files_for_scanning(test_sources=None, repo_root=None):
                             rel_fp = os.path.relpath(abs_fp, repo_root).replace(os.sep, "/")
                             with open(abs_fp, "r", encoding="utf-8", errors="ignore") as fh:
                                 files_to_scan.append((rel_fp, fh.read()))
-        tools_dir = os.path.join(repo_root, "tools")
-        if os.path.isdir(tools_dir):
-            for f in sorted(os.listdir(tools_dir)):
-                if f.startswith("test_") and f.endswith(".py"):
-                    abs_fp = os.path.join(tools_dir, f)
-                    rel_fp = os.path.relpath(abs_fp, repo_root).replace(os.sep, "/")
-                    with open(abs_fp, "r", encoding="utf-8", errors="ignore") as fh:
-                        files_to_scan.append((rel_fp, fh.read()))
+        for py_dir_name in ("tools", "device_testing"):
+            py_dir = os.path.join(repo_root, py_dir_name)
+            if os.path.isdir(py_dir):
+                for f in sorted(os.listdir(py_dir)):
+                    if f.startswith("test_") and f.endswith(".py"):
+                        abs_fp = os.path.join(py_dir, f)
+                        rel_fp = os.path.relpath(abs_fp, repo_root).replace(os.sep, "/")
+                        with open(abs_fp, "r", encoding="utf-8", errors="ignore") as fh:
+                            files_to_scan.append((rel_fp, fh.read()))
     elif isinstance(test_sources, str) and os.path.isdir(test_sources):
         for root, _, files in os.walk(test_sources):
             for f in sorted(files):

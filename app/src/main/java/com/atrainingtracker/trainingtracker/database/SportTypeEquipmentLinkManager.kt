@@ -85,12 +85,14 @@ class SportTypeEquipmentLinkManager private constructor(context: Context) {
             }
         }
 
+        @JvmStatic
+        @JvmOverloads
         @VisibleForTesting
-        fun resetForTesting() {
+        fun resetForTesting(newInstance: SportTypeEquipmentLinkManager? = null) {
             val prev = synchronized(this) {
-                instance.also { instance = null }
+                instance.also { instance = newInstance }
             }
-            if (prev != null) {
+            if (prev != null && prev !== newInstance) {
                 runCatching { prev.dbHelper.close() }
             }
         }

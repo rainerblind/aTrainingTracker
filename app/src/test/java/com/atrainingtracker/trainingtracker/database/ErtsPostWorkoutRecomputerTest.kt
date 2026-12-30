@@ -4818,12 +4818,7 @@ class ErtsPostWorkoutRecomputerTest {
                 KnownLocationsDatabaseManager.getInstance(context).closeDatabase()
             } catch (_: Exception) {
             }
-            try {
-                val f = KnownLocationsDatabaseManager::class.java.getDeclaredField("cInstance")
-                f.isAccessible = true
-                f.set(null, null)
-            } catch (_: Exception) {
-            }
+            KnownLocationsDatabaseManager.resetForTesting(null)
             context.deleteDatabase(KnownLocationsDatabaseManager.KnownLocationsDbHelper.DB_NAME)
             ElevationCacheDatabaseManager.resetForTesting(null)
             context.deleteDatabase(ElevationCacheDbHelper.DB_NAME)

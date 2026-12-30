@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.os.LocaleListCompat
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -35,6 +36,7 @@ import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,12 +85,16 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
                 instrumentation.runOnMainSync {
                     AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(localeTag))
                 }
-                composeRule.waitUntil(timeoutMillis = 5_000L) {
-                    var matchedLocale = false
+                composeRule.waitUntil(timeoutMillis = 8_000L) {
+                    var matchedLocaleAndNav = false
                     composeRule.activityRule.scenario.onActivity { activity ->
-                        matchedLocale = activity.resources.configuration.locales[0].language == localeTag
+                        matchedLocaleAndNav =
+                            !activity.isFinishing &&
+                                !activity.isDestroyed &&
+                                activity.resources.configuration.locales[0].language == localeTag &&
+                                activity.isNavGraphReady(activity.navController)
                     }
-                    matchedLocale
+                    matchedLocaleAndNav
                 }
                 composeRule.waitForIdle()
 
@@ -102,7 +108,11 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
                 setDisplayRotation(instrumentation, UiAutomation.ROTATION_FREEZE_0, Configuration.ORIENTATION_PORTRAIT)
 
                 // 1. Workout Detail (Overview + Map & Telemetry Charts tab) in Portrait
-                navigateRoute(NavRoutes.workouts(workoutId = seededWorkoutId))
+                navigateRoute(
+                    route = NavRoutes.workouts(workoutId = seededWorkoutId),
+                    expectedWorkoutId = seededWorkoutId
+                )
+                waitForWorkoutDetailHeader(localeTag)
                 auditCurrentActivityScreen("WorkoutDetailOverview[$localeTag][portrait]")
                 selectWorkoutDetailMapAndChartsTab(localeTag)
                 auditCurrentActivityScreen("WorkoutDetailMapAndCharts[$localeTag][portrait]")
@@ -152,7 +162,11 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
                     Configuration.ORIENTATION_LANDSCAPE
                 )
 
-                navigateRoute(NavRoutes.workouts(workoutId = seededWorkoutId))
+                navigateRoute(
+                    route = NavRoutes.workouts(workoutId = seededWorkoutId),
+                    expectedWorkoutId = seededWorkoutId
+                )
+                waitForWorkoutDetailHeader(localeTag)
                 selectWorkoutDetailMapAndChartsTab(localeTag)
                 auditCurrentActivityScreen("WorkoutDetailMapAndCharts[$localeTag][landscape]")
                 if (localeTag == "de") {
@@ -170,6 +184,7 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
                 auditCurrentActivityScreen("AdvancedTuning[$localeTag][landscape]")
 
                 setDisplayRotation(instrumentation, UiAutomation.ROTATION_FREEZE_0, Configuration.ORIENTATION_PORTRAIT)
+                navigateDrawer(R.id.drawer_start_tracking)
             }
         } finally {
             instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_FREEZE_0)
@@ -185,13 +200,31 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
         }
     }
 
+    private fun waitForWorkoutDetailHeader(localeTag: String) {
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithText(
+                SEEDED_WORKOUT_TITLE,
+                substring = true,
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            "Seeded Workout Detail header '$SEEDED_WORKOUT_TITLE' must render in $localeTag",
+            composeRule.onAllNodesWithText(
+                SEEDED_WORKOUT_TITLE,
+                substring = true,
+                useUnmergedTree = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        )
+    }
+
     private fun selectWorkoutDetailMapAndChartsTab(localeTag: String) {
         var tabLabel = ""
         composeRule.activityRule.scenario.onActivity { activity ->
             tabLabel = activity.getString(R.string.workout_detail_tab_map_graphs)
         }
         assertTrue("Map & Charts tab label must resolve in $localeTag", tabLabel.isNotBlank())
-        composeRule.waitUntil(timeoutMillis = 6_000L) {
+        composeRule.waitUntil(timeoutMillis = 12_000L) {
             composeRule.onAllNodesWithText(tabLabel, useUnmergedTree = true)
                 .fetchSemanticsNodes()
                 .isNotEmpty()
@@ -239,25 +272,78 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
         }
     }
 
+    private fun waitForNavGraphReady(timeoutMillis: Long = 8_000L) {
+        composeRule.waitUntil(timeoutMillis = timeoutMillis) {
+            var ready = false
+            composeRule.activityRule.scenario.onActivity { activity ->
+                ready = !activity.isFinishing &&
+                    !activity.isDestroyed &&
+                    activity.isNavGraphReady(activity.navController)
+            }
+            ready
+        }
+        composeRule.waitForIdle()
+    }
+
     private fun navigateDrawer(drawerItemId: Int) {
+        waitForNavGraphReady()
+        val expectedBase = NavRoutes.fromDrawerItemId(drawerItemId)
         composeRule.activityRule.scenario.onActivity { activity ->
             assertFalse("Activity must be alive before drawer navigation", activity.isFinishing)
             activity.navigateToDrawerItem(drawerItemId)
         }
         composeRule.waitForIdle()
-        composeRule.waitUntil(timeoutMillis = 5_000L) {
-            ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
+        var lastObservedRoute: String? = null
+        composeRule.waitUntil(timeoutMillis = 8_000L) {
+            var matched = expectedBase == null
+            if (expectedBase != null) {
+                composeRule.activityRule.scenario.onActivity { activity ->
+                    val currentBase = activity.navController
+                        ?.currentBackStackEntry
+                        ?.destination
+                        ?.route
+                        ?.substringBefore("?")
+                    lastObservedRoute = currentBase
+                    matched = currentBase == expectedBase
+                }
+            }
+            matched && ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
+        }
+        if (expectedBase != null) {
+            assertEquals(
+                "Drawer navigation for itemId=$drawerItemId must land on $expectedBase",
+                expectedBase,
+                lastObservedRoute
+            )
         }
     }
 
-    private fun navigateRoute(route: String) {
+    private fun navigateRoute(route: String, expectedWorkoutId: Long? = null) {
+        waitForNavGraphReady()
+        val expectedBase = route.substringBefore("?")
         composeRule.activityRule.scenario.onActivity { activity ->
             assertFalse("Activity must be alive before route navigation", activity.isFinishing)
-            activity.navController?.navigate(route)
+            val controller = activity.navController
+            assertNotNull("NavController must be ready before navigating to $route", controller)
+            controller!!.navigate(route) {
+                popUpTo(controller.graph.findStartDestination().id) {
+                    saveState = false
+                }
+                launchSingleTop = true
+                restoreState = false
+            }
         }
         composeRule.waitForIdle()
-        composeRule.waitUntil(timeoutMillis = 5_000L) {
-            ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
+        composeRule.waitUntil(timeoutMillis = 8_000L) {
+            var matched = false
+            composeRule.activityRule.scenario.onActivity { activity ->
+                val entry = activity.navController?.currentBackStackEntry
+                val currentBase = entry?.destination?.route?.substringBefore("?")
+                val workoutArgMatches = expectedWorkoutId == null ||
+                    entry?.arguments?.getLong(NavRoutes.ARG_WORKOUT_ID) == expectedWorkoutId
+                matched = currentBase == expectedBase && workoutArgMatches
+            }
+            matched && ComposeLayoutAuditHelper.hasVisibleTextNodes(composeRule)
         }
     }
 
@@ -267,12 +353,16 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
         expectedOrientation: Int
     ) {
         instrumentation.uiAutomation.setRotation(rotationConstant)
-        val matched = AndroidTestHarness.waitUntil(timeoutMs = 6_000L, pollMs = 150L) {
-            var orientationMatches = false
+        val matched = AndroidTestHarness.waitUntil(timeoutMs = 8_000L, pollMs = 150L) {
+            var orientationAndNavReady = false
             composeRule.activityRule.scenario.onActivity { activity ->
-                orientationMatches = activity.resources.configuration.orientation == expectedOrientation
+                orientationAndNavReady =
+                    !activity.isFinishing &&
+                        !activity.isDestroyed &&
+                        activity.resources.configuration.orientation == expectedOrientation &&
+                        activity.isNavGraphReady(activity.navController)
             }
-            orientationMatches
+            orientationAndNavReady
         }
         composeRule.waitForIdle()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
@@ -304,5 +394,9 @@ class DeepSubscreensMultiLocaleComposeAndroidTest {
             current = AppCompatDelegate.getApplicationLocales()
         }
         return current
+    }
+
+    companion object {
+        private const val SEEDED_WORKOUT_TITLE = "ATT-9922 Alpine Tempo Race"
     }
 }

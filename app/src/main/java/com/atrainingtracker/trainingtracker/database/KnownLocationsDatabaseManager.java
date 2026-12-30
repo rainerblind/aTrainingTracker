@@ -87,6 +87,28 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
         }
         return cInstance;
     }
+
+    /**
+     * Closes any active database handle and resets the singleton instance for deterministic tests.
+     */
+    @androidx.annotation.VisibleForTesting
+    public static synchronized void resetForTesting(@Nullable KnownLocationsDatabaseManager newInstance) {
+        if (cInstance != null && (newInstance == null || !cInstance.equals(newInstance))) {
+            try {
+                cInstance.closeDatabase();
+            } catch (Exception ignored) {
+            }
+        }
+        cInstance = newInstance;
+    }
+
+    /**
+     * Convenience overload resetting the singleton instance to {@code null} for tests.
+     */
+    @androidx.annotation.VisibleForTesting
+    public static synchronized void resetForTesting() {
+        resetForTesting(null);
+    }
     // --- End of Singleton Pattern ---
 
     @Deprecated
@@ -147,6 +169,10 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
 
         try {
             long id = getDatabase().insert(KnownLocationsDbHelper.TABLE, null, values);
+            if (id == -1L) {
+                Log.e(TAG, "Failed to insert known location: " + name);
+                return null;
+            }
             myLocation = new MyLocation(id, latitude, longitude, name, altitude, radius, sanitizedHitCount, isLocked, source);
         } catch (SQLException e) {
             Log.e(TAG, "Error while writing" + e);

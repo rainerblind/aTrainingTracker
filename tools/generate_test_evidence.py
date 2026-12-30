@@ -410,15 +410,16 @@ def _load_sibling_auto_gate():
 
 
 def discover_python_test_files(repo_root: str) -> List[str]:
-    """Returns sorted repo-relative paths for tools/test_*.py suites."""
-    tools_dir = os.path.join(repo_root, "tools")
-    if not os.path.isdir(tools_dir):
-        return []
+    """Returns sorted repo-relative paths for tools/test_*.py and device_testing/test_*.py suites."""
     found = []
-    for fname in sorted(os.listdir(tools_dir)):
-        if fname.startswith("test_") and fname.endswith(".py") and os.path.isfile(os.path.join(tools_dir, fname)):
-            found.append(os.path.join("tools", fname).replace(os.sep, "/"))
-    return found
+    for sub_dir in ("tools", "device_testing"):
+        abs_dir = os.path.join(repo_root, sub_dir)
+        if not os.path.isdir(abs_dir):
+            continue
+        for fname in sorted(os.listdir(abs_dir)):
+            if fname.startswith("test_") and fname.endswith(".py") and os.path.isfile(os.path.join(abs_dir, fname)):
+                found.append(os.path.join(sub_dir, fname).replace(os.sep, "/"))
+    return sorted(found)
 
 
 def _normalize_python_testcases(raw_cases: List[Dict[str, Any]], source_label: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
@@ -564,6 +565,15 @@ CRITICAL_SUBSYSTEMS = {
         "packages": ["com.atrainingtracker.trainingtracker.ui.map"],
         "line_floor": 60.0,
         "branch_floor": 45.0,
+    },
+    "database": {
+        "name": "Critical Database & Persistence",
+        "packages": [
+            "com.atrainingtracker.trainingtracker.database",
+            "com.atrainingtracker.trainingtracker.database.hrv",
+        ],
+        "line_floor": 65.0,
+        "branch_floor": 50.0,
     },
 }
 
@@ -1097,16 +1107,15 @@ def parse_kover_xml_report(
             tot_branch_mis = 0
             matched_any = False
 
-            for pkg_pattern in sub_info["packages"]:
-                for pkg_name, counters in package_counters.items():
-                    if pkg_name == pkg_pattern or pkg_name.startswith(pkg_pattern + "."):
-                        matched_any = True
-                        if "LINE" in counters:
-                            tot_line_cov += counters["LINE"]["covered"]
-                            tot_line_mis += counters["LINE"]["missed"]
-                        if "BRANCH" in counters:
-                            tot_branch_cov += counters["BRANCH"]["covered"]
-                            tot_branch_mis += counters["BRANCH"]["missed"]
+            for pkg_name, counters in package_counters.items():
+                if any(pkg_name == pat or pkg_name.startswith(pat + ".") for pat in sub_info["packages"]):
+                    matched_any = True
+                    if "LINE" in counters:
+                        tot_line_cov += counters["LINE"]["covered"]
+                        tot_line_mis += counters["LINE"]["missed"]
+                    if "BRANCH" in counters:
+                        tot_branch_cov += counters["BRANCH"]["covered"]
+                        tot_branch_mis += counters["BRANCH"]["missed"]
 
             sub_line_tot = tot_line_cov + tot_line_mis
             sub_branch_tot = tot_branch_cov + tot_branch_mis
@@ -2046,7 +2055,7 @@ def append_weekly_flake_register_entries(
         if not raw_tid:
             continue
         domain = cand.get("domain") or (
-            "python" if ("::" in raw_tid or raw_tid.endswith(".py") or raw_tid.startswith("tools/")) else "android"
+            "python" if ("::" in raw_tid or raw_tid.endswith(".py") or raw_tid.startswith(("tools/", "device_testing/"))) else "android"
         )
         norm_tid = raw_tid.replace("#", ".") if (domain == "android" and "#" in raw_tid) else raw_tid
         cls_name, m_name, is_valid = _fallback_split_and_validate_flake(norm_tid, domain=domain)

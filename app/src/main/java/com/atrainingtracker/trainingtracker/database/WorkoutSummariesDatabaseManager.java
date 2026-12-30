@@ -1142,39 +1142,56 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     }
 
     /**
-     * Finalizes any unfinished workout in the database (ATT-635, ATT-3165 / REQ-UI-345).
+     * Finalizes any unfinished workout in the database (ATT-635, ATT-3165 / REQ-UI-345, REQ-STB-064.1).
+     *
+     * @return Number of unfinished workout rows updated to {@code FINISHED = 1}.
+     * @throws IllegalStateException if the database handle is null or closed.
      */
-    public void discardOrFinishUnfinishedWorkout() {
+    public int discardOrFinishUnfinishedWorkout() {
+        return discardOrFinishUnfinishedWorkout(null);
+    }
+
+    /**
+     * Finalizes unfinished workouts, optionally excluding active {@code excludeWorkoutId} (REQ-STB-064.1).
+     */
+    public int discardOrFinishUnfinishedWorkout(@Nullable Long excludeWorkoutId) {
         SQLiteDatabase db = getDatabase();
         if (db == null || !db.isOpen()) {
-            return;
+            throw new IllegalStateException("Cannot finalize unfinished workouts: WorkoutSummaries.db is closed");
         }
         try {
             ContentValues values = new ContentValues();
             values.put(WorkoutSummaries.FINISHED, 1);
             String whereClause = "(" + WorkoutSummaries.FINISHED + " IS NULL OR " + WorkoutSummaries.FINISHED + " = 0)";
-            db.update(WorkoutSummaries.TABLE, values, whereClause, null);
-        } catch (Exception e) {
+            String[] whereArgs = null;
+            if (excludeWorkoutId != null && excludeWorkoutId > 0L) {
+                whereClause = whereClause + " AND " + WorkoutSummaries.C_ID + " != ?";
+                whereArgs = new String[]{String.valueOf(excludeWorkoutId)};
+            }
+            return db.update(WorkoutSummaries.TABLE, values, whereClause, whereArgs);
+        } catch (RuntimeException e) {
             Log.e(TAG, "Error finalizing unfinished workout: " + e.getMessage(), e);
+            throw e;
         }
     }
 
     /**
-     * Marks a specific workout as finished (ATT-987 / REQ-UI-146).
-     *
-     * @param workoutId ID of the workout to mark as finished.
+     * Marks a specific workout as finished; returns false if {@code workoutId <= 0} or absent (REQ-STB-064.1).
      */
-    public void setWorkoutFinished(long workoutId) {
+    public boolean setWorkoutFinished(long workoutId) {
+        if (workoutId <= 0L) return false;
         SQLiteDatabase db = getDatabase();
         if (db == null || !db.isOpen()) {
-            return;
+            throw new IllegalStateException("Cannot mark workout " + workoutId + " finished: WorkoutSummaries.db is closed");
         }
         try {
             ContentValues values = new ContentValues();
             values.put(WorkoutSummaries.FINISHED, 1);
-            db.update(WorkoutSummaries.TABLE, values, WorkoutSummaries.C_ID + " = ?", new String[]{String.valueOf(workoutId)});
-        } catch (Exception e) {
+            return db.update(WorkoutSummaries.TABLE, values, WorkoutSummaries.C_ID + " = ?",
+                    new String[]{String.valueOf(workoutId)}) > 0;
+        } catch (RuntimeException e) {
             Log.e(TAG, "Error setting workout " + workoutId + " to finished: " + e.getMessage(), e);
+            throw e;
         }
     }
 
@@ -1655,10 +1672,13 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     }
 
     public boolean deletePhotosForWorkout(long workoutId) {
-        deleteWorkoutPhotoFiles(workoutId);
         SQLiteDatabase db = getDatabase();
+        if (db == null || !db.isOpen()) {
+            return false;
+        }
         db.delete(WorkoutSummaries.TABLE_WORKOUT_PHOTOS,
                 WorkoutSummaries.WORKOUT_ID + "=?", new String[]{String.valueOf(workoutId)});
+        deleteWorkoutPhotoFiles(workoutId);
         return true;
     }
 
@@ -1912,7 +1932,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 + WorkoutSummaries.METHOD + " text,"
                 // + WorkoutSummaries.SPORT + " text,"
                 + WorkoutSummaries.B_SPORT + " text,"
-                + WorkoutSummaries.SPORT_ID + " int,"
+                + WorkoutSummaries.SPORT_ID + " int DEFAULT 0,"
                 + WorkoutSummaries.EQUIPMENT_ID + " int,"
                 // + WorkoutSummaries.SAMPLING_TIME + " int,"  // removed in version 12.
                 + WorkoutSummaries.TIME_START + " DATETIME DEFAULT CURRENT_TIMESTAMP,"
@@ -1930,9 +1950,9 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 + WorkoutSummaries.UPLOAD_TO_STRAVA + " int DEFAULT -1," // added in Version 16 (-1: check preferences, 0: no, 1: yes)
                 + WorkoutSummaries.ASCENDING + " int,"
                 + WorkoutSummaries.DESCENDING + " int," // end of version 4
-                + WorkoutSummaries.MAP_POLYLINE + " text,"    // added in Version 13
-                + WorkoutSummaries.DISTANCE_STREAM + " text," // added in Version 14
-                + WorkoutSummaries.ALTITUDE_STREAM + " text," // added in Version 14
+                + WorkoutSummaries.MAP_POLYLINE + " text DEFAULT '',"    // added in Version 13
+                + WorkoutSummaries.DISTANCE_STREAM + " text DEFAULT ''," // added in Version 14
+                + WorkoutSummaries.ALTITUDE_STREAM + " text DEFAULT ''," // added in Version 14
                 + WorkoutSummaries.CLUSTER_ID + " int DEFAULT -1," // added in Version 20
                 + WorkoutSummaries.EXTREMA_VALUES_CALCULATED + " int,"
                 + WorkoutSummaries.BOUND_MIN_LAT + " real,"   // added in Version 21

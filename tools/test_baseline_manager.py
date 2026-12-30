@@ -2952,6 +2952,21 @@ class TestAtt10664Tier2StateAndWeeklyBaseline(unittest.TestCase):
                 f"schichtbetrieb.md Working-Tip-State SHA {parsed_tip[1]} must match baseline {parsed_base[1]}",
             )
 
+        # Offline behavioral check (ATT-11021 / Rule 8.10.3): accept both Clean and Reviewed (delta since <sha>), reject malformed values
+        clean_hdr = vrg.parse_work_product_header("**Working-Tip-State**: Clean\n")
+        self.assertEqual(vrg.parse_working_tip_state(clean_hdr.get("working_tip_state")), ("Clean", None))
+        delta_hdr = vrg.parse_work_product_header("**Working-Tip-State**: Reviewed (delta since 5c891d1c)\n")
+        self.assertEqual(vrg.parse_working_tip_state(delta_hdr.get("working_tip_state")), ("Reviewed", "5c891d1c"))
+        for bad_line in (
+            "**Working-Tip-State**: Reviewed\n",
+            "**Working-Tip-State**: Reviewed (delta since notasha)\n",
+            "**Working-Tip-State**: Reviewed (delta since 1234)\n",
+            "**Working-Tip-State**: Unknown\n",
+            "",
+        ):
+            bad_hdr = vrg.parse_work_product_header(bad_line)
+            self.assertIsNone(vrg.parse_working_tip_state(bad_hdr.get("working_tip_state")), bad_line)
+
 
     @tst("TST-PRO-180.2")
     def test_resolve_governance_status_omits_vacuous_head_base_ref_by_default(self):

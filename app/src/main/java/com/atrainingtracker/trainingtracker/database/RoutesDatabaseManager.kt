@@ -133,9 +133,16 @@ class RoutesDatabaseManager private constructor(context: Context) {
             }
         }
 
+        @JvmStatic
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: RoutesDatabaseManager? = null) {
-            instance = newInstance
+            val previous = synchronized(this) {
+                instance.also { instance = newInstance }
+            }
+            if (previous != null && previous !== newInstance) {
+                previous.mDatabase = null
+                runCatching { previous.dbHelper.close() }
+            }
         }
     }
 
@@ -230,23 +237,29 @@ class RoutesDatabaseManager private constructor(context: Context) {
                 routeId = existingId
             } else {
                 routeId = db.insert(RouteContract.TABLE_ROUTES, null, values)
-            }
-
-            // 3. Insert the route points
-            path.forEach { point ->
-                val pValues = ContentValues().apply {
-                    put(RouteContract.COLUMN_ROUTE_ID_FK, routeId)
-                    put(RouteContract.COLUMN_LAT, point.latLng.latitude)
-                    put(RouteContract.COLUMN_LNG, point.latLng.longitude)
-                    put(RouteContract.COLUMN_DIST_FROM_START, point.distance)
-                    put(RouteContract.COLUMN_ALTITUDE, point.altitude)
+                if (routeId == -1L) {
+                    throw android.database.sqlite.SQLiteException("Failed to insert route '${summary.name}'")
                 }
-                db.insert(RouteContract.TABLE_ROUTE_POINTS, null, pValues)
             }
 
-            // 4. Insert the route waypoints (REQ-MAP-026)
+            insertRoutePointsInternal(db, routeId, path)
             insertWaypointsInternal(db, routeId, waypoints)
             routeId
+        }
+    }
+
+    private fun insertRoutePointsInternal(db: SQLiteDatabase, routeId: Long, path: List<PathPoint>) {
+        path.forEach { point ->
+            val pValues = ContentValues().apply {
+                put(RouteContract.COLUMN_ROUTE_ID_FK, routeId)
+                put(RouteContract.COLUMN_LAT, point.latLng.latitude)
+                put(RouteContract.COLUMN_LNG, point.latLng.longitude)
+                put(RouteContract.COLUMN_DIST_FROM_START, point.distance)
+                put(RouteContract.COLUMN_ALTITUDE, point.altitude)
+            }
+            if (db.insert(RouteContract.TABLE_ROUTE_POINTS, null, pValues) == -1L) {
+                throw android.database.sqlite.SQLiteException("Failed to insert route point for routeId=$routeId")
+            }
         }
     }
 
@@ -272,7 +285,11 @@ class RoutesDatabaseManager private constructor(context: Context) {
                 put(RouteContract.COLUMN_WAYPOINT_DIST_FROM_START, wpt.distanceFromStart)
                 put(RouteContract.COLUMN_WAYPOINT_TYPE, wpt.type.name)
             }
-            db.insert(RouteContract.TABLE_ROUTE_WAYPOINTS, null, pValues)
+            if (db.insert(RouteContract.TABLE_ROUTE_WAYPOINTS, null, pValues) == -1L) {
+                throw android.database.sqlite.SQLiteException(
+                    "Failed to insert route waypoint for routeId=$routeId"
+                )
+            }
         }
     }
 
@@ -918,7 +935,11 @@ class RoutesDatabaseManager private constructor(context: Context) {
             elevationGain = cursor.getDouble(indices.elevIdx),
             bSportType = sportType,
             source = RouteSource.fromString(cursor.getString(indices.sourceIdx)),
-            clusterId = cursor.getLong(indices.clusterIdIdx),
+            clusterId = if (indices.clusterIdIdx != -1 && !cursor.isNull(indices.clusterIdIdx)) {
+                cursor.getLong(indices.clusterIdIdx)
+            } else {
+                -1L
+            },
             minLat = if (cursor.isNull(indices.minLatIdx)) null else cursor.getDouble(indices.minLatIdx),
             minLng = if (cursor.isNull(indices.minLngIdx)) null else cursor.getDouble(indices.minLngIdx),
             maxLat = if (cursor.isNull(indices.maxLatIdx)) null else cursor.getDouble(indices.maxLatIdx),

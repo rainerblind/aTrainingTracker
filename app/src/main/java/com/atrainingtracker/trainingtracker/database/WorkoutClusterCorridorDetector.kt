@@ -293,7 +293,7 @@ internal class ClusterPreviewStationCache(
                 } else if (existingByPoly.containsKey(previewPoly)) {
                     existingByPoly[previewPoly].also { updatedByPoly[previewPoly] = it }
                 } else {
-                    val decoded = PolyUtil.decode(previewPoly)
+                    val decoded = safeDecodePolyline(previewPoly)
                     val computed = if (decoded.isNotEmpty()) {
                         WorkoutClusterCorridorDetector.samplePolylineStations(decoded)
                     } else {
@@ -328,7 +328,7 @@ internal class ClusterPreviewStationCache(
         }
 
         val sampledPaths = snapshotPaths.mapNotNull { previewPoly ->
-            val decoded = PolyUtil.decode(previewPoly)
+            val decoded = safeDecodePolyline(previewPoly)
             if (decoded.isNotEmpty()) {
                 WorkoutClusterCorridorDetector.samplePolylineStations(decoded)
             } else {
@@ -342,6 +342,19 @@ internal class ClusterPreviewStationCache(
             }
         }
         return sampledPaths
+    }
+
+    private fun safeDecodePolyline(encoded: String): List<LatLng> {
+        if (encoded.isEmpty()) return emptyList()
+        return try {
+            PolyUtil.decode(encoded)
+        } catch (e: StringIndexOutOfBoundsException) {
+            android.util.Log.w("ClusterPreviewCache", "Failed to decode cluster preview polyline: ${e.message}")
+            emptyList()
+        } catch (e: IllegalArgumentException) {
+            android.util.Log.w("ClusterPreviewCache", "Invalid cluster preview polyline: ${e.message}")
+            emptyList()
+        }
     }
 
     /**
