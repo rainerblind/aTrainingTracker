@@ -3,11 +3,11 @@
 **Document ID**: `DOC-MGT-INVENTORY`  
 **Document Identifier**: `INV-TOOL-DOC-ATT`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.8` (Process Infrastructure & Documentation Hygiene)  
-**Target Release**: `V5.0.1` | **Version**: 1.0.5  
+**Target Release**: `V5.0.1` | **Version**: 1.0.6  
 **Status**: Approved | **Approver**: Rainer Blind (PO) | **Last Review Date**: 2026-12-30  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
 **Working-Tip-State**: Reviewed (delta since 5c891d1c)  
-**Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061), [ATT-10241](https://rainerblind.atlassian.net/browse/ATT-10241), [ATT-10282](https://rainerblind.atlassian.net/browse/ATT-10282), [ATT-10410](https://rainerblind.atlassian.net/browse/ATT-10410) (Parent Epics [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537), [ATT-10406](https://rainerblind.atlassian.net/browse/ATT-10406))  
+**Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061), [ATT-10241](https://rainerblind.atlassian.net/browse/ATT-10241), [ATT-10282](https://rainerblind.atlassian.net/browse/ATT-10282), [ATT-10410](https://rainerblind.atlassian.net/browse/ATT-10410), [ATT-10407](https://rainerblind.atlassian.net/browse/ATT-10407) (Parent Epics [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537), [ATT-10406](https://rainerblind.atlassian.net/browse/ATT-10406))  
 
 ---
 
@@ -20,7 +20,7 @@
 
 ---
 
-## 2. Inventory of Non-Test `tools/*.py` Scripts (36 Tools)
+## 2. Inventory of Non-Test `tools/*.py` Scripts (24 Process Tools; 12 Product Tools Relocated to `device_testing/`)
 
 | Tool (`tools/`) | LoC | Last Touch | Tests | Callers | Category / Owner | Decision | Rationale |
 | :--- | ---: | :---: | :---: | ---: | :--- | :---: | :--- |
@@ -49,21 +49,28 @@
 | `host_memory_hygiene.py` | 648 | 2026-12-07 | Y | 1 | Schicht hygiene | **KEEP** | **Rule 8.10 Measured Outage (`2026-12-06/07` `2026-12-06_03_Nacht` OOM kill: `10.35 GiB` `language_server` + `12.92 GiB` Gradle + `4.10 GiB` emulator)**: `IDLE`-boundary `language_server` `VmRSS+VmSwap` guard (`>= 4096 MiB`) & Master transcript rotation telemetry (`ATT-10241`). |
 | `sprint_bisect.py` | 346 | 2026-11-08 | Y | 1 | Diagnostics | **KEEP** | Exponential regression bisection (`regression-bisect`). |
 | `review_tool.py` | 375 | 2026-11-07 | Y | 1 | Human review UX | **KEEP** | Isolated `.reviews/` Emacs inline review staging. |
-| `agent_emulator.py` | 1,989 | 2026-12-07 | Y | 9 | Product testing | **KEEP** | `emulator-5554` bootstrap, golden DB seeding, locked `exec`, & Ceremony 2 `shutdown` (`ATT-10241`). |
-| `ble_hr_simulator.py` | 704 | 2026-11-12 | Y | 5 | Product testing | **KEEP** | BLE Heart Rate / HRV / Polar simulator. |
-| `ble_power_simulator.py` | 503 | 2026-10-15 | Y | 3 | Product testing | **KEEP** | BLE Cycling Power simulator. |
-| `ble_radar_simulator.py` | 1,116 | 2026-11-16 | Y | 7 | Product testing | **KEEP** | BLE Rearview Radar V1/V2 simulator. |
-| `fake_gps.py` | 672 | 2026-11-11 | Y | 3 | Product testing | **KEEP** | Mock GPS route injector. |
-| `replay_workout.py` | 2,931 | 2026-11-12 | Y | 4 | Product testing | **KEEP** | End-to-end TCX/FIT workout replay harness. |
-| `simulate_kill.py` | 1,378 | 2026-11-11 | Y | 0 | Product testing | **KEEP** | Process-death crash-recovery test harness. |
-| `run_simulator_self_tests.py` | 458 | 2026-11-17 | Y* | 3 | Product testing | **KEEP** | Simulator self-test runner (`test_simulator_self_tests.py`). |
-| `run_multi_os_emulator_sweep.py` | 909 | 2026-11-20 | Y | 3 | Product testing | **KEEP** | Multi-API Android emulator sweep. |
-| `extract_pixel_field_evidence.py` | 759 | 2026-11-17 | Y | 2 | SYS.5 field QA | **KEEP** | Read-only Pixel 10 authentic telemetry extractor. |
-| `generate_promo_video.py` | 536 | 2026-11-04 | N | 0 | Store assets | **KEEP** | Play Store promo video generator. |
 
 ### 2.1 Standalone Generic Framework Boundary: `tools/hoechstmass/` (`ATT-8499`, `ATT-10414`, `ATT-10282`)
 - **Non-Fork Boundary**: `tools/hoechstmass/` (`tools/hoechstmass/tools/{auto_gate,verify_requirement_governance,locked_build_merge,hoechstmass}.py`) is a **standalone, project-agnostic MIT open-source generic `AAA+` governance framework** (`ATT-8499` / `ATT-10414`), intentionally decoupled from aTrainingTracker's Android/Jira/ASPICE-specific `tools/` scripts (zero Android/Jira coupling). It must **not** be collapsed into or overwritten by aTrainingTracker's project-specific `tools/` scripts.
 - **Automated Regression Wiring (`REQ-PRO-188.2`)**: `tools/auto_gate.py` unconditionally selects all `tools/hoechstmass/tools/test_*.py` suites (`64` tests across `test_auto_gate.py`, `test_hoechstmass.py`, `test_verify_requirement_governance.py`) whenever any file under `tools/hoechstmass/**` changes.
+
+### 2.2 Relocated Product & Device Testing Tools (`device_testing/` — `ATT-10407`, `REQ-PRO-192`)
+*Relocated out of `tools/` with 11 matching `test_*.py` suites + `sample_workout.tcx` (`24` files total, `0` behavioral cuts); discovered automatically by `verify_requirement_governance.py`, `auto_gate.py`, `generate_test_evidence.py`, and `python3 -m unittest discover -s device_testing -p 'test_*.py'`.*
+
+| Tool (`device_testing/`) | LoC | Tests | Category / Owner | Decision | Rationale |
+| :--- | ---: | :---: | :--- | :---: | :--- |
+| `agent_emulator.py` | 2,199 | Y | Product testing | **RELOCATED** | `emulator-5554` bootstrap, golden DB seeding, locked `exec`, & Ceremony 2 `shutdown` (`ATT-10241`). |
+| `ble_hr_simulator.py` | 704 | Y | Product testing | **RELOCATED** | BLE Heart Rate / HRV / Polar simulator. |
+| `ble_power_simulator.py` | 622 | Y | Product testing | **RELOCATED** | BLE Cycling Power simulator. |
+| `ble_radar_simulator.py` | 1,615 | Y | Product testing | **RELOCATED** | BLE Rearview Radar V1/V2 & RearVue 820 simulator. |
+| `fake_gps.py` | 672 | Y | Product testing | **RELOCATED** | Mock GPS route injector. |
+| `replay_workout.py` | 3,664 | Y | Product testing | **RELOCATED** | End-to-end TCX/FIT workout replay harness (`sample_workout.tcx`). |
+| `simulate_kill.py` | 1,378 | Y | Product testing | **RELOCATED** | Process-death crash-recovery test harness. |
+| `run_simulator_self_tests.py` | 458 | Y | Product testing | **RELOCATED** | Simulator self-test runner (`test_simulator_self_tests.py`). |
+| `run_sys4_apk_integration.py` | 560 | Y | SYS.4 integration | **RELOCATED** | Real-APK SYS.4 `SystemInterfaceIntegrationAndroidTest` harness (`test_sys4_apk_integration.py`). |
+| `run_multi_os_emulator_sweep.py` | 1,321 | Y | Product testing | **RELOCATED** | Multi-API & 9-locale Android emulator sweep (`test_run_multi_os_emulator_sweep.py`). |
+| `extract_pixel_field_evidence.py` | 812 | Y | SYS.5 field QA | **RELOCATED** | Read-only Pixel 10 authentic telemetry extractor (`test_extract_pixel_field_evidence.py`). |
+| `generate_promo_video.py` | 536 | N* | Store assets | **RELOCATED** | Play Store promo video generator (covered by `PromoVideoAssetsContractTest.kt`). |
 
 ---
 
@@ -91,3 +98,4 @@
 | `1.0.3` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Registered `tools/host_memory_hygiene.py` (`36` tools total) under `Rule 8.10` Measured-Problem Gate citing the `2026-12-06/07` `2026-12-06_03_Nacht` kernel OOM outage (`10.35 GiB` `language_server` + `12.92 GiB` Gradle + `4.10 GiB` emulator), and updated `archive_schicht_chats.py` & `agent_emulator.py` entries. |
 | `1.0.4` | 2026-12-27 | Lane 1 Author (`ATT-10282`, `--as agent1`) | `ATT-10282` | Updated `jira_util.py` + `tools/_jira/` and `verify_requirement_governance.py` + `tools/_governance/` modularized inventory entries, recorded repaired `tools/archive/` paths and `review_agent.py` `Rule 7.1`/`Rule 7.2` alignment, and documented the standalone MIT non-fork boundary & `auto_gate.py` test wiring for `tools/hoechstmass/` in §2.1 (`REQ-PRO-188`). |
 | `1.0.5` | 2026-12-30 | Lane 3 Author (`ATT-10410`, `--as agent1`) | `ATT-10410` | Replaced `Rule 8.10` Measured-Problem Gate with the 3-Strikes & Rule-First Policy (`>= 3` recurrences), post-`ATT-10406` hard cap (`<= 10` non-test scripts, `<= 25,000` LoC total), and `tools/` Testing Policy (`REQ-PRO-191.3`). |
+| `1.0.6` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Relocated all 12 Android device testing & sensor simulator scripts (including `run_sys4_apk_integration.py`), 11 matching `test_*.py` suites, and `sample_workout.tcx` out of `tools/` into `device_testing/` (§2.2, `REQ-PRO-192`). |

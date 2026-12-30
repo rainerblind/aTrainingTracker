@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/test_ble_power_simulator.py - Unit Tests for ATT-3678 BLE Power Simulator
+device_testing/test_ble_power_simulator.py - Unit Tests for ATT-3678 BLE Power Simulator
 ==============================================================================
 Tests Bluetooth SIG Cycling Power Service (UUID 0x1818) pedal power balance:
 - Feature Characteristic (UUID 0x2A65) bitmask (bit 0 and bit 3 set -> 0x09)
@@ -17,7 +17,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tools.ble_power_simulator import (
+from device_testing.ble_power_simulator import (
     CyclingPowerControlPointCharacteristic,
     CyclingPowerFeatureCharacteristic,
     CyclingPowerMeasurementCharacteristic,

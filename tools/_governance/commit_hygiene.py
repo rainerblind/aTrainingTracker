@@ -105,7 +105,7 @@ def _is_gated_code_or_test_path(path_str):
     norm = _normalize_repo_rel_path(path_str)
     if not norm:
         return False
-    if norm.startswith(("app/src/", "tools/")):
+    if norm.startswith(("app/src/", "tools/", "device_testing/")):
         return True
     if norm in _GATED_BUILD_FILES:
         return True

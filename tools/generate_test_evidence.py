@@ -410,15 +410,16 @@ def _load_sibling_auto_gate():
 
 
 def discover_python_test_files(repo_root: str) -> List[str]:
-    """Returns sorted repo-relative paths for tools/test_*.py suites."""
-    tools_dir = os.path.join(repo_root, "tools")
-    if not os.path.isdir(tools_dir):
-        return []
+    """Returns sorted repo-relative paths for tools/test_*.py and device_testing/test_*.py suites."""
     found = []
-    for fname in sorted(os.listdir(tools_dir)):
-        if fname.startswith("test_") and fname.endswith(".py") and os.path.isfile(os.path.join(tools_dir, fname)):
-            found.append(os.path.join("tools", fname).replace(os.sep, "/"))
-    return found
+    for sub_dir in ("tools", "device_testing"):
+        abs_dir = os.path.join(repo_root, sub_dir)
+        if not os.path.isdir(abs_dir):
+            continue
+        for fname in sorted(os.listdir(abs_dir)):
+            if fname.startswith("test_") and fname.endswith(".py") and os.path.isfile(os.path.join(abs_dir, fname)):
+                found.append(os.path.join(sub_dir, fname).replace(os.sep, "/"))
+    return sorted(found)
 
 
 def _normalize_python_testcases(raw_cases: List[Dict[str, Any]], source_label: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
@@ -2054,7 +2055,7 @@ def append_weekly_flake_register_entries(
         if not raw_tid:
             continue
         domain = cand.get("domain") or (
-            "python" if ("::" in raw_tid or raw_tid.endswith(".py") or raw_tid.startswith("tools/")) else "android"
+            "python" if ("::" in raw_tid or raw_tid.endswith(".py") or raw_tid.startswith(("tools/", "device_testing/"))) else "android"
         )
         norm_tid = raw_tid.replace("#", ".") if (domain == "android" and "#" in raw_tid) else raw_tid
         cls_name, m_name, is_valid = _fallback_split_and_validate_flake(norm_tid, domain=domain)

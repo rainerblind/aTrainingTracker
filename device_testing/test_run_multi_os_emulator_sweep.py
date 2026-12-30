@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Offline unit tests for tools/run_multi_os_emulator_sweep.py (ATT-8222 / REQ-PRO-135 / TST-PRO-135).
+Offline unit tests for device_testing/run_multi_os_emulator_sweep.py (ATT-8222 / REQ-PRO-135 / TST-PRO-135).
 All subprocess, ADB, emulator, logcat, and uiautomator calls are 100% mocked (Rule 5).
 """
 
@@ -12,8 +12,10 @@ import unittest
 from unittest.mock import MagicMock
 
 _tools_dir = os.path.dirname(os.path.abspath(__file__))
-if _tools_dir not in sys.path:
-    sys.path.insert(0, _tools_dir)
+_gov_tools_dir = os.path.join(os.path.dirname(_tools_dir), "tools")
+for _p in (_tools_dir, _gov_tools_dir):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import agent_emulator
 import run_multi_os_emulator_sweep as sweep

@@ -8,12 +8,12 @@ Emulates a standard Bluetooth Low Energy Heart Rate Service (UUID 0x180D) with:
 - Device Information (UUID 0x180A) with Manufacturer Name (0x2A29)
 
 Requirement: REQ-SIM-001 (REQ-TST-005.1..4)
-Tests: TST-SIM-001 (TST-SIM-001.1..5), tools/test_ble_hr_simulator.py
+Tests: TST-SIM-001 (TST-SIM-001.1..5), device_testing/test_ble_hr_simulator.py
 
 Usage:
-    python3 tools/ble_hr_simulator.py                     # Default: 135 BPM, 100% Battery, RR enabled
-    python3 tools/ble_hr_simulator.py --no-rr             # Legacy 8-bit BPM only (flags = 0x00)
-    python3 tools/ble_hr_simulator.py --bpm 140 --battery 85 --rmssd 45.0 --dfa-regime threshold
+    python3 device_testing/ble_hr_simulator.py                     # Default: 135 BPM, 100% Battery, RR enabled
+    python3 device_testing/ble_hr_simulator.py --no-rr             # Legacy 8-bit BPM only (flags = 0x00)
+    python3 device_testing/ble_hr_simulator.py --bpm 140 --battery 85 --rmssd 45.0 --dfa-regime threshold
 """
 
 import sys

@@ -99,6 +99,6 @@ The pipeline is completely modular:
    `docs/store_presence/video/custom_handlebar.jpg`
 3. **Re-Run Automated Generator**:
    ```bash
-   python3 tools/generate_promo_video.py --bg-photo docs/store_presence/video/custom_handlebar.jpg
+   python3 device_testing/generate_promo_video.py --bg-photo docs/store_presence/video/custom_handlebar.jpg
    ```
 4. The pipeline will automatically composite the Pixel 10 bezel and UI screens directly into your custom photo and output the updated showcase MP4!

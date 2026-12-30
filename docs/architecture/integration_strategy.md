@@ -1,11 +1,11 @@
 # Software Integration Verification Strategy: aTrainingTracker (ASPICE SWE.5.BP1)
 
 **Document ID**: `DOC-ARC-INT`  
-**Version**: 1.0.1  
+**Version**: 1.0.2  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 This document establishes the authoritative **Software Integration and Verification Strategy** for **aTrainingTracker** in accordance with **Automotive SPICE (ASPICE v3.1 / v4.0) SWE.5 Base Practice 1 (Develop software integration strategy and software verification strategy)**.
 
@@ -76,7 +76,7 @@ Verification is partitioned across three hierarchical environments:
 ### Level 2: Instrumented Android & CI Emulator Smoke Integration
 * **Execution Environment**:
   * **CI Smoke Gate**: GitHub Actions `emulator-test` job running on Android 14 (`api-level: 34`, `target: google_apis`, `arch: x86_64`) matching `.github/workflows/android-branch-build.yml` (ATT-6737). The job pre-builds debug and test APKs (`./gradlew :app:assembleDebug :app:assembleDebugAndroidTest`) and executes `:app:connectedDebugAndroidTest` on `reactivecircus/android-emulator-runner@v2` with hardware acceleration (KVM).
-  * **Autonomous In-Sprint Emulator Policy (Rules 60, 62 & 76)**: Per `.agents/skills/stage5-verification/SKILL.md`, UI, Compose, resource, navigation, and foreground-service tickets deploy and verify during Stages 1–5 exclusively on the local Android emulator (`emulator-5554`, `Pixel_8_Android_15`, bootstrapped via `tools/agent_emulator.py`). Non-UI backend, algorithm, database query, and test-only tickets skip APK deployment and verify via Level 1 Robolectric/JVM suites + `:app:compileDebugAndroidTestKotlin`. The physical `Pixel 10` phone is reserved strictly for Ceremony 2 Joint Review.
+  * **Autonomous In-Sprint Emulator Policy (Rules 60, 62 & 76)**: Per `.agents/skills/stage5-verification/SKILL.md`, UI, Compose, resource, navigation, and foreground-service tickets deploy and verify during Stages 1–5 exclusively on the local Android emulator (`emulator-5554`, `Pixel_8_Android_15`, bootstrapped via `device_testing/agent_emulator.py`). Non-UI backend, algorithm, database query, and test-only tickets skip APK deployment and verify via Level 1 Robolectric/JVM suites + `:app:compileDebugAndroidTestKotlin`. The physical `Pixel 10` phone is reserved strictly for Ceremony 2 Joint Review.
 * **Scope**:
   * Real ART runtime execution and `AppSmokeAndroidTest.kt` activity launch (`MainActivityWithNavigation`).
   * Real SQLite transaction concurrency and multi-threaded WAL locks.
@@ -92,11 +92,11 @@ Verification is partitioned across three hierarchical environments:
 * **Scope**:
   * Full end-to-end athlete experience and visual verification on physical device hardware.
   * Peripheral telemetry ingestion using Python desktop simulators:
-    * `tools/ble_hr_simulator.py`: Emulates BLE Heart Rate Service (0x180D).
-    * `tools/ble_power_simulator.py`: Emulates Cycling Power Service (0x1818).
-    * `tools/fake_gps.py`: Streams mock NMEA GPS coordinates via ADB mock location.
-    * `tools/replay_workout.py`: Replays recorded workouts to stress GPS and sensor pipelines.
-    * `tools/simulate_kill.py`: Simulates OS process kill during active tracking to verify crash recovery.
+    * `device_testing/ble_hr_simulator.py`: Emulates BLE Heart Rate Service (0x180D).
+    * `device_testing/ble_power_simulator.py`: Emulates Cycling Power Service (0x1818).
+    * `device_testing/fake_gps.py`: Streams mock NMEA GPS coordinates via ADB mock location.
+    * `device_testing/replay_workout.py`: Replays recorded workouts to stress GPS and sensor pipelines.
+    * `device_testing/simulate_kill.py`: Simulates OS process kill during active tracking to verify crash recovery.
   * Real Bluetooth Low Energy and ANT+ physical sensor pairing (Polar H10, Garmin HRM, Power meters).
 * **Execution Rule**: Mandatory on-device evaluation during Ceremony 2 Joint Review; simulator verification during Stage 5 for sensor/hardware tickets.
 
@@ -159,3 +159,4 @@ Verification is partitioned across three hierarchical environments:
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-ARC-INT` work-product control header and Change History. |
+| `1.0.2` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Updated emulator and sensor simulator paths from `tools/` to `device_testing/` (`REQ-PRO-192`). |

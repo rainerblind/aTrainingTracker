@@ -8,7 +8,7 @@ Emulates a Bluetooth Low Energy Cycling Power Service (UUID 0x1818) with:
 - Cycling Power Sensor Location (UUID 0x2A5D)
 
 Usage:
-    python3 tools/ble_power_simulator.py [--spider]
+    python3 device_testing/ble_power_simulator.py [--spider]
 """
 
 import argparse

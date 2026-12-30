@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-tools/test_simulate_kill.py - Unit tests for Process Kill & Exit Reason Simulator
+device_testing/test_simulate_kill.py - Unit tests for Process Kill & Exit Reason Simulator
 ================================================================================
 Verifies parsing, argument handling, mock ADB interactions, and state evaluations
-for tools/simulate_kill.py without requiring a connected physical device.
+for device_testing/simulate_kill.py without requiring a connected physical device.
 """
 
 import unittest
@@ -18,7 +18,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from tools.simulate_kill import (
+from device_testing.simulate_kill import (
     KillSimulatorController,
     ExitInfoRecord,
     AppProcessStatus,
@@ -173,7 +173,7 @@ Last Timestamp of Persistence Into Persistent Storage: 2026-10-09 18:48:24.107
             self.fail(f"print_status_banner raised exception: {e}")
 
     def test_web_gui_html_structure(self):
-        from tools.simulate_kill import WEB_GUI_HTML
+        from device_testing.simulate_kill import WEB_GUI_HTML
         self.assertIn("Process Kill & Exit Simulator", WEB_GUI_HTML)
         self.assertIn("/api/status", WEB_GUI_HTML)
         self.assertIn("/api/action", WEB_GUI_HTML)
@@ -248,7 +248,7 @@ Last Timestamp of Persistence Into Persistent Storage: 2026-10-09 18:48:24.107
             stdout="12345\n",
             stderr=""
         )
-        from tools.simulate_kill import HAS_PYQT6, KillSimulatorWindow
+        from device_testing.simulate_kill import HAS_PYQT6, KillSimulatorWindow
         if HAS_PYQT6:
             from PyQt6.QtWidgets import QApplication
             app = QApplication.instance() or QApplication(["test", "-platform", "offscreen"])

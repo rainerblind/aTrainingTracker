@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/test_extract_pixel_field_evidence.py
+device_testing/test_extract_pixel_field_evidence.py
 Unit tests for Google Pixel 10 field verification telemetry extraction & gap coaching
 (ASPICE SYS.4 BP3/BP5, SYS.5 BP3/BP5, SWE.6 BP3/BP5, REQ-PRO-098 / TST-PRO-098).
 """
@@ -15,7 +15,11 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+_TOOLS_DIR = os.path.join(os.path.dirname(_THIS_DIR), "tools")
+for _p in (_THIS_DIR, _TOOLS_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from verify_requirement_governance import tst
 from extract_pixel_field_evidence import (

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/run_sys4_apk_integration.py
+device_testing/run_sys4_apk_integration.py
 =================================
 ASPICE SYS.4 Real APK System Interface Integration Verification Runner
 (ATT-9520 / Finding C-06, REQ-PRO-140, TST-PRO-140).

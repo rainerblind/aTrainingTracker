@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/simulate_kill.py - Process Kill, Whitelist & Permission Simulation Tool (ATT-2469 / ATT-2079)
+device_testing/simulate_kill.py - Process Kill, Whitelist & Permission Simulation Tool (ATT-2469 / ATT-2079)
 ===================================================================================================
 A standalone developer and desk testing tool to inspect, simulate, and verify Android process
 termination scenarios, battery optimization whitelists, and runtime permission revocations.
@@ -17,20 +17,20 @@ Enables desk verification of:
 - Runtime permission revocation behavior
 
 Usage:
-    python3 tools/simulate_kill.py                     # Interactive single-key terminal menu
-    python3 tools/simulate_kill.py --gui               # Launch sleek browser GUI dashboard
-    python3 tools/simulate_kill.py --status            # Show live status dashboard
-    python3 tools/simulate_kill.py --kill battery      # Un-whitelist + kill (simulates battery saver kill)
-    python3 tools/simulate_kill.py --kill permission   # Revoke location permission (native OS kill)
-    python3 tools/simulate_kill.py --kill lmk          # Low memory / background kill
-    python3 tools/simulate_kill.py --kill sigkill      # Direct SIGKILL (kill -9)
-    python3 tools/simulate_kill.py --whitelist off     # Remove from battery whitelist (subject to kills)
-    python3 tools/simulate_kill.py --whitelist on      # Add to battery whitelist (exempt)
-    python3 tools/simulate_kill.py --whitelist toggle  # Toggle battery whitelist state
-    python3 tools/simulate_kill.py --permission grant  # Grant location and notification permissions
-    python3 tools/simulate_kill.py --permission revoke # Revoke location permission
-    python3 tools/simulate_kill.py --launch            # Launch MainActivity on device
-    python3 tools/simulate_kill.py --reset             # Reset kill counter, restore whitelist and permissions
+    python3 device_testing/simulate_kill.py                     # Interactive single-key terminal menu
+    python3 device_testing/simulate_kill.py --gui               # Launch sleek browser GUI dashboard
+    python3 device_testing/simulate_kill.py --status            # Show live status dashboard
+    python3 device_testing/simulate_kill.py --kill battery      # Un-whitelist + kill (simulates battery saver kill)
+    python3 device_testing/simulate_kill.py --kill permission   # Revoke location permission (native OS kill)
+    python3 device_testing/simulate_kill.py --kill lmk          # Low memory / background kill
+    python3 device_testing/simulate_kill.py --kill sigkill      # Direct SIGKILL (kill -9)
+    python3 device_testing/simulate_kill.py --whitelist off     # Remove from battery whitelist (subject to kills)
+    python3 device_testing/simulate_kill.py --whitelist on      # Add to battery whitelist (exempt)
+    python3 device_testing/simulate_kill.py --whitelist toggle  # Toggle battery whitelist state
+    python3 device_testing/simulate_kill.py --permission grant  # Grant location and notification permissions
+    python3 device_testing/simulate_kill.py --permission revoke # Revoke location permission
+    python3 device_testing/simulate_kill.py --launch            # Launch MainActivity on device
+    python3 device_testing/simulate_kill.py --reset             # Reset kill counter, restore whitelist and permissions
 """
 
 import sys
@@ -145,7 +145,7 @@ class KillSimulatorController:
             try:
                 from agent_emulator import resolve_target_device
             except ImportError:
-                from tools.agent_emulator import resolve_target_device
+                from device_testing.agent_emulator import resolve_target_device
             return resolve_target_device(device_serial=explicit_serial, agent_mode=self.agent_mode)
         except Exception as e:
             raise RuntimeError(f"Failed to resolve target ADB device: {e}")
@@ -978,7 +978,7 @@ if HAS_PYQT6:
     class KillSimulatorWindow(QMainWindow):
         """
         Native PyQt6 Desktop GUI for Process Kill & Exit Reason Simulation.
-        Matches obsidian dark theme and design standards of tools/replay_workout.py (REQ-STB-015).
+        Matches obsidian dark theme and design standards of device_testing/replay_workout.py (REQ-STB-015).
         """
         def __init__(self, controller: KillSimulatorController):
             super().__init__()

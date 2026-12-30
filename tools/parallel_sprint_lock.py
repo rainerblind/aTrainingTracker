@@ -1497,7 +1497,7 @@ def _validate_merge_commit_hygiene(staged_files, full_commit_msg, clean_key):
     has_interactive_po = bool(re.search(r"^\s*Interactive-PO\s*:\s*\S+", full_commit_msg, re.MULTILINE | re.IGNORECASE))
     gated = [
         p for p in (staged_files or [])
-        if p.startswith(("app/src/", "tools/"))
+        if p.startswith(("app/src/", "tools/", "device_testing/"))
         or p in _MERGE_GATED_BUILD_FILES
         or p.endswith(("Test.kt", "Test.java"))
         or (os.path.basename(p).startswith("test_") and p.endswith(".py"))

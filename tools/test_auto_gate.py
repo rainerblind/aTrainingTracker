@@ -6352,6 +6352,16 @@ class TestAtt10282ControlPlaneAndDiscoveryHardening(unittest.TestCase):
             replay_sel["android_tests"],
         )
 
+    @tst("TST-PRO-192.3")
+    def test_att_10407_device_testing_python_change_and_reverse_dep_discovery(self):
+        """ATT-10407 / TST-PRO-192.3: auto_gate detects device_testing/*.py changes and selects dependent tests."""
+        self.assertTrue(auto_gate.has_python_changes(["device_testing/agent_emulator.py"], repo_root=REPO_ROOT))
+        sel_emu = auto_gate.select_dependent_tests(["device_testing/agent_emulator.py"], repo_root=REPO_ROOT)
+        self.assertIn("device_testing/test_agent_emulator.py", sel_emu["python_tests"])
+        sel_hr = auto_gate.select_dependent_tests(["device_testing/ble_hr_simulator.py"], repo_root=REPO_ROOT)
+        self.assertIn("device_testing/test_ble_hr_simulator.py", sel_hr["python_tests"])
+        self.assertIn("device_testing/test_replay_workout.py", sel_hr["python_tests"])
+
 
 if __name__ == "__main__":
     unittest.main()

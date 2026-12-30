@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/extract_pixel_field_evidence.py
+device_testing/extract_pixel_field_evidence.py
 ASPICE 4.0 Finding K1 / SYS.4 BP3/BP5, SYS.5 BP3/BP5, SWE.6 BP3/BP5, REQ-PRO-098 / TST-PRO-098.
 
 Extracts authentic workout telemetry recorded by the Product Owner on the reference

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/test_fake_gps.py - Unit Tests for ATT-2467 Fake GPS Simulation Tool
+device_testing/test_fake_gps.py - Unit Tests for ATT-2467 Fake GPS Simulation Tool
 ========================================================================
 Tests geodesic math, bearing calculations, GPX parsing, simulation physics,
 speed scaling, scrubbing, and off-route deviation.
@@ -14,7 +14,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tools.fake_gps import (
+from device_testing.fake_gps import (
     haversine_distance,
     calculate_bearing,
     compute_destination_point,
@@ -244,7 +244,7 @@ class TestGpxSimulationEngine(unittest.TestCase):
 class TestAdbController(unittest.TestCase):
 
     def test_default_providers(self):
-        from tools.fake_gps import AdbController
+        from device_testing.fake_gps import AdbController
         # Verify that all 3 location sources (gps, network, fused) are targeted
         self.assertIn("gps", AdbController.DEFAULT_PROVIDERS)
         self.assertIn("network", AdbController.DEFAULT_PROVIDERS)

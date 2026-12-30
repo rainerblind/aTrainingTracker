@@ -19,11 +19,13 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-# Ensure tools directory is in sys.path
+# Ensure device_testing and tools directories are in sys.path
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(TOOLS_DIR)
-if TOOLS_DIR not in sys.path:
-    sys.path.insert(0, TOOLS_DIR)
+_GOVERNANCE_TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
+for _p in (TOOLS_DIR, _GOVERNANCE_TOOLS_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import agent_emulator
 from verify_requirement_governance import tst
@@ -456,7 +458,7 @@ class TestStage6InstallClassifier(unittest.TestCase):
 
     def test_non_ui_diffs_do_not_require_install_debug(self):
         non_ui_cases = [
-            ["tools/agent_emulator.py", "tools/test_agent_emulator.py", ".agents/skills/stage6-final-review/SKILL.md"],
+            ["device_testing/agent_emulator.py", "device_testing/test_agent_emulator.py", ".agents/skills/stage6-final-review/SKILL.md"],
             ["app/src/test/java/com/atrainingtracker/trainingtracker/domain/ZoneCalculatorTest.kt"],
             [
                 "app/src/main/java/com/atrainingtracker/trainingtracker/domain/ZoneCalculator.kt",
@@ -1386,6 +1388,21 @@ class TestAtt10279EmulatorLockHardening(unittest.TestCase):
         popen_env = mock_popen.call_args.kwargs.get("env") or {}
         for k in agent_emulator.LOCK_ENV_VARS_TO_STRIP:
             self.assertNotIn(k, popen_env)
+
+    @tst("TST-PRO-192.2")
+    def test_att_10407_agent_emulator_resolves_tools_auto_gate_from_device_testing(self):
+        """ATT-10407 / TST-PRO-192.2: Relocated device_testing/agent_emulator.py resolves ../tools/auto_gate.py cleanly."""
+        expected = os.path.join(REPO_ROOT, "tools", "auto_gate.py")
+        self.assertTrue(os.path.isfile(expected))
+        with tempfile.NamedTemporaryFile(suffix=".png") as tmp_png:
+            tmp_png.write(b"\x89PNG" + b"\x00" * 600)
+            tmp_png.flush()
+            with patch("agent_emulator.subprocess.run") as mock_run:
+                agent_emulator._optimize_sweep_screenshot_png(tmp_png.name)
+            mock_run.assert_called_once()
+            cmd = mock_run.call_args[0][0]
+            self.assertEqual(os.path.abspath(cmd[1]), os.path.abspath(expected))
+            self.assertEqual(cmd[2:], ["--optimize-png", tmp_png.name])
 
 
 if __name__ == "__main__":

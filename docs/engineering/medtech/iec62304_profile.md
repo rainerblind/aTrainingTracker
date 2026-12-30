@@ -1,7 +1,7 @@
 # Höchstmaß IEC 62304 MedTech Engineering Profile, ASPICE Crosswalk & Safety Class Mapping
 
 **Document ID**: `DOC-PRO-MEDTECH`  
-**Version**: 1.0.1  
+**Version**: 1.0.2  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW51 @ d05af810  
@@ -40,7 +40,7 @@ Every IEC 62304 clause (`4.3`, `5.1–5.8`, `6`, `7`, `8`, `9`) is classified ex
 | **§5.3** | Software Architectural Design | `EXTENDED_BY_MEDTECH_PROFILE` | ASPICE `SYS.3`/`SWE.2` (`docs/architecture.md`, `docs/architecture/detailed_design/`, `ArchitectureConformanceContractTest`) extended with `§3` pure-JVM DSP isolation & SOUP boundary checks. |
 | **§5.4** | Software Detailed Design | `COVERED_BY_ASPICE` | `docs/architecture/detailed_design/*.md` (`DetailedDesignParityContractTest`), `stage3-impl-plan`, and `tier-a` Gate 3 `agent2` pre-implementation review (`Rule 3.2`, `Rule 4.1`). |
 | **§5.5** | Software Unit Implementation & Verification | `COVERED_BY_ASPICE` | `stage4-implementation`, `docs/coding_standards.md` (§5), `@Tst` / `@tst` method linkage, `tools/auto_gate.py` unit tests + Detekt/PMD/Lint, and Stage 6 Cold Review diff/test authenticity audit. |
-| **§5.6** | Software Integration & Integration Testing | `COVERED_BY_ASPICE` | `stage5-verification`, `emulator-5554` + BLE/sensor simulators (`tools/ble_hr_simulator.py`, `replay_workout.py`), `Daily Tier-2 Gate`, and Stage 6 live integration verification (`Rule 3.3`). |
+| **§5.6** | Software Integration & Integration Testing | `COVERED_BY_ASPICE` | `stage5-verification`, `emulator-5554` + BLE/sensor simulators (`device_testing/ble_hr_simulator.py`, `device_testing/replay_workout.py`), `Daily Tier-2 Gate`, and Stage 6 live integration verification (`Rule 3.3`). |
 | **§5.7** | Software System Testing | `EXTENDED_BY_MEDTECH_PROFILE` | ASPICE `SYS.4`/`SYS.5` (`docs/tests/`, `docs/system/`, `po_weekly_session.py`, `Bereit für PO Systemtest`) extended with PhysioNet/NeuroKit2 & Polar raw-trace Verification Dossier (`ATT-10843`). |
 | **§5.8** | Software Release | `EXTENDED_BY_MEDTECH_PROFILE` | `release-manager/SKILL.md`, `generate_release_verification_summary.py`, `baseline_manager.py`, `check-release-acceptance`, and SHA-256 `manifest.md` extended with Known Residual Anomaly / SOUP summary check for physiological releases. |
 | **§6 (6.1–6.3)** | Software Maintenance Process (Plan, Problem & Modification Analysis, Modification Implementation) | `EXTENDED_BY_MEDTECH_PROFILE` | ASPICE `SUP.8/9/10`, `stage1-analysis` Chesterton's Fence (`REQ-PRO-022`), and `revert-verified-reqs` (`ATT-9516`) cover maintenance engineering; **EU MDR PMS/PSUR/Vigilance reporting** (`6.1`/`6.2` legal obligations) is `OUT_OF_SCOPE_REGULATORY_QMS`. |
@@ -93,5 +93,6 @@ To keep potential failure domains bounded, deterministically testable on the JVM
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.2` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Updated BLE/workout simulator paths from `tools/` to `device_testing/` (`REQ-PRO-192`). |
 | `1.0.1` | 2026-12-25 | Lane 3 Author (`ATT-10844`, `--as agent1`) | `ATT-10844` | Stage 6 Bounce 1 heal (`Rule 8.7`): verified `android.*`-free pure-JVM DSP class inventory across `banalservice/devices/hrv/`, `trainingtracker/physiology/`, and `trainingtracker/database/hrv/`, and reclassified `HrvRollingEngine.kt` accurately as a legacy `Context?` / `TuningPreferencesDataStore` bridge. |
 | `1.0.0` | 2026-12-25 | Lane 3 Author (`ATT-10844`, `--as agent1`) | `ATT-10844` | Created *Höchstmaß* IEC 62304 MedTech engineering profile (`DOC-PRO-MEDTECH`): Clause `4.3`–`9` ASPICE crosswalk, Safety Class `A/B/C` ↔ `tier-c/b/a` mapping, pure-JVM DSP architectural segregation rules, non-medical boundary invariant (`🐞` disclaimer), and opt-in activation scope. |

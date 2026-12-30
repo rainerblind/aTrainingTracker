@@ -3,7 +3,7 @@
 **Document ID**: `DOC-MGT-SCHICHT`  
 **Document Identifier**: `SCHICHT-OPS-ATT`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.1` / `SUP.8` (Continuous Multi-Agent Shift Operations)  
-**Target Release**: `V5.0.0` | **Version**: 1.2.1  
+**Target Release**: `V5.0.0` | **Version**: 1.2.2  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -75,7 +75,7 @@ Ausführbare Routine: [`.agents/skills/schicht-orchestrator/SKILL.md`](../.agent
 
 ### Phase 1: Wrap-up, Freeze & Lean Tier-2 (Alter Schichtführer auf `CLOSE_SCHICHT`)
 1. **Merge-Freeze & Pre-`kill_all` WIP-Snapshot (`ATT-9967`)**: Merges auf `sprint/<CLOSING_SCHICHT>` einfrieren; alle uncommitteten Änderungen auf aktiven `feature/<KEY>`-Worktrees als `wip(<KEY>): pre-Schichtwechsel snapshot` sichern, **bevor** `manage_subagents(Action="kill_all")` die Worktrees auflöst.
-2. **Pre-Tier-2 Prozess- & Speicherbereinigung (`ATT-10390`)**: Direkt nach `kill_all` und vor dem Tier-2-Gate `python3 tools/parallel_sprint_lock.py --cleanup-orphaned-gradle` und `python3 tools/agent_emulator.py shutdown` ausführen.
+2. **Pre-Tier-2 Prozess- & Speicherbereinigung (`ATT-10390`)**: Direkt nach `kill_all` und vor dem Tier-2-Gate `python3 tools/parallel_sprint_lock.py --cleanup-orphaned-gradle` und `python3 device_testing/agent_emulator.py shutdown` ausführen.
 3. **Two-Mode Lean Tier-2 Integration Gate (`Rule 7.5`, `ATT-10424`)**: `baseline_manager.py check-tier2-mode` wählt Fast Merge-Safety Gate (`01_Früh`/`03_Nacht` innerhalb `24 h`) oder Daily Tier-2 Gate (`02_Spät` / `> 24 h`-Rollover mit `:app:lintPlayDebug -PskipTestSourceLint=true`, kumulativen Tests & `tools/test_*.py`); Voll-Suite, `:app:detekt` & Kover laufen 1× wöchentlich.
 4. **Schlanker Schicht-Handoff, Merge & Abschlussstand-APK (`Rule 2.2`, `ATT-9960`, `ATT-10664`)**: `--no-ff`-Merge nach `develop`, `sprint/<SCHICHT>` löschen, `baseline_manager.py record-tier2-pass` (`~/.cache/att_schicht_apks/tier2_state.json`), gestempeltes `playDebug`-APK (`-PstampGitHash=true -PstampSchichtName=<SCHICHT>`) bauen/archivieren (`archive-apk --install-if-attached`), `./gradlew --stop` + `agent_emulator.py shutdown`, Jira-Sprint schließen, `archive-po-acceptance` nach `453`, `<= 15`-Zeilen-Handoff via `post-schicht-handoff` in `Wochen Review & Retro` posten (formale Zeremonie, `risk_register.md`, `qa-audit --weekly` & `weekly/YYYY-KWww`-Baseline laufen 1×/Woche), `SCHICHT_CLOSED` an Master senden und sauber beenden.
 
@@ -103,3 +103,4 @@ Ausführbare Routine: [`.agents/skills/schicht-orchestrator/SKILL.md`](../.agent
 | `1.1.0` | 2026-12-10 | Review & Method Coordinator (`Interactive-PO`) & Rainer Blind (PO) | `ATT-8499` | Integrated official **`AAA+` (*Automatic Agile Agentic ASPICE*)** branding, 4-stage Progressive Adoption Ladder (`Stage 1A -> 1B -> 2 AAA -> 3 AAA+`), Two-Tier Master $\leftrightarrow$ Per-`Schicht` Coordinator protocol (`schicht-orchestrator/SKILL.md`), canonical persistent Schichtbuch specification, JIT 3-lane pull, pre-`kill_all` WIP snapshot & orphan Gradle cleanup, Abschlussstand APK archiving, and verified multi-Schicht handoff evidence. |
 | `1.2.0` | 2026-12-25 | Lane 2 Author (`ATT-10664`, `--as agent1`) | `ATT-10664` | Streamlined per-`Schicht` ceremony cadence (`21×/wk -> 1×/week` formal ceremony in `Wochen Review & Retro` + per-release, `REQ-PRO-177`): replaced per-`Schicht` retro files/tickets, `risk_register.md` edits, and `sprint/*` tags/manifests with `<= 15`-line `post-schicht-handoff` comments + host-local `record-tier2-pass` (`tier2_state.json`) and consolidated weekly `weekly/YYYY-KWww` `SUP.8` baselines & `weekly_audit_*.md` QA sampling. |
 | `1.2.1` | 2026-12-30 | Lane 3 Author (`ATT-10665`, `--as agent1`) | `ATT-10665` | Documented async-first `MAN.3`/`SUP.10` PO oversight (`ASYNC_ACTIVE`), explicit append-only `PO_AWAY` (`PLANNED_ABSENCE`) vacation mode via `baseline_manager.py po-away` (keeping `453`/`454` delivery & human-only `Erledigt` intact), and milestone-scoped `Last-Approved-Baseline` batch stamping (`REQ-PRO-190`). |
+| `1.2.2` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Updated `agent_emulator.py` shutdown command path from `tools/` to `device_testing/` (`REQ-PRO-192`). |

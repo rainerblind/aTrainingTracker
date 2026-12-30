@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Unit test suite for tools/ble_hr_simulator.py.
+Unit test suite for device_testing/ble_hr_simulator.py.
 Verifies BLE 0x2A37 Bit 4 RR interval packing, phase-locked beat accumulator drift with real variance,
 AR(1) DFA alpha-1 regimes, rMSSD innovation scaling, artifact/gap injection with packet drop,
 and Python standard library compliance (TST-PRO-005.6).
@@ -257,7 +257,7 @@ class TestBleHrSimulator(unittest.TestCase):
     def test_python_stdlib_compliance_ast(self):
         """
         Enforce TST-PRO-005.6: Zero non-stdlib external dependencies (no numpy, scipy, etc.).
-        Inspects AST of tools/ble_hr_simulator.py and this test file.
+        Inspects AST of device_testing/ble_hr_simulator.py and this test file.
         """
         files_to_check = [
             os.path.join(TOOLS_DIR, "ble_hr_simulator.py"),

@@ -117,10 +117,10 @@ def get_tool_provenance():
 
 
 def has_python_changes(changed_files, repo_root=REPO_ROOT):
-    """Return True if any changed file modifies Python code/tests under tools/*.py."""
+    """Return True if any changed file modifies Python code/tests under tools/*.py or device_testing/*.py."""
     for path in (changed_files or []):
         norm = _normalize_repo_rel_path(path, repo_root=repo_root)
-        if norm and norm.startswith("tools/") and norm.endswith(".py"):
+        if norm and norm.startswith(("tools/", "device_testing/")) and norm.endswith(".py"):
             return True
     return False
 
@@ -540,38 +540,43 @@ _PY_FILE_IMPORTS_CACHE = {}
 
 
 def _build_python_reverse_dep_graph(repo_root):
-    """Build module-alias -> repo_rel map and reverse import adjacency list across tools/*.py."""
-    tools_root = os.path.join(repo_root, "tools")
-    if not os.path.isdir(tools_root):
+    """Build module-alias -> repo_rel map and reverse import adjacency list across tools/*.py and device_testing/*.py."""
+    scan_roots = [
+        (root_name, os.path.join(repo_root, root_name))
+        for root_name in ("tools", "device_testing")
+        if os.path.isdir(os.path.join(repo_root, root_name))
+    ]
+    if not scan_roots:
         return {}, {}
 
     py_files = []
     alias_to_rel = {}
     dir_local_aliases = {}
-    for dirpath, dirnames, filenames in os.walk(tools_root):
-        dirnames[:] = sorted(d for d in dirnames if d not in ("archive", "__pycache__"))
-        for fname in sorted(filenames):
-            if not fname.endswith(".py"):
-                continue
-            full = os.path.join(dirpath, fname)
-            rel = os.path.relpath(full, repo_root).replace(os.sep, "/")
-            py_files.append((rel, full))
-            sub = os.path.relpath(full, tools_root).replace(os.sep, "/")
-            mod_no_ext = os.path.splitext(sub)[0]
-            rel_dir = os.path.dirname(rel)
-            if os.path.basename(mod_no_ext) == "__init__":
-                pkg_mod = os.path.dirname(mod_no_ext).replace("/", ".")
-                if pkg_mod:
-                    alias_to_rel[pkg_mod] = rel
-                    alias_to_rel[f"tools.{pkg_mod}"] = rel
-            else:
-                dotted = mod_no_ext.replace("/", ".")
-                alias_to_rel[dotted] = rel
-                alias_to_rel[f"tools.{dotted}"] = rel
-                dir_local_aliases.setdefault(rel_dir, {})[os.path.splitext(fname)[0]] = rel
+    for root_name, root_dir in scan_roots:
+        for dirpath, dirnames, filenames in os.walk(root_dir):
+            dirnames[:] = sorted(d for d in dirnames if d not in ("archive", "__pycache__"))
+            for fname in sorted(filenames):
+                if not fname.endswith(".py"):
+                    continue
+                full = os.path.join(dirpath, fname)
+                rel = os.path.relpath(full, repo_root).replace(os.sep, "/")
+                py_files.append((rel, full, root_dir))
+                sub = os.path.relpath(full, root_dir).replace(os.sep, "/")
+                mod_no_ext = os.path.splitext(sub)[0]
+                rel_dir = os.path.dirname(rel)
+                if os.path.basename(mod_no_ext) == "__init__":
+                    pkg_mod = os.path.dirname(mod_no_ext).replace("/", ".")
+                    if pkg_mod:
+                        alias_to_rel[pkg_mod] = rel
+                        alias_to_rel[f"{root_name}.{pkg_mod}"] = rel
+                else:
+                    dotted = mod_no_ext.replace("/", ".")
+                    alias_to_rel[dotted] = rel
+                    alias_to_rel[f"{root_name}.{dotted}"] = rel
+                    dir_local_aliases.setdefault(rel_dir, {})[os.path.splitext(fname)[0]] = rel
 
     reverse_edges = {}
-    for rel, full in py_files:
+    for rel, full, root_dir in py_files:
         try:
             st = os.stat(full)
             cache_key = (full, st.st_size, st.st_mtime_ns)
@@ -587,7 +592,7 @@ def _build_python_reverse_dep_graph(repo_root):
             imported_mods = set()
             try:
                 tree = ast.parse(src, filename=rel)
-                rel_dir_parts = os.path.dirname(os.path.relpath(full, tools_root)).replace(os.sep, "/").split("/")
+                rel_dir_parts = os.path.dirname(os.path.relpath(full, root_dir)).replace(os.sep, "/").split("/")
                 rel_dir_parts = [p for p in rel_dir_parts if p and p != "."]
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Import):
@@ -675,7 +680,8 @@ def _discover_python_reverse_dependencies(changed_py_files, repo_root, max_non_t
         cand = os.path.join(os.path.dirname(curr), f"test_{base}").replace(os.sep, "/")
         if os.path.isfile(os.path.join(repo_root, cand)):
             selected.add(cand)
-        root_cand = os.path.join("tools", f"test_{base}")
+        top_root = "device_testing" if curr.startswith("device_testing/") else "tools"
+        root_cand = os.path.join(top_root, f"test_{base}").replace(os.sep, "/")
         if os.path.isfile(os.path.join(repo_root, root_cand)):
             selected.add(root_cand)
 
@@ -848,7 +854,7 @@ def select_dependent_tests(
                         direct_prod_specs.append(spec)
                     if stem in SHARED_INFRA_STEMS and pkg:
                         shared_infra_pkgs.add(pkg)
-        elif f.startswith("tools/") and f.endswith(".py"):
+        elif f.startswith(("tools/", "device_testing/")) and f.endswith(".py"):
             if os.path.isfile(os.path.join(repo_root, f)):
                 changed_py_files.add(f)
 
@@ -1999,7 +2005,7 @@ import unittest
 json_out_path = sys.argv[1]
 test_file = sys.argv[2]
 cwd = os.getcwd()
-for p in (cwd, os.path.join(cwd, "tools")):
+for p in (cwd, os.path.join(cwd, "tools"), os.path.join(cwd, "device_testing")):
     if os.path.isdir(p) and p not in sys.path:
         sys.path.insert(0, p)
 

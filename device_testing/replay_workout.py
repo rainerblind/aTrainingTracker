@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/replay_workout.py - Synchronized TCX Workout Replay Tool
+device_testing/replay_workout.py - Synchronized TCX Workout Replay Tool
 =============================================================
 Replays recorded Garmin / Strava TCX activities with simultaneous
 BLE Cycling Power (0x1818), BLE Heart Rate (0x180D), and ADB mock GPS
@@ -15,9 +15,9 @@ Features:
 - ADB mock location provider injection across gps, network, and fused.
 
 Usage:
-    python3 tools/replay_workout.py [workout.tcx]
-    python3 tools/replay_workout.py --headless [workout.tcx]
-    python3 tools/replay_workout.py --no-ble --no-gps
+    python3 device_testing/replay_workout.py [workout.tcx]
+    python3 device_testing/replay_workout.py --headless [workout.tcx]
+    python3 device_testing/replay_workout.py --no-ble --no-gps
 """
 
 import sys
@@ -67,10 +67,10 @@ try:
 except ImportError:
     HAS_PYQT6 = False
 
-# --- Simulator module imports (tools/ble_hr_simulator.py & tools/ble_radar_simulator.py) ---
+# --- Simulator module imports (device_testing/ble_hr_simulator.py & device_testing/ble_radar_simulator.py) ---
 try:
-    from tools.ble_hr_simulator import RrSynthesizer
-    from tools.ble_radar_simulator import (
+    from device_testing.ble_hr_simulator import RrSynthesizer
+    from device_testing.ble_radar_simulator import (
         RadarKinematicsEngine, RadarPayloadBuilder, RadarLightMode,
         RadarTargetState, ThreatLevel, VehicleSizeCategory, LaneState,
         compute_advertising_pdu_size,
@@ -732,7 +732,7 @@ class HostPreFlightDiagnostics:
             try:
                 from agent_emulator import resolve_target_device
             except ImportError:
-                from tools.agent_emulator import resolve_target_device
+                from device_testing.agent_emulator import resolve_target_device
             target = resolve_target_device(device_serial=device_serial, agent_mode=agent_mode)
 
             # Verify mock location appops permission
@@ -2027,7 +2027,7 @@ class AdbGpsInjector:
             try:
                 from agent_emulator import resolve_target_device
             except ImportError:
-                from tools.agent_emulator import resolve_target_device
+                from device_testing.agent_emulator import resolve_target_device
             return resolve_target_device(device_serial=explicit_serial, agent_mode=self.agent_mode)
         except Exception as e:
             print(f"[!] Target device resolution note: {e}")
@@ -3534,7 +3534,7 @@ def run_headless_cli(engine: ReplayEngine, ble: BleReplayServer, gps: AdbGpsInje
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Synchronized TCX Workout Replay & Telemetry Simulator")
-    parser.add_argument("tcx_file", nargs="?", default="tools/sample_workout.tcx", help="Path to TCX workout activity")
+    parser.add_argument("tcx_file", nargs="?", default="device_testing/sample_workout.tcx", help="Path to TCX workout activity")
     parser.add_argument("--headless", "--cli", action="store_true", help="Run in headless terminal mode without GUI")
     parser.add_argument("--no-ble", action="store_true", help="Disable BlueZ BLE GATT peripheral advertising")
     parser.add_argument("--no-gps", action="store_true", help="Disable ADB mock GPS coordinate injection")

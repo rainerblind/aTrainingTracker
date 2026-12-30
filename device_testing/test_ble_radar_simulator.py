@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Unit test suite for tools/ble_radar_simulator.py.
+Unit test suite for device_testing/ble_radar_simulator.py.
 Verifies Garmin Varia BLE V1/V2 binary payload encoding, authentic 24-bit coordinate packing,
 Garmin RearVue 820 Control Service (6a4e2f00) write/notify operations, legacy tail light sync,
 kinematics engine physics and presets, watchdog starvation, 31-byte advertising PDU budget,
@@ -602,7 +602,7 @@ class TestBleRadarSimulator(unittest.TestCase):
     def test_python_stdlib_compliance_ast(self):
         """
         Enforce TST-PRO-005.6: Zero non-stdlib external dependencies (no numpy, scipy, etc.).
-        Inspects AST of tools/ble_radar_simulator.py and this test file.
+        Inspects AST of device_testing/ble_radar_simulator.py and this test file.
         """
         files_to_check = [
             os.path.join(TOOLS_DIR, "ble_radar_simulator.py"),

@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.292  
+**Version**: 1.0.295  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 195
+**Total Tests**: 196
 **Total Tests**: 169
 
 ---
@@ -3654,6 +3654,26 @@
 
 ---
 
+### TST-PRO-192: **Device Testing & Sensor Simulator Relocation (`tools/` -> `device_testing/`), Discovery Parity & Reference Hygiene Verification Suite (`ATT-10407`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-192` (`REQ-PRO-192.1`, `REQ-PRO-192.2`, `REQ-PRO-192.3`, `REQ-PRO-192.4`)
+- **Component**: `device_testing/test_*.py` (11 suites), `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_aspice_swe_audit.py`, `tools/test_flock_serialization.py`, `tools/test_host_memory_hygiene.py`, `tools/test_jira_accounts.py`
+- **Jira**: `ATT-10407`
+- **Test Description**:
+  1. *24-File Relocation & `tools/` Isolation Verification (`TST-PRO-192.1`, `tools/test_doc_and_system_contracts.py`)*:
+     • Assert zero of the 12 simulator scripts, 11 test suites, or `sample_workout.tcx` remain in `tools/`, and assert all 24 files plus `device_testing/__init__.py` exist in `device_testing/` with `generate_promo_video.py` retaining executable bit. Tag `@tst("TST-PRO-192.1")`.
+  2. *Standalone `device_testing/` Unittest Discovery & Import Integrity Verification (`TST-PRO-192.2`, `device_testing/test_*.py`)*:
+     • Execute `python3 -m unittest discover -s device_testing -p 'test_*.py'` from repo root without pre-set `PYTHONPATH`, asserting 100% pass rate across all 11 moved simulator test suites (including `agent_emulator.py` `../tools/auto_gate.py` resolution, `replay_workout.py` `device_testing/sample_workout.tcx` default, AST stdlib compliance, and `@tst` imports). Tag `@tst("TST-PRO-192.2")`.
+  3. *Governance `@tst`, `auto_gate.py`, `generate_test_evidence.py` & `parallel_sprint_lock.py` Discovery Parity Verification (`TST-PRO-192.3`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`)*:
+     • Verify `_collect_test_files_for_scanning()` & `_collect_test_file_index()` discover `device_testing/test_*.py` `@tst` decorators, `find_code_traceability_orphans()` scans `device_testing/`, `_is_gated_code_or_test_path()` & `_validate_merge_commit_hygiene()` gate `device_testing/`, `auto_gate.select_dependent_tests(["device_testing/agent_emulator.py"])` selects `device_testing/test_agent_emulator.py` (and `has_python_changes` returns `True`), and `generate_test_evidence.discover_python_test_files()` includes `device_testing/test_*.py`. Tag `@tst("TST-PRO-192.3")`.
+  4. *Active Reference Synchronization & `<= 15 KB` Rulebook Regression Verification (`TST-PRO-192.4`, `tools/test_doc_and_system_contracts.py`, `tools/test_aspice_swe_audit.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify zero stale active `tools/<simulator>.py` references remain across `.agents/`, `tools/`, `.github/workflows/`, `docs/management/`, and active `docs/`, verify `os.path.getsize(".agents/rules/aspice_governance.md") <= 15360`, verify `docs/management/tooling_and_doc_inventory.md` reflects the `device_testing/` relocation, and confirm `verify_skills.py`, `verify_requirement_governance.py`, and all affected `tools/test_*.py` suites pass `100%`. Tag `@tst("TST-PRO-192.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3956,3 +3976,6 @@
 | `1.0.290` | 2026-12-30 | Lane 3 Author (`ATT-10410`, `--as agent1`) | `ATT-10410` | Promoted `TST-PRO-191` (`TST-PRO-191.1`–`.4`, symmetric with `REQ-PRO-191` `v1.0.164`, `@tst`-linked in `tools/test_aspice_swe_audit.py`) to `[Verified]` after `789/789` Python unit tests PASS across all `11` suites (`0` failed, `0` skipped) and `verify_skills.py` `13/13` PASS. |
 | `1.0.291` | 2026-12-30 | Lane 3 Author (`ATT-10976`, `--as agent1`) | `ATT-10976` | Added `[Planned]` `TST-STB-064` (`TST-STB-064.1`–`.5`, symmetric with `REQ-STB-064` `v1.0.165`) covering workout finalization status/error propagation & active-ID exclusion (`M-2`), crop NULL/missing baseline rebasing, bind args, non-GPS `LINE_DISTANCE_m` & post-conditions (`M-6`/`G-15`), cache-synchronized dynamic `WorkoutSamples.db` DDL & sorted HRV anchor (`G-03`/`G-08`), checked `-1L` inserts / sentinels / polyline / math guards (`G-06`), and collision-free divider-synced `moveSensorField`, numeric `MAX(CAST(strftime))`, `INNER JOIN` MMP PRs, `EquipmentDbHelper` integrity & DB-first photo deletion (`G-08`). |
 | `1.0.292` | 2026-12-30 | Lane 3 Author (`ATT-10976`, `--as agent1`) | `ATT-10976` | Promoted `TST-STB-064` (`TST-STB-064.1`–`.5`, symmetric with `REQ-STB-064` `v1.0.166`, `@Tst`-linked in `DatabaseFinalizationCropAndIntegrityHardeningTest.kt`) to `[Verified]` after `216/216 PASS` across `18` targeted JVM/Robolectric/contract suites (`0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, `4/4` Python safety linters PASS, `check_static_analysis_baselines.py --require-pmd` PASS, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10976/`. |
+| `1.0.293` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Added `[Planned]` `TST-PRO-192` (`TST-PRO-192.1`–`.4`, symmetric with `REQ-PRO-192` `v1.0.167`) verifying 24-file relocation to `device_testing/`, standalone `python3 -m unittest discover -s device_testing -p 'test_*.py'` pass, governance/`auto_gate`/`generate_test_evidence`/`parallel_sprint_lock` `device_testing/` discovery parity, zero stale active references, and `.agents/rules/aspice_governance.md <= 15,360 B`. |
+| `1.0.294` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Advanced `TST-PRO-192` (`TST-PRO-192.1`–`.4`, symmetric with `REQ-PRO-192` `v1.0.168`, `@tst`-linked across `device_testing/test_agent_emulator.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`) to `[Implemented]` pending `ATT-11045` Kotlin unblock for `PromoVideoAssetsContractTest`. |
+| `1.0.295` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Promoted `TST-PRO-192` (`TST-PRO-192.1`–`.4`, symmetric with `REQ-PRO-192` `v1.0.169`, `@tst`-linked across `device_testing/test_agent_emulator.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`) to `[Verified]` after `215/215` `device_testing/` + `1,050/1,050` `tools/` (`1,265/1,265` Python) tests PASS, `PromoVideoAssetsContractTest` `3/3` PASS + `:app:compilePlayDebugAndroidTestKotlin` PASS, `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle`. |

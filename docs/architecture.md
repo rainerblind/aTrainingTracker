@@ -1,7 +1,7 @@
 # Software Architecture: aTrainingTracker (ASPICE 4.0 SWE.2)
 
 **Document ID**: `DOC-ARC-MAIN`  
-**Version**: 1.0.137  
+**Version**: 1.0.138  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -405,7 +405,7 @@ For complete verification level definitions, entry/exit criteria, two-tier regre
 ### 6.2 Developer Sensor Simulator Self-Tests & Verification Boundary (`REQ-PRO-068`, `TST-PRO-068`, `REQ-PRO-112`)
 
 External hardware interfaces (`SYS-IF-01` BLE GATT `0x180D` / `0x1818` / `6a4e3200`, `SYS-IF-02` ANT+ IPC, `SYS-IF-03` GNSS, and `SYS-IF-05` Cloud REST APIs) are documented alongside simulator tooling in [`docs/system/sys_integration_tests.md`](system/sys_integration_tests.md):
-* **Developer Simulator Self-Tests (Non-Gating)**: `python3 tools/run_simulator_self_tests.py` exercises Python developer tools (`tools/ble_hr_simulator.py`, `tools/ble_power_simulator.py`, `tools/ble_radar_simulator.py`, `tools/fake_gps.py`, `tools/replay_workout.py`) ONLY. These self-tests do **not** execute the Android APK, emulator, or physical sensors and are **not** a blocking release gate (`REQ-PRO-112`).
+* **Developer Simulator Self-Tests (Non-Gating)**: `python3 device_testing/run_simulator_self_tests.py` exercises Python developer tools (`device_testing/ble_hr_simulator.py`, `device_testing/ble_power_simulator.py`, `device_testing/ble_radar_simulator.py`, `device_testing/fake_gps.py`, `device_testing/replay_workout.py`) ONLY. These self-tests do **not** execute the Android APK, emulator, or physical sensors and are **not** a blocking release gate (`REQ-PRO-112`).
 * **Automated App Verification Gap & Coverage**: Automated software-boundary integration across Android components runs via Robolectric Level 1 (`INT-SWE-01..08`) and connected CI smoke tests (`AppSmokeAndroidTest.kt`). End-to-end physical RF/sensor integration remains manual hardware-in-the-loop under **ASPICE SYS.5** (§6.3).
 
 ### 6.3 System Verification Protocol on Real Hardware & Sensors (ASPICE SYS.5, `REQ-PRO-069`, `TST-PRO-069`)
@@ -562,3 +562,4 @@ In accordance with **ASPICE SUP.8 (Configuration and Release Management)**, **SW
 | `1.0.135` | 2026-12-27 | Lane 2 Author (`ATT-10267`, `--as agent1`) | `ATT-10267` | Relocated `AthleteMetricsRepository` from `ui/athleteprofile/` to `repositories/` (`§2.5`), ratcheted `BASELINE_ALLOWED_UI_DB_CALLERS` (`17 -> 16`), and decomposed `ui/athleteprofile` & `ui/hrv` monoliths below `1,500` LoC (`REQ-UI-2826`, `Rule 8.8`). |
 | `1.0.136` | 2026-12-28 | Lane 3 Author (`ATT-10272`, `--as agent1`) | `ATT-10272` | Relocated `SportingJourneyRepository` from `ui/sportingjourney/` to `repositories/` behind `SportingJourneyDataPorts` & `SportingJourneySummaryQueries` (`§2.5`), ratcheted `BASELINE_ALLOWED_UI_DB_CALLERS` (`16 -> 15`), decomposed `>= 930 LoC` `ui/sportingjourney` & `ui/equipment` monoliths, removed dead `EquipmentSensorMatrixScreen` & 6 unused `EquipmentViewModel` APIs (`§1.12`), and burned down `154` Detekt baseline entries (`REQ-UI-2827`, `Rule 8.8`). |
 | `1.0.137` | 2026-12-29 | Lane 3 Author (`ATT-10139`, `--as agent1`) | `ATT-10139` | Relocated `WorkoutClusterRepository`, `HrvReadinessRepository`, `WorkoutDeletionHelper`, and `KnownLocationsGeometryMath` from `database/` to `repositories/` (and `HrvDurabilityCalculator` to `physiology/`), inverted all upward `database/` & `banalservice/database/` dependencies to `0` (`WorkoutSummaryUpdate`, `CorridorWorkoutInput`, `ClusterPersistencePorts`, `PostWorkoutCalibrationPorts`, `HrvPostWorkoutRepositoryPort`, `EquipmentMutationNotifier`, `SportTypeMutationNotifier`, `ViewSize`, `StravaActivityPhoto`, `PedalPowerBalanceSqlFilter`, `WorkoutPauseTimelineSyncHelper`), retired all `4` `@CursorProvider` raw-cursor backdoors, ratcheted `BASELINE_ALLOWED_UI_DB_CALLERS` (`15 -> 9`) and `MAX_MONOLITH_FILE_LOC_BASELINE` (`3 -> 2`, removing `WorkoutSummariesDatabaseManager.java`), decomposed all `5` `> 1,400` LoC `database/` monoliths, decoupled `ExtremaType`/`WorkoutAutoNamingHelper`/`WorkoutClusterRecencyFormatter`/`HrvReadinessCalculator`, and fixed `AthleteMetricsDatabaseManager`/`WorkoutRrRepository`/`RrBeatTimestampReconstructor` defects (`REQ-DAT-055`, `Rule 8.7`, `Rule 8.8`). |
+| `1.0.138` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Updated developer sensor simulator & self-test runner paths from `tools/` to `device_testing/` (`REQ-PRO-192`). |

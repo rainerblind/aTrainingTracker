@@ -62,7 +62,7 @@ python3 tools/jira_util.py comment <RELEASE_TICKET_KEY> "h4. Release Progress: S
   - SYS.5: `docs/releases/<tag>/sys_verification_record.md` (per `docs/system/sys_verification_protocol.md`)
   - Verification Summary: `docs/releases/<tag>/verification_summary.md` (from `tools/generate_release_verification_summary.py`)
   - Release Plan & Governance: `docs/management/release_plan.md` exit criteria verified and `FixVersion` stamped on all completed parent issues per Core Rule 8.3 (`REQ-PRO-097`)
-  - *(Note: `tools/run_simulator_self_tests.py` runs optional pure-Python developer simulator self-tests only — NOT an Android integration test or release gate per `REQ-PRO-112`.)*
+  - *(Note: `device_testing/run_simulator_self_tests.py` runs optional pure-Python developer simulator self-tests only — NOT an Android integration test or release gate per `REQ-PRO-112`.)*
 5. `Jira: Finish Release & Create new one` (Release current version, create next FixVersion)
 6. `Play Store: Upload as Testing` (Upload `.aab` to Internal/Closed Testing track — blocked if system evidence missing/failing)
 7. `Gitflow: Finish Release` (Merge into `master` with tags, merge back into `develop` — tag creation blocked if system evidence missing/failing)
@@ -214,7 +214,7 @@ docs/releases/<tag>/
 #### 1. Optional Developer Simulator Self-Tests (Non-Gating)
 Developer Python sensor simulators (`ble_hr_simulator.py`, `ble_power_simulator.py`, `ble_radar_simulator.py`, `fake_gps.py`, `replay_workout.py`) may be sanity-checked using:
 ```bash
-python3 tools/run_simulator_self_tests.py --output /tmp/simulator_self_tests.json
+python3 device_testing/run_simulator_self_tests.py --output /tmp/simulator_self_tests.json
 ```
 *Scope Note*: This runner checks Python simulator tools only (zero Android APK/emulator execution) and is **NOT** a blocking release gate. Automated Android integration is verified via `INT-SWE-01..08` (`./gradlew :app:testDebugUnitTest`) and CI `AppSmokeAndroidTest.kt`.
 

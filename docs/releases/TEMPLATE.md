@@ -24,7 +24,7 @@ In accordance with **REQ-PRO-072**, **REQ-PRO-112**, and `.agents/skills/release
 
 ## 2. Software Integration & Simulator Tooling Notes (Non-Gating Simulators)
 * **Automated Android Integration**: Verified via `./gradlew :app:testDebugUnitTest` (`INT-SWE-01..08`) and connected CI `AppSmokeAndroidTest.kt`.
-* **Developer Simulator Self-Tests (Optional / Non-Gating)**: `python3 tools/run_simulator_self_tests.py` tests Python simulator tools only and does **not** certify Android APK execution (`REQ-PRO-112`).
+* **Developer Simulator Self-Tests (Optional / Non-Gating)**: `python3 device_testing/run_simulator_self_tests.py` tests Python simulator tools only and does **not** certify Android APK execution (`REQ-PRO-112`).
 
 ---
 

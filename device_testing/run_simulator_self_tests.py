@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-tools/run_simulator_self_tests.py
+device_testing/run_simulator_self_tests.py
 =================================
 Developer Sensor Simulator Self-Test Runner (REQ-PRO-068, REQ-PRO-112).
 
 SCOPE & CLASSIFICATION:
-  - Tests ONLY the Python sensor/GPS/replay simulator scripts in tools/:
-      * tools/ble_hr_simulator.py
-      * tools/ble_power_simulator.py
-      * tools/ble_radar_simulator.py
-      * tools/fake_gps.py
-      * tools/replay_workout.py
+  - Tests ONLY the Python sensor/GPS/replay simulator scripts in device_testing/:
+      * device_testing/ble_hr_simulator.py
+      * device_testing/ble_power_simulator.py
+      * device_testing/ble_radar_simulator.py
+      * device_testing/fake_gps.py
+      * device_testing/replay_workout.py
   - Does NOT launch, bind to, or verify the Android APK, emulator, or physical sensors.
   - Is NOT ASPICE SYS.4 app-level integration verification and is NOT a release gate.
     Android integration is verified by INT-SWE-01..08 and AppSmokeAndroidTest.kt;
@@ -362,7 +362,7 @@ class SimulatorSelfTestRunner:
         all_passed = True
         print("=" * 70)
         print("aTrainingTracker: Developer Sensor Simulator Self-Tests (Non-Gating)")
-        print("Scope: Python simulator modules in tools/ ONLY (zero Android/APK runs)")
+        print("Scope: Python simulator modules in device_testing/ ONLY (zero Android/APK runs)")
         print(f"Git Commit: {get_git_commit()}")
         print(f"Started At: {datetime.datetime.now().isoformat()}")
         print("=" * 70)

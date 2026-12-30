@@ -1235,6 +1235,7 @@ def find_code_traceability_orphans(
             "app/src/testOpensource",
             "app/src/androidTest",
             "tools",
+            "device_testing",
         ]
 
     req_pat = re.compile(r"(?<![A-Za-z0-9_-])REQ-[A-Z]+-[0-9]+(?:\.[0-9]+)?(?![A-Za-z0-9_-])")
@@ -1254,7 +1255,7 @@ def find_code_traceability_orphans(
         abs_s_dir = os.path.join(repo_root, s_dir)
         if not os.path.isdir(abs_s_dir):
             continue
-        is_tools = s_dir == "tools" or s_dir.startswith("tools/")
+        is_tools = s_dir in ("tools", "device_testing") or s_dir.startswith(("tools/", "device_testing/"))
         for root, dirs, files in os.walk(abs_s_dir):
             for f in files:
                 if f in ignored_file_patterns or f.endswith(".pyc") or f.endswith(".class"):

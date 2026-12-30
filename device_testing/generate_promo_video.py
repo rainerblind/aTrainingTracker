@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/generate_promo_video.py
+device_testing/generate_promo_video.py
 
 Automated Google Play Store Promo Video & Feature Showcase Generator for aTrainingTracker.
 Composites real Android UI screenshots into an authentic bicycle handlebar / outdoor cockpit

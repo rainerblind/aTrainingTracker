@@ -2304,6 +2304,16 @@ class TestGenerateTestEvidence(unittest.TestCase):
             with open(md_p, "r", encoding="utf-8") as f:
                 self.assertIn("- **Overall Test Result**: **FAIL**", f.read())
 
+    @tst("TST-PRO-192.3")
+    def test_att_10407_discover_python_test_files_includes_device_testing(self):
+        """ATT-10407 / TST-PRO-192.3: discover_python_test_files includes both tools/ and device_testing/ test suites."""
+        from generate_test_evidence import discover_python_test_files
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        discovered = discover_python_test_files(repo_root)
+        self.assertIn("tools/test_auto_gate.py", discovered)
+        self.assertIn("device_testing/test_agent_emulator.py", discovered)
+        self.assertIn("device_testing/test_replay_workout.py", discovered)
+
 
 if __name__ == "__main__":
     unittest.main()

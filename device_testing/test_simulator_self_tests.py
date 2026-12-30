@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-tools/test_simulator_self_tests.py
+device_testing/test_simulator_self_tests.py
 ==================================
-Unit tests for tools/run_simulator_self_tests.py.
+Unit tests for device_testing/run_simulator_self_tests.py.
 Verifies:
 - Execution of all 5 developer simulator self-test cases (SIM-HR/PWR/RDR/GPS/RPL-001).
 - Targeted filtering via target_test argument.

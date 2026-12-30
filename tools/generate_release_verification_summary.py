@@ -831,7 +831,7 @@ def render_markdown_summary(
                 lines.append(f"| `{cid}` | {cres.get('name', '')} | [ {verdict} ] |")
         else:
             lines.append(
-                f"> [!NOTE]\n> **No Simulator Artifact Required**: Developer sensor simulator self-tests (`tools/run_simulator_self_tests.py`) are non-gating developer tools. Software integration is verified via `INT-SWE-01..08` (`./gradlew :app:testDebugUnitTest`) and CI `AppSmokeAndroidTest`, while physical sensor/RF integration is gated by hardware-in-the-loop SYS.5 in Section 5."
+                f"> [!NOTE]\n> **No Simulator Artifact Required**: Developer sensor simulator self-tests (`device_testing/run_simulator_self_tests.py`) are non-gating developer tools. Software integration is verified via `INT-SWE-01..08` (`./gradlew :app:testDebugUnitTest`) and CI `AppSmokeAndroidTest`, while physical sensor/RF integration is gated by hardware-in-the-loop SYS.5 in Section 5."
             )
 
     lines.extend([

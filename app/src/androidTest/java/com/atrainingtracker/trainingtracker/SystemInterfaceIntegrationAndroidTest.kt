@@ -194,7 +194,7 @@ class SystemInterfaceIntegrationAndroidTest {
         val radarDevice = HarnessBleRadarDevice(context, sensorManager, 95203L, "DC:2C:26:95:20:03")
 
         try {
-            // 1. BLE HR (0x2A37) wire payload matching tools/ble_hr_simulator.py (140 bpm, RR=438)
+            // 1. BLE HR (0x2A37) wire payload matching device_testing/ble_hr_simulator.py (140 bpm, RR=438)
             hrDevice.registerForTest()
             val beats = mutableListOf<RrBeatEvent>()
             hrDevice.addRrBeatListener { beats.add(it) }
@@ -206,7 +206,7 @@ class SystemInterfaceIntegrationAndroidTest {
             assertEquals(ProtocolType.BLE, beats[0].protocol)
             assertEquals(427.73, beats[0].rrMs, 0.2)
 
-            // 2. BLE Cycling Power (0x2A63) matching tools/ble_power_simulator.py
+            // 2. BLE Cycling Power (0x2A63) matching device_testing/ble_power_simulator.py
             powerDevice.registerForTest()
             val pwrUuid = UUID.fromString("00002a63-0000-1000-8000-00805f9b34fb")
             val pwrChar = BluetoothGattCharacteristic(
@@ -243,7 +243,7 @@ class SystemInterfaceIntegrationAndroidTest {
             assertEquals(275, sensorManager.getSensor(SensorType.POWER)?.value)
             assertEquals(90.0, (sensorManager.getSensor(SensorType.CADENCE)?.value as Number).toDouble(), 0.1)
 
-            // 3. BLE Garmin Varia Radar V2 (6a4e3204) matching tools/ble_radar_simulator.py
+            // 3. BLE Garmin Varia Radar V2 (6a4e3204) matching device_testing/ble_radar_simulator.py
             val allClearTargets = BTLERadarDevice.parseV2ThreatPacket(byteArrayOf(0x02, 0x00))
             assertNotNull("V2 all-clear frame must parse cleanly", allClearTargets)
             assertTrue("V2 all-clear must decode 0 targets", allClearTargets!!.isEmpty())
@@ -401,7 +401,7 @@ class SystemInterfaceIntegrationAndroidTest {
             assertFalse("Null-island (0.0, 0.0) must be rejected", GeoUtils.isValidGpsCoordinate(0.0, 0.0))
             assertTrue("Munich coordinates must be accepted", GeoUtils.isValidGpsCoordinate(48.1370, 11.5750))
 
-            // Consecutive Munich route fixes (matching tools/fake_gps.py coordinates)
+            // Consecutive Munich route fixes (matching device_testing/fake_gps.py coordinates)
             val fix1 = Location("gps").apply {
                 latitude = 48.1370
                 longitude = 11.5750

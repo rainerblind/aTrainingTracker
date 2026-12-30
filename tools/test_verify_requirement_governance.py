@@ -10476,9 +10476,9 @@ class TestAtt10279SubprocessTimeoutAudit(unittest.TestCase):
         repo_root = pathlib.Path(__file__).resolve().parent.parent
         audited = [
             "tools/parallel_sprint_lock.py",
-            "tools/agent_emulator.py",
+            "device_testing/agent_emulator.py",
             "tools/jira_util.py",
-            "tools/run_multi_os_emulator_sweep.py",
+            "device_testing/run_multi_os_emulator_sweep.py",
             "tools/baseline_manager.py",
             "tools/sprint_metrics.py",
             "tools/method_scorecard.py",
@@ -10692,6 +10692,23 @@ class TestAtt10282GovernanceModularization(unittest.TestCase):
             ok_bad, errs_bad, _ = vrg.verify_po_sessions_ledger(repo_root=tmpdir)
             self.assertFalse(ok_bad)
             self.assertTrue(any("must not set 'approver'" in e for e in errs_bad), errs_bad)
+
+    @tst("TST-PRO-192.3")
+    def test_att_10407_device_testing_governance_discovery_and_gated_paths(self):
+        """ATT-10407 / TST-PRO-192.3: Governance scans device_testing/ for @tst, index, orphans, and gated paths."""
+        import parallel_sprint_lock as psl
+        import baseline_manager as bm
+
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        scanned_rels = {rel for rel, _ in vrg._collect_test_files_for_scanning(repo_root=repo_root)}
+        self.assertIn("device_testing/test_agent_emulator.py", scanned_rels)
+        self.assertIn("device_testing/test_extract_pixel_field_evidence.py", scanned_rels)
+        by_base, _ = vrg._collect_test_file_index(repo_root)
+        self.assertIn("device_testing/test_agent_emulator.py", by_base.get("test_agent_emulator.py", []))
+        self.assertTrue(vrg._is_gated_code_or_test_path("device_testing/agent_emulator.py"))
+        ok_chore, _ = psl._validate_merge_commit_hygiene(["device_testing/agent_emulator.py"], "chore: bump", "ATT-10407")
+        self.assertFalse(ok_chore)
+        self.assertIn("device_testing/", bm._BETA_INTERNAL_ONLY_PREFIXES)
 
 
 if __name__ == "__main__":

@@ -905,7 +905,7 @@ def _collect_test_file_index(repo_root, test_sources=None):
         for rel_p, content in test_sources.items():
             test_files[rel_p] = content if isinstance(content, str) else "".join(content)
     else:
-        for base in ("app/src/test", "app/src/testPlay", "app/src/testOpensource", "app/src/androidTest", "tools"):
+        for base in ("app/src/test", "app/src/testPlay", "app/src/testOpensource", "app/src/androidTest", "tools", "device_testing"):
             abs_base = os.path.join(repo_root, base)
             if not os.path.isdir(abs_base):
                 continue
@@ -913,7 +913,7 @@ def _collect_test_file_index(repo_root, test_sources=None):
                 if "hoechstmass" in root:
                     continue
                 for fn in sorted(files):
-                    if base == "tools":
+                    if base in ("tools", "device_testing"):
                         if not (fn.startswith("test_") and fn.endswith(".py")):
                             continue
                     elif not (fn.endswith(".kt") or fn.endswith(".java")):

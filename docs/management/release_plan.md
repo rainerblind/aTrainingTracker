@@ -1,11 +1,11 @@
 # V5.0.0 Product Release Plan & Project Plan
 
 **Document ID**: `DOC-MGT-REL`  
-**Version**: 2.2.4  
+**Version**: 2.2.5  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 **Project**: aTrainingTracker (ATT)  
 **Target Release**: `V5.0.0` (Target GA Date: **`2026-12-28` / `2026-12-29`**; Jira Version ID `10372` — see §2.1 RBAC note)  
 **Configuration Item**: `docs/management/release_plan.md` (ASPICE 4.0 `MAN.3 BP2–BP8`, `SUP.8`, `SUP.10`)  
@@ -54,7 +54,7 @@ Per Product Owner decision (`2026-11-29`, documented on `ATT-9524`), **`V5.0.0` 
 | **M1 — Big Feature Freeze** | **`2026-11-29`** *(Active / Done)* | KW48 | All untouched large feature Epics deferred below `-- Release V5.0.0 --` (`ATT-5314`). Only `V5.0.0` scope, CL2 audit fixes, `Critical`/`Major` bugs, and PO follow-ups enter execution. |
 | **M2 — Stabilization, Audit Remediation & App Polish** | **`2026-11-30` – `2026-12-13`** *(2 weeks)* | KW49–KW50 | Drain remaining `72` engineering tickets (`495` + `447` + Backlog > `ATT-5314`), complete `ATT-9494` audit items, close `Critical`/`Major` defects, refresh 9-locale Play Store & User Guide assets, and keep weekly dual-vendor audits green. |
 | **M3 — Beta Cut (`5.0.0-beta.2026-12-13`)** | **`2026-12-13`** *(Met — Beta 1 Cut)* | End KW50 | Option A signed Play Store Open Testing beta cut on `2026-12-13` (`ATT-10244` `Erledigt`, tag `beta/2026-12-13_2026-12-13_01_Frueh`, `v5.0.0-beta.2026-12-13 / vc 274`). Per PO decision (`2026-12-14`, `ATT-10246` / `ATT-10514`), non-product test/tooling review items (`ATT-10278`–`10284`) are downgraded to `severity-major` and deferred below `-- Release V5.0.0 --` (`ATT-5314`), user-observable V5.0.0 must-haves are bounded by PO cut-line `ATT-10500`, theoretical unobserved code-review findings will not destabilize M4, and remaining unmerged scope is governed via `SPL.2` (`ATT-10381`). Full `docs/releases/V5.0.0/` SYS.4 & `verification_summary.md` refresh completes ahead of M5 GA. |
-| **M4 — Focused Physical Field Testing (`SYS.5`)** | **`2026-12-14` – `2026-12-27`** *(2 weeks)* | KW51–KW52 | Execute `SYS-VRF-001`..`008` (`ATT-8423`, `ATT-8428`–`ATT-8434`) on `Pixel 10` via `tools/extract_pixel_field_evidence.py`, drain `Bereit für PO Systemtest` (`454`), rotate historical credentials (`ATT-9526`, due `2026-12-20`), and complete Play Console setup (`ATT-5374`). **Blocker/regression fixes only.** |
+| **M4 — Focused Physical Field Testing (`SYS.5`)** | **`2026-12-14` – `2026-12-27`** *(2 weeks)* | KW51–KW52 | Execute `SYS-VRF-001`..`008` (`ATT-8423`, `ATT-8428`–`ATT-8434`) on `Pixel 10` via `device_testing/extract_pixel_field_evidence.py`, drain `Bereit für PO Systemtest` (`454`), rotate historical credentials (`ATT-9526`, due `2026-12-20`), and complete Play Console setup (`ATT-5374`). **Blocker/regression fixes only.** |
 | **M5 — Target `V5.0.0` Production Release** | **`2026-12-28`** | KW53 | Signed APK/AAB built via `release-manager`, `docs/releases/V5.0.0/sys_verification_record.md` signed by PO, all §6 exit criteria satisfied, GitFlow release tagged and published. |
 | **V5.1.0+ Horizon** | **`2026-12-29+`** | 2027-KW01+ | Unfreeze backlog below `-- Release V5.0.0 --` starting with `V5.1` (`ATT-5314..ATT-3932`: Swim IMU, Polar Cloud, Polar Loop/360). |
 
@@ -150,6 +150,7 @@ Release `V5.0.0` (and subsequent production releases) may branch from an explici
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `2.2.5` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Updated `extract_pixel_field_evidence.py` path from `tools/` to `device_testing/` (`REQ-PRO-192`). |
 | `2.2.4` | 2026-12-28 | Rainer Blind (PO) (`ATT-10812`) | `ATT-10812` | Recorded PO `2026-KW52` Decision Session (`baseline=5c891d1c`, `40.0 min`, tag `po-approved/2026-KW52`): `V5.0.0` GA shipping **`2026-12-28`/`2026-12-29`** after final `ATT-8434` (`SYS-VRF-008`) validation (`2027-01-04` contingency slip NOT invoked); `ATT-10057`, `ATT-10434`, `ATT-8423`, `ATT-10810`, `ATT-6077`, `ATT-10989`/`10991`/`10992`/`10993`, and KW52 ceremonies `ATT-10933`–`10935`/`10984`/`10985`/`10955` closed `Erledigt` (`FixVersion=V5.0.0`), zombie `ATT-10980` closed, `453` drained to `0` open; deferred `ATT-2274` (Promo Video), `ATT-11010` (walk distance follow-up), and `ATT-11003`/`11005`–`11008`/`10971` post-`V5.0.0`. |
 | `2.2.3` | 2026-12-21 | Lane 2 Author (`ATT-10798`, `--as agent1`) | `ATT-10798` | KW51 Dual-Vendor Audit remediation (`G51-05`/`G51-06`/`C51-03`): refreshed §1.2 snapshot (`2026-12-21`: `1,335/1,410` tickets = `94.7%`, `2,990.0/3,138.0` SP = `95.3%`; `453`=`6`, `454`=`9`, `447`=`44`, Active `591`=`9`, Backlog=`7`, `335` deferred), updated §3.2 closed pre-release PO actions (`ATT-9526`/`8883`/`5374` `Erledigt`) and `6/8` `SYS-VRF` (`ATT-8428`–`8433` `Erledigt`) vs. 4 hard `454` GA blockers + `2026-12-24` contingency trigger (`RISK-013`), and documented `2026-KW51` PO metadata disposition (`FixVersion=V5.0.0` backfilled on `ATT-10514`/`10400`/`8428`–`8433`; `tier-c` verified on `ATT-10491`/`10499`). |
 | `2.2.2` | 2026-12-21 | Rainer Blind (PO) (`ATT-10536`) | `ATT-10536` | Recorded PO 2026-KW51 decision: Target `V5.0.0` GA **`2026-12-28`** remains on track (with documented `2026-12-24` contingency trigger to `2027-01-04`); confirmed hard `454` GA blockers (`ATT-8423`, `ATT-8434`, `ATT-10434`, `ATT-10057`) vs. `SPL.2`-deferrable feature field tests (`ATT-9317`, `ATT-8435`, `ATT-10685`, `ATT-9624`); confirmed Pillar 2 code reviews intentionally paused post-`V5.0.0` until existing findings are fixed; deferred `ATT-10789`/`10790`/`10791`/`10799` below `ATT-5314`. |

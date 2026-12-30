@@ -270,7 +270,7 @@ def emulator_session_lock(
         raise RuntimeError(
             "Lock-order inversion detected: ATT_SPRINT_LOCK_HELD=1 (/tmp/att_build_merge.lock) is already held. "
             "To prevent AB-BA deadlocks, always wrap emulator sessions with "
-            "'python3 tools/agent_emulator.py exec --ensure -- ...' as the OUTER wrapper "
+            "'python3 device_testing/agent_emulator.py exec --ensure -- ...' as the OUTER wrapper "
             "(never nest agent_emulator.py inside parallel_sprint_lock.py)."
         )
 
@@ -679,7 +679,7 @@ def resolve_target_device(
     if agent_mode:
         raise RuntimeError(
             "Physical-Phone Guardrail Violation: Agent mode is active (ATT_AGENT_MODE=1 or --agent), "
-            "but no Android emulator is running. Run 'python3 tools/agent_emulator.py ensure' to boot an emulator!"
+            "but no Android emulator is running. Run 'python3 device_testing/agent_emulator.py ensure' to boot an emulator!"
         )
 
     # Non-agent mode: return physical device if present
@@ -1716,7 +1716,7 @@ def _optimize_sweep_screenshot_png(shot_path: str) -> None:
         return
     if os.path.getsize(shot_path) <= 512:
         return
-    auto_gate_cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), "auto_gate.py")
+    auto_gate_cli = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "auto_gate.py")
     if not os.path.isfile(auto_gate_cli):
         return
     try:

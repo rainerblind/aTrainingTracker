@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-tools/test_sys4_apk_integration.py
+device_testing/test_sys4_apk_integration.py
 ==================================
-Unit tests for tools/run_sys4_apk_integration.py (ATT-9520, REQ-PRO-140, TST-PRO-140).
+Unit tests for device_testing/run_sys4_apk_integration.py (ATT-9520, REQ-PRO-140, TST-PRO-140).
 
 Verifies:
 - Unified 1:1 SYS-INT-001..006 <-> SYS-IF-01..06 catalog coverage.
@@ -22,8 +22,10 @@ import tempfile
 import unittest
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
-if TOOLS_DIR not in sys.path:
-    sys.path.insert(0, TOOLS_DIR)
+_GOVERNANCE_TOOLS_DIR = os.path.join(os.path.dirname(TOOLS_DIR), "tools")
+for _p in (TOOLS_DIR, _GOVERNANCE_TOOLS_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 from verify_requirement_governance import tst
 from run_sys4_apk_integration import (

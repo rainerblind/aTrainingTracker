@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/fake_gps.py - Standalone External ADB GPX Replay & Mock GPS Simulation Tool
+device_testing/fake_gps.py - Standalone External ADB GPX Replay & Mock GPS Simulation Tool
 ================================================================================
 Simulates realistic GPS movement along a GPX route on a connected physical Android
 device (e.g. Google Pixel 10) or emulator via ADB `cmd location providers`.
@@ -14,10 +14,10 @@ Enables desk testing and sprint review verification of:
 Zero changes to Android application source code (0% production risk).
 
 Usage:
-    python3 tools/fake_gps.py --sample munich
-    python3 tools/fake_gps.py --sample fork
-    python3 tools/fake_gps.py --gpx /path/to/my_route.gpx
-    python3 tools/fake_gps.py --device 66020DLCR002FL --speed 30
+    python3 device_testing/fake_gps.py --sample munich
+    python3 device_testing/fake_gps.py --sample fork
+    python3 device_testing/fake_gps.py --gpx /path/to/my_route.gpx
+    python3 device_testing/fake_gps.py --device 66020DLCR002FL --speed 30
 """
 
 import sys
@@ -236,7 +236,7 @@ class AdbController:
             try:
                 from agent_emulator import resolve_target_device
             except ImportError:
-                from tools.agent_emulator import resolve_target_device
+                from device_testing.agent_emulator import resolve_target_device
             return resolve_target_device(device_serial=explicit_serial, agent_mode=self.agent_mode)
         except Exception as e:
             raise RuntimeError(f"Failed to resolve target ADB device: {e}")

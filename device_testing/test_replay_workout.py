@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/test_replay_workout.py - Unit Tests for TCX Workout Replay Tool
+device_testing/test_replay_workout.py - Unit Tests for TCX Workout Replay Tool
 ===================================================================
 Verifies TCX parsing, ReplayEngine timeline mechanics, BLE payload
 construction, and PyQt6 GUI contracts (TST-TOOL-002 / REQ-TOOL-002).
@@ -13,7 +13,11 @@ import tempfile
 import ast
 import struct
 
-from tools.replay_workout import (
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from device_testing.replay_workout import (
     TcxParser, TcxPoint, ReplayEngine,
     build_power_payload, build_hr_payload, build_battery_payload,
     compute_auto_hrv_params,
@@ -31,8 +35,8 @@ from tools.replay_workout import (
     format_light_event_line, emit_headless_light_event,
     build_arg_parser, ScheduledTriggerManager
 )
-from tools.ble_hr_simulator import RrSynthesizer
-from tools.ble_radar_simulator import (
+from device_testing.ble_hr_simulator import RrSynthesizer
+from device_testing.ble_radar_simulator import (
     RadarKinematicsEngine, RadarPayloadBuilder, RadarLightMode,
     RadarTargetState, ThreatLevel, VehicleSizeCategory, LaneState,
     REARVUE_MODE_OFF, REARVUE_MODE_SOLID, REARVUE_MODE_PELOTON,
@@ -41,7 +45,7 @@ from tools.ble_radar_simulator import (
 
 try:
     from PyQt6.QtWidgets import QApplication
-    from tools.replay_workout import ReplayGuiWindow
+    from device_testing.replay_workout import ReplayGuiWindow
     HAS_PYQT6 = True
 except ImportError:
     HAS_PYQT6 = False
@@ -568,7 +572,7 @@ class TestPyQt6GuiContracts(unittest.TestCase):
         """Verifies GUI controls for Radar toggle/presets/badges and HRV regime/artifact buttons (REQ-SIM-003.5)."""
         sample_path = os.path.join(os.path.dirname(__file__), "sample_workout.tcx")
         if not os.path.exists(sample_path):
-            sample_path = "tools/sample_workout.tcx"
+            sample_path = "device_testing/sample_workout.tcx"
         points = TcxParser.parse_file(sample_path)
         engine = ReplayEngine(points)
         ble = BleReplayServer(enabled=False)
@@ -695,7 +699,7 @@ class TestPyQt6GuiContracts(unittest.TestCase):
         import threading
         sample_path = os.path.join(os.path.dirname(__file__), "sample_workout.tcx")
         if not os.path.exists(sample_path):
-            sample_path = "tools/sample_workout.tcx"
+            sample_path = "device_testing/sample_workout.tcx"
         points = TcxParser.parse_file(sample_path)
         engine = ReplayEngine(points)
         ble = BleReplayServer(enabled=False, radar_profile="rearvue820")
@@ -793,7 +797,7 @@ class TestPyQt6GuiContracts(unittest.TestCase):
         """TST-SIM-003.3 & .5 (ATT-9810): Verifies initial-load & live-switch UI enable/disable gating for all 4 profiles and --no-radar."""
         sample_path = os.path.join(os.path.dirname(__file__), "sample_workout.tcx")
         if not os.path.exists(sample_path):
-            sample_path = "tools/sample_workout.tcx"
+            sample_path = "device_testing/sample_workout.tcx"
         points = TcxParser.parse_file(sample_path)
 
         expected = {
@@ -1564,7 +1568,7 @@ class TestBidirectionalRadarLightControlAndProfiles(unittest.TestCase):
         self.assertEqual(server.radar_engine.light_mode, RadarLightMode.OFF)
 
     def test_rearvue_820_service_6a4e2f00_write_indicate_notify_and_sync(self):
-        from tools.replay_workout import DBusInvalidArgsException
+        from device_testing.replay_workout import DBusInvalidArgsException
 
         server = BleReplayServer(
             enabled=False,
@@ -1781,7 +1785,7 @@ class TestCliParserAndStdLibCompliance(unittest.TestCase):
             self.assertEqual(p_args.radar_profile, profile)
 
     def test_python_stdlib_compliance(self):
-        """Validates zero disallowed pip packages in tools/replay_workout.py (TST-PRO-005.6)."""
+        """Validates zero disallowed pip packages in device_testing/replay_workout.py (TST-PRO-005.6)."""
         replay_script = os.path.join(os.path.dirname(__file__), "replay_workout.py")
         with open(replay_script, "r", encoding="utf-8") as f:
             tree = ast.parse(f.read(), filename="replay_workout.py")

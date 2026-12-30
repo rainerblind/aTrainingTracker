@@ -63,10 +63,13 @@ class TestAspiceSweAudit(unittest.TestCase):
                             cls._flavor_sources_cache.append(txt)
                             if base_rel == "app/src/main":
                                 cls._main_sources_cache.append(txt)
-        for fn in os.listdir(_repo_path("tools")):
-            if os.path.isfile(_repo_path(os.path.join("tools", fn))):
-                cls._all_basenames_cache.add(fn)
-                cls._all_names_no_ext_cache.add(os.path.splitext(fn)[0])
+        for py_dir in ("tools", "device_testing"):
+            abs_py_dir = _repo_path(py_dir)
+            if os.path.isdir(abs_py_dir):
+                for fn in os.listdir(abs_py_dir):
+                    if os.path.isfile(os.path.join(abs_py_dir, fn)):
+                        cls._all_basenames_cache.add(fn)
+                        cls._all_names_no_ext_cache.add(os.path.splitext(fn)[0])
 
     def test_architecture_document_fulfills_aspice_swe2(self):
         """TST-PRO-034.2: Architecture layers, 9 shards, Mermaid models, threading & DB invariants."""

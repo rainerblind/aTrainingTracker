@@ -9,16 +9,16 @@ Emulates a Garmin Varia Radar BLE peripheral (UUID 6a4e3200-667b-11e3-949a-08002
 - Device Information (UUID 0x180A) with Model Number (0x2A24) & Manufacturer Name (0x2A29)
 
 Requirement: REQ-SIM-002 (REQ-SIM-002.1..5)
-Tests: TST-SIM-002 (TST-SIM-002.1..9), tools/test_ble_radar_simulator.py
+Tests: TST-SIM-002 (TST-SIM-002.1..9), device_testing/test_ble_radar_simulator.py
 
 Usage:
-    python3 tools/ble_radar_simulator.py                     # Default: V2 Stream, RTL515, Pairable LESC Just-Works
-    python3 tools/ble_radar_simulator.py --require-bonding   # Enforce encryption on V2 (6a4e3204) -> V1 fallback until bonded
-    python3 tools/ble_radar_simulator.py --reset-bond AA:BB:CC:DD:EE:FF  # Remove BlueZ bond before starting
-    python3 tools/ble_radar_simulator.py --no-pairable       # Disable Adapter1.Pairable / Agent1 registration
-    python3 tools/ble_radar_simulator.py --v1                # Prefer Legacy V1 characteristic
-    python3 tools/ble_radar_simulator.py --stvzo             # Emulate RTL516 (StVZO model, no flashing modes)
-    python3 tools/ble_radar_simulator.py --battery 80        # Custom initial battery level
+    python3 device_testing/ble_radar_simulator.py                     # Default: V2 Stream, RTL515, Pairable LESC Just-Works
+    python3 device_testing/ble_radar_simulator.py --require-bonding   # Enforce encryption on V2 (6a4e3204) -> V1 fallback until bonded
+    python3 device_testing/ble_radar_simulator.py --reset-bond AA:BB:CC:DD:EE:FF  # Remove BlueZ bond before starting
+    python3 device_testing/ble_radar_simulator.py --no-pairable       # Disable Adapter1.Pairable / Agent1 registration
+    python3 device_testing/ble_radar_simulator.py --v1                # Prefer Legacy V1 characteristic
+    python3 device_testing/ble_radar_simulator.py --stvzo             # Emulate RTL516 (StVZO model, no flashing modes)
+    python3 device_testing/ble_radar_simulator.py --battery 80        # Custom initial battery level
 """
 
 import sys
