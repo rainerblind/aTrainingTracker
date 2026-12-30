@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "fe2b4914752fe49a72b605d40d3345d6233f1d5e",
+  "files": {
+    "evidence_summary.json": "8851284b8d9753d786edb9cb9b212d28a65c6c7f4acbf3ec129e126b30a64cf9",
+    "junit_summary.json": "089254b8916522ea7df2bbb90d4610d3a677c78b959555b52000412dc3ceb62d",
+    "screenshots/att_11041_sport_types_stats.png": "e9729de137f60aa33d7eab89ffcb482212644893eb662c641e8fbc54dee818fe"
+  },
+  "generated_by": {
+    "script_sha256": "b68294aee66397ec6b6de7b55a9eb4a8ceaba3d1f6c282f589ec45c31ffb7e37",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "d4ddbbd5b8b76cbc7353d77c13fc913b569ea61c",
+  "integrated_source_tree_sha": "c4a048e0e7a8996a50693e288c6c14bae0464f920d5d73556b5f09029408f054",
+  "integrated_sprint": "sprint/2026-12-29_03_Nacht",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "fe2b4914752fe49a72b605d40d3345d6233f1d5e",
+  "run_started_utc": "2026-12-30T01:22:59.927399+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-11041"
+}

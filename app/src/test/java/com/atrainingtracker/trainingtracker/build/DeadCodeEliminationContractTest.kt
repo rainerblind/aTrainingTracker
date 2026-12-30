@@ -208,6 +208,95 @@ class DeadCodeEliminationContractTest {
     }
 
     /**
+     * Strips Kotlin line comments (`//`), block comments (`/* ... */`, including nested blocks),
+     * and KDoc comments (`/** ... */`) while preserving string and character literals so URLs or
+     * comment delimiters inside literals are not misparsed.
+     */
+    private fun stripKotlinComments(source: String): String {
+        val out = StringBuilder(source.length)
+        var i = 0
+        val n = source.length
+        while (i < n) {
+            when {
+                // Triple-quoted raw string literal
+                source.startsWith("\"\"\"", i) -> {
+                    val end = source.indexOf("\"\"\"", i + 3)
+                    if (end == -1) {
+                        out.append(source, i, n)
+                        i = n
+                    } else {
+                        out.append(source, i, end + 3)
+                        i = end + 3
+                    }
+                }
+                // Standard string literal
+                source[i] == '"' -> {
+                    out.append('"')
+                    i++
+                    while (i < n) {
+                        val c = source[i]
+                        out.append(c)
+                        i++
+                        if (c == '\\' && i < n) {
+                            out.append(source[i])
+                            i++
+                        } else if (c == '"') {
+                            break
+                        }
+                    }
+                }
+                // Character literal
+                source[i] == '\'' -> {
+                    out.append('\'')
+                    i++
+                    while (i < n) {
+                        val c = source[i]
+                        out.append(c)
+                        i++
+                        if (c == '\\' && i < n) {
+                            out.append(source[i])
+                            i++
+                        } else if (c == '\'') {
+                            break
+                        }
+                    }
+                }
+                // Line comment
+                source.startsWith("//", i) -> {
+                    i += 2
+                    while (i < n && source[i] != '\n') {
+                        i++
+                    }
+                }
+                // Block / KDoc comment (supports Kotlin nesting)
+                source.startsWith("/*", i) -> {
+                    var depth = 1
+                    i += 2
+                    while (i < n && depth > 0) {
+                        when {
+                            source.startsWith("/*", i) -> {
+                                depth++
+                                i += 2
+                            }
+                            source.startsWith("*/", i) -> {
+                                depth--
+                                i += 2
+                            }
+                            else -> i++
+                        }
+                    }
+                    out.append(' ')
+                }
+                else -> {
+                    out.append(source[i])
+                    i++
+                }
+            }
+        }
+        return out.toString()
+    }
+
+    /**
      * TST-ARC-003.5: Top-Level Compose Preview Private Visibility Audit.
      * Asserts that all Compose @Preview functions across app/src/main/java
      * are declared with private visibility.
@@ -222,7 +311,7 @@ class DeadCodeEliminationContractTest {
         mainSrcDir.walkTopDown()
             .filter { it.extension == "kt" }
             .forEach { file ->
-                val text = file.readText()
+                val text = stripKotlinComments(file.readText())
                 previewRegex.findAll(text).forEach { match ->
                     val annotations = match.groupValues[1]
                     val visibility = match.groupValues[2]

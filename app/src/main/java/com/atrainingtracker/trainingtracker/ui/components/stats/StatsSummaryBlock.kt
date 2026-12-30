@@ -127,7 +127,7 @@ fun UsageItem(label: String, date: String, alignEnd: Boolean = false) {
 
 @Preview(showBackground = true, name = "Full Stats (Metric)")
 @Composable
-fun PreviewStatsSummaryFull() {
+private fun PreviewStatsSummaryFull() {
     val mockData = StatsData(
         primaryTitle = "Foo",
         secondaryTitle = "Gesamt", // German for "All Time"
@@ -151,7 +151,7 @@ fun PreviewStatsSummaryFull() {
 
 @Preview(showBackground = true, name = "Minimal Stats (Imperial)")
 @Composable
-fun PreviewStatsSummaryMinimal() {
+private fun PreviewStatsSummaryMinimal() {
     val mockData = StatsData(
         primaryTitle = "Bar",
         secondaryTitle = "All Time",
