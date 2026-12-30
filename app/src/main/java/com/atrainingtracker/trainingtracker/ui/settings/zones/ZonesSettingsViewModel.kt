@@ -145,7 +145,7 @@ class ZonesSettingsViewModel @JvmOverloads constructor(
      * Reloads all profiles fresh from DataStore, discarding in-flight drafts.
      */
     fun reloadAllFromDataStore() {
-        ZoneType.values().forEach { clearDraft(it) }
+        ZoneType.entries.forEach { clearDraft(it) }
         loadProfiles()
     }
 
@@ -322,12 +322,12 @@ class ZonesSettingsViewModel @JvmOverloads constructor(
     fun updateThreshold(zoneType: ZoneType, zoneIndex: Int, value: Int, debounceMs: Long = 300L) {
         val current = _profiles.value.find { it.type == zoneType } ?: return
         val updated = when (zoneIndex) {
-            1 -> current.copy(z1 = value)
-            2 -> current.copy(z2 = value)
-            3 -> current.copy(z3 = value)
-            4 -> current.copy(z4 = value)
-            5 -> current.copy(z5 = value)
-            6 -> current.copy(z6 = value)
+            ZONE_INDEX_1 -> current.copy(z1 = value)
+            ZONE_INDEX_2 -> current.copy(z2 = value)
+            ZONE_INDEX_3 -> current.copy(z3 = value)
+            ZONE_INDEX_4 -> current.copy(z4 = value)
+            ZONE_INDEX_5 -> current.copy(z5 = value)
+            ZONE_INDEX_6 -> current.copy(z6 = value)
             else -> current
         }
         updateProfile(updated, debounceMs)
@@ -410,6 +410,13 @@ class ZonesSettingsViewModel @JvmOverloads constructor(
     }
 
     companion object {
+        private const val ZONE_INDEX_1 = 1
+        private const val ZONE_INDEX_2 = 2
+        private const val ZONE_INDEX_3 = 3
+        private const val ZONE_INDEX_4 = 4
+        private const val ZONE_INDEX_5 = 5
+        private const val ZONE_INDEX_6 = 6
+
         fun provideFactory(
             context: Context,
             savedStateHandle: SavedStateHandle = SavedStateHandle()

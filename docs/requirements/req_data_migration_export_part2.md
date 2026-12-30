@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.135  
+**Version**: 1.0.136  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -961,17 +961,18 @@
   - **REQ-EXP-050.3** (*Deduplicated Photo Registration & Disabled Privacy*): Downloaded photos SHALL register in `workout_photos` with timestamp/GPS fallback and filename/SHA-256/timestamp deduplication, while disabled mode issues zero photo HTTP calls and discards `photos` fields in `StravaActivityParser.minimize()`.
 
 ### REQ-RAD-007: Radar Traffic & Close-Pass Summary in Strava Description & Share Intent [Verified]
-- **Tests**: `TST-RAD-007`
+- **Tests**: `TST-RAD-007`, `TST-SET-159`
 - **System Requirement(s)**: `SYSREQ-DEX-003`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `RadarTrafficSummaryFormatter.kt`, `StravaUploader.kt`, `ShareUtils.kt`, `StravaSettingsDialog.kt`, `RadarSettingsSection.kt`
+- **Implementation**: `RadarTrafficSummaryFormatter.kt`, `StravaUploader.kt`, `ShareUtils.kt`, `RadarSettingsSection.kt`
 - **Rationale**: Append an opt-in localized road-traffic and close-pass summary to Strava activity descriptions and workout share text without duplicating or overwriting user notes.
 - **Description**:
-  - **REQ-RAD-007.1** (*Opt-In Summary Preference*): `StravaSettingsDialog` and `RadarSettingsSection` SHALL expose an opt-in `uploadStravaRadarSummary` preference defaulting to `false`.
+  - **REQ-RAD-007.1** (*Single Authoritative Opt-In Summary Preference — `ATT-10256`*): `RadarSettingsSection` SHALL expose the single authoritative opt-in `uploadStravaRadarSummary` preference defaulting to `false` (`docs/design_guidelines.md §3.2`, `REQ-SET-157.2`), with `StravaSettingsDialog` omitting any competing duplicate toggle.
   - **REQ-RAD-007.2** (*Standard & V2 Clearance Formatting*): When enabled and `RADAR_VEHICLE_COUNT > 0`, `RadarTrafficSummaryFormatter` SHALL format localized traffic density, max speed, and V2 close-pass/heavy-vehicle counts across all 9 locales, omitting output when zero vehicles or no radar exist.
   - **REQ-RAD-007.3** (*Idempotent Strava & Share Integration*): `StravaUploader` and `ShareUtils` / `WorkoutShareBottomSheet` SHALL append the summary non-destructively and idempotently to activity descriptions and share intents when enabled.
+- **Requirement Archaeology & Chesterton's Fence Audit (`ATT-10256`)**: (1) *Original Requirement ID & Target*: `REQ-RAD-007.1` targeting `StravaSettingsDialog.kt` and `RadarSettingsSection.kt`; (2) *Historical Origin & Commit Trace*: `ATT-5122` introduced the toggle in both dialogs before `ATT-10254` (`REQ-SET-157.2`) made `RadarSettingsSection` staged & resettable in `AdvancedTuningScreen`; (3) *Root Reason for Existing Formulation*: Initial rollout exposed the toggle on both Radar and Strava settings before `§3.2` single-surface deduplication (`ATT-10182` `G-13`); (4) *Preservation of Core Invariants*: Preserves `TrainingApplication.uploadStravaRadarSummary()` default `false`, `REQ-SET-157.2` staged Save/Cancel/Reset semantics in `RadarSettingsSection`, and `REQ-RAD-007.2`/`.3` Strava/share formatting.
 
 ### REQ-EXP-023: Health Connect Export Status Tracking & Community Display [Verified]
 - **Tests**: `TST-EXP-020`
@@ -1205,3 +1206,4 @@
 | `1.0.91` | 2026-12-11 | Lane 2 Author (`ATT-10198`, `--as agent1`) | `ATT-10198` | Added and promoted `REQ-MIG-065` (`.1`–`.6`) to `[Verified]` (`docs/engineering/test_evidence/tickets/ATT-10198/`). |
 | `1.0.90` | 2026-12-11 | Lane 1 Author (`ATT-10193`, `--as agent1`) | `ATT-10193` | Promoted `REQ-EXP-055` (`.1`–`.5`) to `[Verified]` (`docs/engineering/test_evidence/tickets/ATT-10193/`). |
 | `1.0.100` | 2026-12-16 | Lane 3 Author (`ATT-10445`, `--as agent1`) | `ATT-10445` | Wave 2 feature-structured `Q1`–`Q5` restructuring (`REQ-PRO-161` / `ATT-9522`): organized all `56` REQs into `5` functional capability sections + `1` archive section, backfilled all `10` missing `- **Description**:` blocks grounded in `app/src/main/`, decomposed all `98` bundled multi-`SHALL`/`MUST` clauses into atomic single-`SHALL` numbered sub-requirements, relocated all `35` implementation/process-constraint leakages out of normative `- **Description**:` clauses into `- **Implementation**:`/`- **Invariants**:`, eliminated unverifiable `etc.` phrasing (`Q4`), and preserved 100% of `REQ-*`, `TST-*`, and `SYSREQ-*` traceability links. |
+| `1.0.134` | 2026-12-29 | Lane 1 Author (`ATT-10256`, `--as agent1`) | `ATT-10256` | Refined `REQ-RAD-007.1` with 4-field Chesterton's Fence audit (`docs/design_guidelines.md §3.2`, `ATT-10182` `G-13`): designated `RadarSettingsSection` as the single authoritative opt-in configuration surface for `uploadStravaRadarSummary` and retired the competing duplicate toggle from `StravaSettingsDialog`. |

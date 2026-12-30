@@ -1,0 +1,31 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "8726087a2afa581444017453993de605155d0b08",
+  "files": {
+    "evidence_summary.json": "bc59151b29225f909cd79a0498d63d8558e94bccbbd2655c2d59630415be5137",
+    "junit_summary.json": "e15a77e269a9b662182fbca399951bd1f3345f63f0bd4d8d1e2e0e931cd67487",
+    "python_junit_summary.json": "63ccaf2fa219e1098dc76d9ae391ed16ef0466368bf27f56c47f659ee8e94396",
+    "screenshots/01_de_advanced_tuning_top.png": "5684740430ad8cf460152b4cefae3daaeb9f03f069039998215494a381e6a347",
+    "screenshots/02_de_advanced_tuning_sensor_search.png": "8de07a7956cddf70c8fbebd4fa105ef37e485ebfd9f9a301be2e0c2d4d18538e",
+    "screenshots/03_de_advanced_tuning_radar_scrolled.png": "a0a1e7f00c0b4bd819678a41a7b32991c6898b1dfa1dbe6cc08e1dc4b2cd6246",
+    "screenshots/04_de_zones_hr_top.png": "a91668c72bbbdc180bde37e0e85ec34c83cd16aa3ac3e83e9fac73c920905347",
+    "screenshots/05_de_zones_hr_scrolled.png": "7f62b9b8c69bea31872ec369087984c96fc264531c6138b2a1f94ae79f7ba3ea",
+    "screenshots/06_de_zones_power_thresholds.png": "df56e79a386e4974e17b32079cb84a5bfdb7cf471503d9eb2742e24435f33c7c",
+    "screenshots/07_de_zones_hrv_dfa_a1_top.png": "4c031f5230f83a10bb8a85be524f292f2571fd36c918807bdb93da42f7444068",
+    "screenshots/08_de_zones_hrv_dfa_a1_scrolled.png": "697f158f8ceb958a143097c7f116315e16cc9bcd8f929377ee13f35a3a0eac84",
+    "screenshots/09_en_advanced_tuning_top.png": "8bd6cc6ae1ad6857cad0edfc5a47d78782b7003286076ccdbf8eb00884b51867"
+  },
+  "generated_by": {
+    "script_sha256": "b68294aee66397ec6b6de7b55a9eb4a8ceaba3d1f6c282f589ec45c31ffb7e37",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "4d9ebb92a32b0fbc50cfcb9623992459846bcd76",
+  "integrated_source_tree_sha": "0934428dc80a926e2f403ba0c8a746a1693e161ba42747bd0f0f4f8a1848b658",
+  "integrated_sprint": "sprint/2026-12-29_03_Nacht",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "8726087a2afa581444017453993de605155d0b08",
+  "run_started_utc": "2026-12-30T02:08:25.665417+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10256"
+}

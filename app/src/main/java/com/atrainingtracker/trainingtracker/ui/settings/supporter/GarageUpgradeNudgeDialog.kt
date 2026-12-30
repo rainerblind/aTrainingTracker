@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.supporter
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,27 +30,28 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
 import com.atrainingtracker.trainingtracker.monetization.GarageNudgeEvent
+import com.atrainingtracker.trainingtracker.monetization.GarageStats
+import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
- * Humorous Material 3 N+1 Cyclist & Runner Garage Upgrade Dialog (REQ-SET-088.5, Rule 23).
+ * Humorous Material 3 N+1 Cyclist & Runner Garage Upgrade Dialog (`REQ-SET-088.5`, Rule 23).
  *
  * Displays dynamic fleet counts (bikes, shoes, sensors, power meters) and invites
  * the athlete to upgrade to the matching Supporter League with pre-selection.
- *
- * @param event The qualification event holding fleet statistics and target plan ID.
- * @param onUpgrade Callback triggered with the recommended plan ID to navigate to SupporterScreen.
- * @param onDismiss Callback triggered when the dialog is dismissed without upgrading.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,55 +61,22 @@ fun GarageUpgradeNudgeDialog(
     onDismiss: () -> Unit
 ) {
     val isDiamond = event.league == GarageLeague.DIAMOND
-
-    val title = if (isDiamond) {
-        stringResource(R.string.garage_detector_dialog_title_diamond)
+    val titleRes = if (isDiamond) {
+        R.string.garage_detector_dialog_title_diamond
     } else {
-        stringResource(R.string.garage_detector_dialog_title_gold)
+        R.string.garage_detector_dialog_title_gold
     }
-
-    val currentTierName = stringResource(event.currentTier.titleRes)
-
-    val message = if (isDiamond) {
-        val messageRes = if (event.stats.isStravaSubscriber) {
-            R.string.garage_detector_dialog_message_diamond_strava
-        } else {
-            R.string.garage_detector_dialog_message_diamond
-        }
-        stringResource(
-            messageRes,
-            event.stats.bikeCount,
-            event.stats.shoeCount,
-            event.stats.sensorCount,
-            event.stats.powerMeterCount,
-            currentTierName
-        )
+    val upgradeButtonRes = if (isDiamond) {
+        R.string.garage_detector_action_upgrade_diamond
     } else {
-        val messageRes = if (event.stats.isStravaSubscriber) {
-            R.string.garage_detector_dialog_message_gold_strava
-        } else {
-            R.string.garage_detector_dialog_message_gold
-        }
-        stringResource(
-            messageRes,
-            event.stats.bikeCount,
-            event.stats.shoeCount,
-            event.stats.sensorCount,
-            event.stats.powerMeterCount,
-            currentTierName
-        )
+        R.string.garage_detector_action_upgrade_gold
     }
-
-    val upgradeButtonText = if (isDiamond) {
-        stringResource(R.string.garage_detector_action_upgrade_diamond)
-    } else {
-        stringResource(R.string.garage_detector_action_upgrade_gold)
-    }
+    val headerIcon = if (isDiamond) Icons.Default.Diamond else Icons.AutoMirrored.Filled.DirectionsBike
 
     AppModalBottomSheet(
-        title = title,
+        title = stringResource(titleRes),
         onDismissRequest = onDismiss,
-        icon = if (isDiamond) Icons.Default.Diamond else Icons.AutoMirrored.Filled.DirectionsBike,
+        icon = headerIcon,
         actions = {
             TextButton(
                 onClick = onDismiss,
@@ -121,37 +90,72 @@ fun GarageUpgradeNudgeDialog(
         }
     ) {
         Text(
-            text = message,
+            text = resolveGarageNudgeMessage(event),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-
         Spacer(modifier = Modifier.height(12.dp))
-
         Button(
             onClick = { onUpgrade(event.recommendedPlanId) },
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(
-                imageVector = if (isDiamond) Icons.Default.Diamond else Icons.AutoMirrored.Filled.DirectionsBike,
+                imageVector = headerIcon,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.size(8.dp))
-            Text(text = upgradeButtonText)
+            Text(text = stringResource(upgradeButtonRes))
         }
     }
 }
 
-/**
- * Composable alias guaranteeing bidirectional name compatibility between specification and implementation.
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GarageDetectorDialog(
-    event: GarageNudgeEvent,
-    onUpgrade: (planId: String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    GarageUpgradeNudgeDialog(event, onUpgrade, onDismiss)
+private fun resolveGarageNudgeMessage(event: GarageNudgeEvent): String {
+    val currentTierName = stringResource(event.currentTier.titleRes)
+    val messageRes = when {
+        event.league == GarageLeague.DIAMOND && event.stats.isStravaSubscriber ->
+            R.string.garage_detector_dialog_message_diamond_strava
+        event.league == GarageLeague.DIAMOND ->
+            R.string.garage_detector_dialog_message_diamond
+        event.stats.isStravaSubscriber ->
+            R.string.garage_detector_dialog_message_gold_strava
+        else ->
+            R.string.garage_detector_dialog_message_gold
+    }
+    return stringResource(
+        messageRes,
+        event.stats.bikeCount,
+        event.stats.shoeCount,
+        event.stats.sensorCount,
+        event.stats.powerMeterCount,
+        currentTierName
+    )
+}
+
+@Preview(name = "GarageUpgradeNudgeDialog - Light", showBackground = true)
+@Preview(name = "GarageUpgradeNudgeDialog - Dark", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
+@Composable
+private fun GarageUpgradeNudgeDialogPreview() {
+    ATrainingTrackerTheme {
+        Surface {
+            Text(
+                text = resolveGarageNudgeMessage(
+                    GarageNudgeEvent(
+                        league = GarageLeague.GOLD,
+                        recommendedPlanId = "gold-yearly",
+                        currentTier = SupporterTier.SILVER,
+                        stats = GarageStats(
+                            bikeCount = 3,
+                            shoeCount = 2,
+                            sensorCount = 5,
+                            powerMeterCount = 2,
+                            isStravaSubscriber = false
+                        )
+                    )
+                ),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
 }

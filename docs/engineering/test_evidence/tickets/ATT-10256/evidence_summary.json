@@ -1,0 +1,200 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 0,
+    "batches_total": 0,
+    "cache_reused_xml_count": 68,
+    "details": "404 Android unit tests passed (68 JUnit XML, 0 batch(es), 68 reused (68 from ticket/SHA cache)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 404,
+    "reused_xml_count": 68,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "author_conv_id": "431d0f63-e792-4958-91af-07fa0e40fa2e",
+  "author_model": "gemini-4-neon-high",
+  "author_plan_model": "MODEL_PLACEHOLDER_M532",
+  "author_vendor": "google",
+  "checks": [
+    {
+      "details": "Jira tier verified: 'tier-b' matches Jira ATT-10256 (customfield_10206).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 404 Android unit tests passed (68 JUnit XML, 0 batch(es), 68 reused (68 from ticket/SHA cache)). | Python: 678 Python tests passed.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 24 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 5377 <ID> entries (limit=5377, base=5643, ceiling=5377). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 50 <ID> entries (limit=50, base=50, ceiling=50).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (22 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "Semicolon-packing check passed (22 modified production file(s) clean).",
+      "name": "semicolon_packing",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14639 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 46 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "9 governed PNG(s) within 250 KB cap.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "8726087a2afa581444017453993de605155d0b08",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 24 modified .kt file(s)).",
+    "failure_kind": null,
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "infra_diagnostics": null,
+    "infra_failure": false,
+    "infra_reason": null,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/radar/RadarSettingsSection.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/search/SearchSettingsDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/strava/StravaSettingsDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/GarageUpgradeNudgeDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/trackingtabs/ActivityTypeSelectionDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/trackingtabs/CopyTrackingTabDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningAccordionSections.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/AdvancedTuningStateHolder.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/TuningFormControls.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/CockpitTypographySection.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/PhysiologyModelsSection.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/SensorSearchTuningSection.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/SupporterDebugSection.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/categories/WorkoutMasksAndCardsSection.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/CpWPrimeEstimatorSheet.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/HrvDfaA1SettingsSection.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/HrvDfaA1SliderControls.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/PhysiologicalThresholdsCard.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/ZoneSettingsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/ZoneSettingsTabComponents.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/zones/ZonesSettingsViewModel.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/GarageUpgradeNudgeDialogContractTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/settings/tuning/UiSettingsConsolidationAndStateHolderTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 40,
+  "generated_by": {
+    "script_sha256": "b68294aee66397ec6b6de7b55a9eb4a8ceaba3d1f6c282f589ec45c31ffb7e37",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "4d9ebb92a32b0fbc50cfcb9623992459846bcd76",
+  "integrated_source_tree_sha": "0934428dc80a926e2f403ba0c8a746a1693e161ba42747bd0f0f4f8a1848b658",
+  "integrated_sprint": "sprint/2026-12-29_03_Nacht",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 68,
+    "suites": 68,
+    "tests": 404,
+    "time_seconds": 311.691
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "8726087a2afa581444017453993de605155d0b08",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": "python_junit_summary.json",
+  "python_prod_or_test_changed": true,
+  "python_test_summary": {
+    "details": "678 Python tests passed.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 678,
+    "ran": 678,
+    "skipped": 0,
+    "time_seconds": 143.516701
+  },
+  "python_totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 678,
+    "skipped": 0,
+    "suites": 8,
+    "tests": 678,
+    "time_seconds": 142.441905
+  },
+  "reuse_junit_xmls": true,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-30T02:08:25.665417+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_de_advanced_tuning_top.png",
+    "screenshots/02_de_advanced_tuning_sensor_search.png",
+    "screenshots/03_de_advanced_tuning_radar_scrolled.png",
+    "screenshots/04_de_zones_hr_top.png",
+    "screenshots/05_de_zones_hr_scrolled.png",
+    "screenshots/06_de_zones_power_thresholds.png",
+    "screenshots/07_de_zones_hrv_dfa_a1_top.png",
+    "screenshots/08_de_zones_hrv_dfa_a1_scrolled.png",
+    "screenshots/09_en_advanced_tuning_top.png"
+  ],
+  "suites_capped": false,
+  "ticket_key": "ATT-10256",
+  "tier0_count": 13,
+  "tier1_count": 11,
+  "tier2_selected_count": 44,
+  "transitive_only_candidates_count": 28,
+  "transitive_suites_capped": false,
+  "ui_touching": true,
+  "verdict": "PASS"
+}
