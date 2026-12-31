@@ -236,6 +236,7 @@
 | P2 | `ATT-11028` | `Pending merge` | 2026-12-30 | `tier-a` · Allow refreshed outage probes on resumed Stage 6 bounce re-reviews, raise isolated slow-replay timeout to 2400s & refill lanes parallel t... | `anthropic_upstream_outage` (probe `62248cf3-72bc-498c-b3e3-e9ebeaaeeb1e`, opus `0637c1ec-5bbe-4c7d-9145-9073544c5155`, rev `a9de287c-7a05-4c2b-9450-808d3a195bcc`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10975` | `Pending merge` | 2026-12-31 | `severity-critical` · Fix database/ cross-DB cluster atomicity, blocking geocoder on TrackerService DB executor, and Equipment/KnownLocations data corruption | `anthropic_upstream_outage` (probe `692cca3e-0df9-4e0f-afad-fa29383ff714`, opus `b6d5e023-69cd-4261-a515-22feffefc2bb`, rev `6f077974-a46c-4028-b1de-3d8838cfaa30`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-11052` | `Pending merge` | 2026-12-31 | `tier-a` · Restrict Pioneer early-adopter unlock and pioneerSinceYear strictly to natively TRACKED workouts | `anthropic_upstream_outage` (probe `3d1b01c3-1980-4b2e-a5b1-792e0c37eb1d`, opus `ee8269d8-474d-45fa-9a54-43e2e6c5ca65`, rev `f36e5120-2316-4095-ad20-0341f300fb62`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-11073` | `Pending merge` | 2026-12-31 | `tier-a` · Reset BLE reconnect backoff and refresh stale disconnected GATT handles on active sensor re-search | `anthropic_upstream_outage` (probe `aeba8288-1c24-423f-9b0c-db033dc08e8b`, opus `3445e457-5165-4cb9-9808-88bf084f5822`, rev `5e47c57c-e360-449a-88e4-26cc8b1e9622`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
