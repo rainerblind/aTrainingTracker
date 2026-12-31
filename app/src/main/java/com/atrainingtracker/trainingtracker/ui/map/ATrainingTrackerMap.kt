@@ -125,21 +125,28 @@ private const val EXPLICIT_BOUNDS_PADDING_DP: Int = 40
 
 /**
  * Returns `true` iff offline OpenStreetMap vector tile rendering is actively engaged
- * (`REQ-MAP-071.4`): [MapBaseSource.OFFLINE_OSM] is selected AND at least one valid `.map` file is
- * installed.
+ * (`REQ-MAP-071.5`): [MapBaseSource.OFFLINE_OSM] is selected, at least one valid `.map` file is
+ * installed, and [isTargetCovered] holds.
  */
-fun isOfflineOsmActive(baseSource: MapBaseSource, installedMapCount: Int): Boolean =
-    isOfflineBaseOsmActive(baseSource = baseSource, installedMapCount = installedMapCount)
+fun isOfflineOsmActive(
+    baseSource: MapBaseSource,
+    installedMapCount: Int,
+    isTargetCovered: Boolean = true
+): Boolean = isOfflineBaseOsmActive(
+    baseSource = baseSource,
+    installedMapCount = installedMapCount,
+    isTargetCovered = isTargetCovered
+)
 
 /**
- * Resolves [MapProperties] taking [MapBaseSource] and installed offline `.map` availability into
- * account (`REQ-MAP-071.4`).
+ * Resolves [MapProperties] taking [MapBaseSource], installed offline `.map` availability, and
+ * target coverage into account (`REQ-MAP-071.5`).
  *
  * - When [isOfflineOsmActive] is `true`: returns `MapProperties(mapType = MapType.NONE)` with null
  *   custom style so the Mapsforge `TileOverlay` renders cleanly underneath all map layers.
- * - Otherwise (either [MapBaseSource.GOOGLE] or zero `.map` files installed): falls back cleanly
- *   to existing Google Maps resolution (`mapTypeOverride`, `useMutedStyle`, or `DarkMapStyle`),
- *   preserving `WorkoutBaseMapType` orthogonally.
+ * - Otherwise ([MapBaseSource.GOOGLE], zero `.map` files installed, or uncovered target): falls
+ *   back cleanly to existing Google Maps resolution (`mapTypeOverride`, `useMutedStyle`, or
+ *   `DarkMapStyle`), preserving `WorkoutBaseMapType` orthogonally.
  */
 fun resolveOfflineAwareMapProperties(
     baseSource: MapBaseSource,
@@ -147,17 +154,74 @@ fun resolveOfflineAwareMapProperties(
     isDark: Boolean,
     context: Context,
     useMutedStyle: Boolean = false,
-    mapTypeOverride: MapType? = null
+    mapTypeOverride: MapType? = null,
+    isTargetCovered: Boolean = true
 ): MapProperties = resolveOfflineBaseMapProperties(
     baseSource = baseSource,
     installedMapCount = installedMapCount,
     isDark = isDark,
     context = context,
-    isTargetCovered = true,
+    isTargetCovered = isTargetCovered,
     isMyLocationEnabled = false,
     useMutedStyle = useMutedStyle,
     mapTypeOverride = mapTypeOverride
 )
+
+/**
+ * Resolved target geometry and initial camera seed handed from [ATrainingTrackerMap] into
+ * [rememberOfflineBaseMapState] for offline `.map` coverage evaluation (`REQ-MAP-071.5`).
+ */
+internal data class MapCoverageTarget(
+    val targetPoints: List<LatLng>,
+    val targetBounds: com.google.android.gms.maps.model.LatLngBounds?,
+    val initialUnfittedCameraTarget: LatLng?
+)
+
+/**
+ * Selects the authoritative offline-coverage target for [ATrainingTrackerMap] based on [zoomFocus]
+ * (`REQ-MAP-071.5`):
+ * - `EXPLICIT_BOUNDS` with valid [initialBounds]: uses [initialBounds] alone so global background
+ *   layers on general maps never mask an out-of-coverage focused item.
+ * - Other entity-focused modes (`FIT_PRIMARY`, `TRACK_AND_MARKERS`, or `EXPLICIT_BOUNDS` without
+ *   bounds): uses [scopePoints] + [initialBounds] while preserving [initialCameraTarget] as the
+ *   un-fitted seed guard until auto-fit completes.
+ * - Camera/location-driven modes (`FOLLOW_ME`, `LOCAL_SEGMENTS`, `LOCAL_ROUTES`, `NONE`): uses
+ *   `currentLocation ?: initialLocation` so distant library segments/routes never suppress Google
+ *   Maps fallback when riding or panning outside installed `.map` regions.
+ */
+internal fun resolveMapCoverageTarget(
+    zoomFocus: MapZoomFocus,
+    initialBounds: com.google.android.gms.maps.model.LatLngBounds?,
+    scopePoints: List<LatLng>,
+    currentLocation: LatLng?,
+    initialLocation: LatLng?,
+    initialCameraTarget: LatLng?
+): MapCoverageTarget {
+    val validInitialBounds = validateBounds(initialBounds)
+    val isEntityFocusedMode = zoomFocus == MapZoomFocus.EXPLICIT_BOUNDS ||
+        zoomFocus == MapZoomFocus.FIT_PRIMARY ||
+        zoomFocus == MapZoomFocus.TRACK_AND_MARKERS
+    return when {
+        zoomFocus == MapZoomFocus.EXPLICIT_BOUNDS && validInitialBounds != null ->
+            MapCoverageTarget(
+                targetPoints = emptyList(),
+                targetBounds = validInitialBounds,
+                initialUnfittedCameraTarget = initialCameraTarget
+            )
+        isEntityFocusedMode ->
+            MapCoverageTarget(
+                targetPoints = scopePoints,
+                targetBounds = validInitialBounds,
+                initialUnfittedCameraTarget = initialCameraTarget
+            )
+        else ->
+            MapCoverageTarget(
+                targetPoints = listOfNotNull(currentLocation ?: initialLocation),
+                targetBounds = validInitialBounds,
+                initialUnfittedCameraTarget = null
+            )
+    }
+}
 
 /**
  * Plain non-snapshot holder for hysteresis-buffered viewport bounds (Rule 66 / Sec 1.10:
@@ -250,14 +314,10 @@ fun ATrainingTrackerMap(
         initialLocation = cameraSetup.initialLocation, skipInitialAutoFit = cameraSetup.hasRestoredCamera
     )
     val isDark = darkTheme ?: (MaterialTheme.colorScheme.surface.luminance() < LUMINANCE_DARK_THRESHOLD)
-    val resolvedTheme = rememberResolvedOfflineRenderTheme(
-        sportTypeId, bSportType, style.useMutedStyle, renderThemeOverride
-    )
-    val offlineBaseMapState = rememberOfflineBaseMapState(
-        isDark = isDark, checkTargetCoverage = false, useMutedStyle = style.useMutedStyle,
-        mapTypeOverride = mapTypeOverride, baseSourceOverride = baseSourceOverride,
-        renderThemeOverride = resolvedTheme, isThemePending = (resolvedTheme == null && !style.useMutedStyle),
-        themeReSyncTrigger = themeReSyncTrigger
+    val offlineBaseMapState = rememberMapOfflineBaseState(
+        isDark, zoomFocus, initialBounds, scope, currentLocation, cameraSetup,
+        sportTypeId, bSportType, style.useMutedStyle, mapTypeOverride,
+        baseSourceOverride, renderThemeOverride, themeReSyncTrigger
     )
     val renderState = MapCanvasRenderState(
         isDark, style, zoomFocus, initialBounds, cameraSetup.initialCameraPosition,
@@ -269,6 +329,51 @@ fun ATrainingTrackerMap(
     androidx.compose.runtime.CompositionLocalProvider(LocalMapStyle provides style.copy(isDark = isDark)) {
         ATrainingTrackerMapCanvas(renderState, contentPadding, modifier)
     }
+}
+
+@Composable
+private fun rememberMapOfflineBaseState(
+    isDark: Boolean,
+    zoomFocus: MapZoomFocus,
+    initialBounds: com.google.android.gms.maps.model.LatLngBounds?,
+    scope: MapContentScopeImpl,
+    currentLocation: LatLng?,
+    cameraSetup: MapCameraSetup,
+    sportTypeId: Long?,
+    bSportType: BSportType,
+    useMutedStyle: Boolean,
+    mapTypeOverride: MapType?,
+    baseSourceOverride: MapBaseSource?,
+    renderThemeOverride: OfflineMapRenderTheme?,
+    themeReSyncTrigger: Int
+): com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseMapState {
+    val resolvedTheme = rememberResolvedOfflineRenderTheme(
+        sportTypeId, bSportType, useMutedStyle, renderThemeOverride
+    )
+    val isEntityFocusedMode = zoomFocus == MapZoomFocus.EXPLICIT_BOUNDS ||
+        zoomFocus == MapZoomFocus.FIT_PRIMARY ||
+        zoomFocus == MapZoomFocus.TRACK_AND_MARKERS
+    val useExplicitBoundsOnly = zoomFocus == MapZoomFocus.EXPLICIT_BOUNDS && validateBounds(initialBounds) != null
+    val scopePoints = if (isEntityFocusedMode && !useExplicitBoundsOnly) {
+        scope.extractCoverageTargetPoints()
+    } else {
+        emptyList()
+    }
+    val coverageTarget = resolveMapCoverageTarget(
+        zoomFocus, initialBounds, scopePoints, currentLocation,
+        cameraSetup.initialLocation, cameraSetup.initialCameraPosition?.target
+    )
+    return rememberOfflineBaseMapState(
+        isDark = isDark, targetPoints = coverageTarget.targetPoints,
+        targetBounds = coverageTarget.targetBounds, cameraPositionState = cameraSetup.cameraPositionState,
+        checkTargetCoverage = true, coveredWhenNoTargetGeometry = false,
+        useMutedStyle = useMutedStyle, mapTypeOverride = mapTypeOverride,
+        baseSourceOverride = baseSourceOverride, renderThemeOverride = resolvedTheme,
+        isThemePending = (resolvedTheme == null && !useMutedStyle),
+        themeReSyncTrigger = themeReSyncTrigger,
+        initialUnfittedCameraTarget = coverageTarget.initialUnfittedCameraTarget,
+        preferCameraWhenPannedAway = true
+    )
 }
 
 private data class MapCameraSetup(

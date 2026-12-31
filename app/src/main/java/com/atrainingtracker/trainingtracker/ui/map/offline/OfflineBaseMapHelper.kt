@@ -89,9 +89,29 @@ fun isOfflineBaseOsmActive(
 ): Boolean = baseSource == MapBaseSource.OFFLINE_OSM && installedMapCount > 0 && isTargetCovered
 
 /**
+ * Precomputed static target-geometry coverage summary for `O(K)` zero-allocation dynamic camera
+ * coverage checks during pan/zoom (`REQ-MAP-071.5`, `REQ-MAP-071.6`, `REQ-STB-027.1`).
+ */
+internal data class PrecomputedTargetCoverage(
+    val hasValidGeometry: Boolean,
+    val isGeometryCovered: Boolean,
+    val geometryEnvelope: OfflineMapBounds?
+)
+
+/**
+ * Policy governing how dynamic camera coordinates interact with precomputed target geometry during
+ * offline `.map` coverage evaluation (`REQ-MAP-071.5`, `REQ-MAP-071.6`).
+ */
+internal data class OfflineCameraCoveragePolicy(
+    val initialUnfittedCameraTarget: LatLng? = null,
+    val preferCameraWhenPannedAway: Boolean = false,
+    val coveredWhenNoTargetGeometry: Boolean = false
+)
+
+/**
  * Evaluates whether [targetPoints] and/or [targetBounds] overlap any installed offline `.map`
  * bounding box in [installedBounds], ignoring invalid or Null-Island `(0.0, 0.0)` coordinates
- * (`REQ-MAP-071.6`).
+ * (`REQ-MAP-071.5`, `REQ-MAP-071.6`).
  *
  * When [installedBounds] is empty (e.g. a mock engine or `.map` without parsed header bounds),
  * optionally queries [fallbackSupportCheck] for valid target coordinates before falling back cleanly
@@ -106,14 +126,149 @@ fun isOfflineBaseTargetCovered(
 ): Boolean {
     val validPoints = extractValidTargetPoints(targetPoints)
     val validBounds = extractValidTargetBounds(targetBounds)
+    return if (validPoints.isEmpty() && validBounds == null) {
+        coveredWhenNoTargetGeometry
+    } else {
+        evaluateExtractedCoverage(installedBounds, validPoints, validBounds, fallbackSupportCheck)
+    }
+}
+
+/**
+ * Precomputes static target-geometry coverage and its WGS84 bounding envelope once per geometry
+ * update so per-frame camera pan/zoom checks avoid list allocations and polyline scans.
+ */
+internal fun precomputeTargetCoverage(
+    installedBounds: List<OfflineMapBounds>,
+    targetPoints: List<LatLng> = emptyList(),
+    targetBounds: LatLngBounds? = null,
+    fallbackSupportCheck: ((lat: Double, lon: Double) -> Boolean)? = null
+): PrecomputedTargetCoverage {
+    val validPoints = extractValidTargetPoints(targetPoints)
+    val validBounds = extractValidTargetBounds(targetBounds)
+    if (validPoints.isEmpty() && validBounds == null) {
+        return PrecomputedTargetCoverage(
+            hasValidGeometry = false,
+            isGeometryCovered = false,
+            geometryEnvelope = null
+        )
+    }
+    val covered = evaluateExtractedCoverage(installedBounds, validPoints, validBounds, fallbackSupportCheck)
+    return PrecomputedTargetCoverage(
+        hasValidGeometry = true,
+        isGeometryCovered = covered,
+        geometryEnvelope = computeGeometryEnvelope(validPoints, validBounds)
+    )
+}
+
+/**
+ * Evaluates a single coordinate against [installedBounds] (or [fallbackSupportCheck] when header
+ * bounds are unavailable). Returns `null` for invalid or Null-Island `(0.0, 0.0)` coordinates.
+ */
+internal fun evaluateSingleCoordinateCoverage(
+    lat: Double,
+    lon: Double,
+    installedBounds: List<OfflineMapBounds>,
+    fallbackSupportCheck: ((lat: Double, lon: Double) -> Boolean)? = null
+): Boolean? {
+    if (!OfflineRouteGeoPoint(lat, lon).isValid()) return null
     return when {
-        validPoints.isEmpty() && validBounds == null -> coveredWhenNoTargetGeometry
-        installedBounds.isNotEmpty() ->
-            (validBounds != null && installedBounds.any { it.intersects(validBounds) }) ||
-                validPoints.any { pt -> installedBounds.any { box -> box.contains(pt.lat, pt.lon) } }
-        fallbackSupportCheck != null ->
-            checkFallbackSupport(validPoints, validBounds, fallbackSupportCheck)
+        installedBounds.isNotEmpty() -> installedBounds.any { box -> box.contains(lat, lon) }
+        fallbackSupportCheck != null -> fallbackSupportCheck(lat, lon)
         else -> false
+    }
+}
+
+/**
+ * Combines [precomputed] static geometry coverage with the live [cameraTarget] in `O(K)` with zero
+ * allocations (`REQ-MAP-071.5`, `REQ-MAP-071.6`).
+ */
+internal fun resolveDynamicOfflineCoverage(
+    precomputed: PrecomputedTargetCoverage,
+    cameraTarget: LatLng?,
+    installedBounds: List<OfflineMapBounds>,
+    policy: OfflineCameraCoveragePolicy = OfflineCameraCoveragePolicy(),
+    fallbackSupportCheck: ((lat: Double, lon: Double) -> Boolean)? = null
+): Boolean {
+    val validCamTarget = cameraTarget?.takeIf {
+        OfflineRouteGeoPoint(it.latitude, it.longitude).isValid()
+    }
+    return if (!precomputed.hasValidGeometry) {
+        if (validCamTarget != null) {
+            evaluateSingleCoordinateCoverage(
+                validCamTarget.latitude, validCamTarget.longitude, installedBounds, fallbackSupportCheck
+            ) ?: policy.coveredWhenNoTargetGeometry
+        } else {
+            policy.coveredWhenNoTargetGeometry
+        }
+    } else {
+        resolveGeometryWithCameraCoverage(precomputed, validCamTarget, installedBounds, policy, fallbackSupportCheck)
+    }
+}
+
+private fun resolveGeometryWithCameraCoverage(
+    precomputed: PrecomputedTargetCoverage,
+    validCamTarget: LatLng?,
+    installedBounds: List<OfflineMapBounds>,
+    policy: OfflineCameraCoveragePolicy,
+    fallbackSupportCheck: ((lat: Double, lon: Double) -> Boolean)?
+): Boolean {
+    val seedTarget = policy.initialUnfittedCameraTarget
+    val isUnfittedSeedCamera = validCamTarget != null && seedTarget != null &&
+        validCamTarget.latitude == seedTarget.latitude &&
+        validCamTarget.longitude == seedTarget.longitude
+    return when {
+        validCamTarget == null || isUnfittedSeedCamera -> precomputed.isGeometryCovered
+        !policy.preferCameraWhenPannedAway ->
+            precomputed.isGeometryCovered || evaluateSingleCoordinateCoverage(
+                validCamTarget.latitude, validCamTarget.longitude, installedBounds, fallbackSupportCheck
+            ) == true
+        else -> {
+            val envelope = precomputed.geometryEnvelope
+            if (envelope != null && !envelope.contains(validCamTarget.latitude, validCamTarget.longitude)) {
+                evaluateSingleCoordinateCoverage(
+                    validCamTarget.latitude, validCamTarget.longitude, installedBounds, fallbackSupportCheck
+                ) ?: precomputed.isGeometryCovered
+            } else {
+                precomputed.isGeometryCovered
+            }
+        }
+    }
+}
+
+private fun evaluateExtractedCoverage(
+    installedBounds: List<OfflineMapBounds>,
+    validPoints: List<OfflineRouteGeoPoint>,
+    validBounds: OfflineMapBounds?,
+    fallbackSupportCheck: ((lat: Double, lon: Double) -> Boolean)?
+): Boolean = when {
+    installedBounds.isNotEmpty() ->
+        (validBounds != null && installedBounds.any { it.intersects(validBounds) }) ||
+            validPoints.any { pt -> installedBounds.any { box -> box.contains(pt.lat, pt.lon) } }
+    fallbackSupportCheck != null ->
+        checkFallbackSupport(validPoints, validBounds, fallbackSupportCheck)
+    else -> false
+}
+
+private fun computeGeometryEnvelope(
+    validPoints: List<OfflineRouteGeoPoint>,
+    validBounds: OfflineMapBounds?
+): OfflineMapBounds? {
+    var minLat = validBounds?.minLat ?: Double.POSITIVE_INFINITY
+    var maxLat = validBounds?.maxLat ?: Double.NEGATIVE_INFINITY
+    var minLon = validBounds?.minLon ?: Double.POSITIVE_INFINITY
+    var maxLon = validBounds?.maxLon ?: Double.NEGATIVE_INFINITY
+    for (pt in validPoints) {
+        if (pt.lat < minLat) minLat = pt.lat
+        if (pt.lat > maxLat) maxLat = pt.lat
+        if (pt.lon < minLon) minLon = pt.lon
+        if (pt.lon > maxLon) maxLon = pt.lon
+    }
+    val latFinite = minLat.isFinite() && maxLat.isFinite()
+    val lonFinite = minLon.isFinite() && maxLon.isFinite()
+    return if (latFinite && lonFinite) {
+        OfflineMapBounds(minLat = minLat, minLon = minLon, maxLat = maxLat, maxLon = maxLon)
+    } else {
+        null
     }
 }
 
@@ -231,7 +386,9 @@ fun rememberOfflineBaseMapState(
     renderThemeOverride: OfflineMapRenderTheme? = null,
     isThemePending: Boolean = false,
     themeReSyncTrigger: Int = 0,
-    preserveActivePrimaryTheme: Boolean = false
+    preserveActivePrimaryTheme: Boolean = false,
+    initialUnfittedCameraTarget: LatLng? = null,
+    preferCameraWhenPannedAway: Boolean = false
 ): OfflineBaseMapState {
     val context = LocalContext.current
     val persistedBaseSource by remember(context) {
@@ -239,14 +396,8 @@ fun rememberOfflineBaseMapState(
     }.collectAsStateWithLifecycle()
     val effectiveBaseSource = baseSourceOverride ?: persistedBaseSource
     val (offlineProvider, isThemeReady) = observeProviderAndSyncTheme(
-        context = context,
-        effectiveBaseSource = effectiveBaseSource,
-        isDark = isDark,
-        useMutedStyle = useMutedStyle,
-        renderThemeOverride = renderThemeOverride,
-        isThemePending = isThemePending,
-        themeReSyncTrigger = themeReSyncTrigger,
-        preserveActivePrimaryTheme = preserveActivePrimaryTheme
+        context, effectiveBaseSource, isDark, useMutedStyle,
+        renderThemeOverride, isThemePending, themeReSyncTrigger, preserveActivePrimaryTheme
     )
 
     val emptyCountFlow = remember { MutableStateFlow(0) }
@@ -255,9 +406,12 @@ fun rememberOfflineBaseMapState(
     val providerRevision by (offlineProvider?.revisionFlow ?: emptyRevisionFlow).collectAsStateWithLifecycle()
     val installedBounds by OfflineMapTileProviderManager.installedBoundsFlow.collectAsStateWithLifecycle()
 
+    val coveragePolicy = OfflineCameraCoveragePolicy(
+        initialUnfittedCameraTarget, preferCameraWhenPannedAway, coveredWhenNoTargetGeometry
+    )
     val isTargetCovered = resolveTargetCoverageInCompose(
         checkTargetCoverage, installedMapCount, installedBounds,
-        targetPoints, targetBounds, cameraPositionState, coveredWhenNoTargetGeometry, offlineProvider
+        targetPoints, targetBounds, cameraPositionState, coveragePolicy, offlineProvider
     )
 
     val mapProperties = remember(
@@ -265,14 +419,8 @@ fun rememberOfflineBaseMapState(
         isDark, context, isMyLocationEnabled, useMutedStyle, mapTypeOverride
     ) {
         resolveOfflineBaseMapProperties(
-            baseSource = effectiveBaseSource,
-            installedMapCount = installedMapCount,
-            isTargetCovered = isTargetCovered,
-            isDark = isDark,
-            context = context,
-            isMyLocationEnabled = isMyLocationEnabled,
-            useMutedStyle = useMutedStyle,
-            mapTypeOverride = mapTypeOverride
+            effectiveBaseSource, installedMapCount, isDark, context,
+            isTargetCovered, isMyLocationEnabled, useMutedStyle, mapTypeOverride
         )
     }
 
@@ -444,56 +592,43 @@ private fun resolveTargetCoverageInCompose(
     targetPoints: List<LatLng>,
     targetBounds: LatLngBounds?,
     cameraPositionState: CameraPositionState?,
-    coveredWhenNoTargetGeometry: Boolean,
+    coveragePolicy: OfflineCameraCoveragePolicy,
     offlineProvider: MapsforgeOfflineTileProvider?
 ): Boolean {
     if (!checkTargetCoverage || installedMapCount <= 0) {
         return !checkTargetCoverage
     }
-    val supportCheck: ((Double, Double) -> Boolean)? = offlineProvider?.let { provider ->
-        { lat, lon -> provider.supportsCoordinates(lat, lon) }
+    val supportCheck: ((Double, Double) -> Boolean)? = remember(offlineProvider) {
+        offlineProvider?.let { provider ->
+            { lat, lon -> provider.supportsCoordinates(lat, lon) }
+        }
+    }
+    val precomputed = remember(installedBounds, targetPoints, targetBounds, supportCheck) {
+        precomputeTargetCoverage(
+            installedBounds = installedBounds,
+            targetPoints = targetPoints,
+            targetBounds = targetBounds,
+            fallbackSupportCheck = supportCheck
+        )
     }
     return if (cameraPositionState != null) {
-        val covered by remember(
-            installedBounds,
-            targetPoints,
-            targetBounds,
-            cameraPositionState,
-            coveredWhenNoTargetGeometry,
-            offlineProvider
-        ) {
+        val covered by remember(precomputed, installedBounds, cameraPositionState, coveragePolicy, supportCheck) {
             derivedStateOf {
-                val camTarget = cameraPositionState.position.target
-                val points = if (targetPoints.isNotEmpty()) {
-                    targetPoints + camTarget
-                } else {
-                    listOf(camTarget)
-                }
-                isOfflineBaseTargetCovered(
+                resolveDynamicOfflineCoverage(
+                    precomputed = precomputed,
+                    cameraTarget = cameraPositionState.position.target,
                     installedBounds = installedBounds,
-                    targetPoints = points,
-                    targetBounds = targetBounds,
-                    coveredWhenNoTargetGeometry = coveredWhenNoTargetGeometry,
+                    policy = coveragePolicy,
                     fallbackSupportCheck = supportCheck
                 )
             }
         }
         covered
     } else {
-        remember(
-            installedBounds,
-            targetPoints,
-            targetBounds,
-            coveredWhenNoTargetGeometry,
-            offlineProvider
-        ) {
-            isOfflineBaseTargetCovered(
-                installedBounds = installedBounds,
-                targetPoints = targetPoints,
-                targetBounds = targetBounds,
-                coveredWhenNoTargetGeometry = coveredWhenNoTargetGeometry,
-                fallbackSupportCheck = supportCheck
-            )
+        if (precomputed.hasValidGeometry) {
+            precomputed.isGeometryCovered
+        } else {
+            coveragePolicy.coveredWhenNoTargetGeometry
         }
     }
 }

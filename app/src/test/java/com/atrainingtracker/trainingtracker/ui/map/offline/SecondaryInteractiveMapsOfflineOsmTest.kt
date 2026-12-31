@@ -275,6 +275,59 @@ class SecondaryInteractiveMapsOfflineOsmTest {
 
     @Test
     @Tst("TST-MAP-074.5")
+    fun resolveDynamicOfflineCoverage_handlesLegacyOrModeAndPannedAwayPolicy() {
+        val installed = listOf(MONACO_BOUNDS)
+        val monacoPrecomputed = precomputeTargetCoverage(
+            installedBounds = installed,
+            targetPoints = listOf(MONACO_CENTER)
+        )
+        assertTrue(monacoPrecomputed.hasValidGeometry)
+        assertTrue(monacoPrecomputed.isGeometryCovered)
+
+        // Legacy OR policy (preferCameraWhenPannedAway = false, e.g. ManualClusterScreen)
+        assertTrue(
+            resolveDynamicOfflineCoverage(
+                precomputed = monacoPrecomputed,
+                cameraTarget = MUNICH_CENTER,
+                installedBounds = installed,
+                policy = OfflineCameraCoveragePolicy(preferCameraWhenPannedAway = false)
+            )
+        )
+
+        // Primary map pan-away policy (preferCameraWhenPannedAway = true, e.g. ATrainingTrackerMap)
+        assertFalse(
+            resolveDynamicOfflineCoverage(
+                precomputed = monacoPrecomputed,
+                cameraTarget = MUNICH_CENTER,
+                installedBounds = installed,
+                policy = OfflineCameraCoveragePolicy(preferCameraWhenPannedAway = true)
+            )
+        )
+
+        // Empty header bounds delegate cleanly to fallbackSupportCheck
+        val emptyPrecomputed = precomputeTargetCoverage(installedBounds = emptyList())
+        assertTrue(
+            resolveDynamicOfflineCoverage(
+                precomputed = emptyPrecomputed,
+                cameraTarget = MONACO_CENTER,
+                installedBounds = emptyList(),
+                policy = OfflineCameraCoveragePolicy(coveredWhenNoTargetGeometry = false),
+                fallbackSupportCheck = { lat, lon -> MONACO_BOUNDS.contains(lat, lon) }
+            )
+        )
+        assertFalse(
+            resolveDynamicOfflineCoverage(
+                precomputed = emptyPrecomputed,
+                cameraTarget = MUNICH_CENTER,
+                installedBounds = emptyList(),
+                policy = OfflineCameraCoveragePolicy(coveredWhenNoTargetGeometry = false),
+                fallbackSupportCheck = { lat, lon -> MONACO_BOUNDS.contains(lat, lon) }
+            )
+        )
+    }
+
+    @Test
+    @Tst("TST-MAP-074.5")
     fun mapsforgeProvider_supportsCoordinatesAndLifecycleCleanup() {
         val monacoTile = MapsforgeOfflineTileProvider.latLonToTileXY(
             MONACO_CENTER.latitude,
