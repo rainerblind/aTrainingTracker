@@ -3398,5 +3398,65 @@ class TestAtt10665AsyncPoAwayAndMilestoneStamping(unittest.TestCase):
             self.assertIsNotNone(vrg.parse_working_tip_state(hdr.get("working_tip_state")))
 
 
+class TestATT11087DailyTier2SlowCorpusTrigger(unittest.TestCase):
+    """ATT-11087 / TST-PRO-194.2: Automatic Daily Tier-2 slow-corpus replay trigger on cumulative odometry diffs."""
+
+    SLOW_FQCN = "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest"
+
+    @tst("TST-PRO-194.2")
+    def test_daily_tier2_triggers_slow_corpus_iff_daily_and_odometry_cumulative_diff(self):
+        import datetime as dt
+        import io
+        from contextlib import redirect_stdout
+        from tools.baseline_manager import determine_tier2_gate_mode, record_tier2_pass
+        env = _git_env()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_sha = _init_temp_git_repo(tmpdir)
+            state_file = os.path.join(tmpdir, "tier2_state.json")
+            self.assertTrue(record_tier2_pass("2026-12-30_02_Spät", mode="daily", target_ref=base_sha, state_file=state_file, repo_root=tmpdir, recorded_utc="2026-12-30T21:00:00Z")[0])
+            run_git = lambda *args: subprocess.check_call(["git", *args], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            def _commit(rel, content, msg, mode="w"):
+                full = os.path.join(tmpdir, rel)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, mode, encoding="utf-8") as fh:
+                    fh.write(content)
+                run_git("add", ".")
+                run_git("commit", "-m", msg)
+
+            # 1. 01_Früh (merge-safety) with odometry commit -> run_slow_corpus_replay=False
+            run_git("checkout", "-b", "sprint/2026-12-31_01_Früh")
+            odo_rel = "app/src/main/java/com/atrainingtracker/banalservice/odometry/PhoneCarriageClassifier.kt"
+            _commit(odo_rel, "class PhoneCarriageClassifier\n", "ATT-11010: odometry tweak")
+
+            t_frueh = dt.datetime(2026, 12, 31, 14, 0, 0, tzinfo=dt.timezone.utc)
+            rep_ms = determine_tier2_gate_mode("2026-12-31_01_Früh", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=t_frueh, state_file=state_file)
+            self.assertEqual((rep_ms["mode"], rep_ms["run_slow_corpus_replay"], rep_ms["daily_extra_android_suites"], rep_ms["cumulative_odometry_replay_files"]), ("merge-safety", False, [], [odo_rel]))
+
+            # 2. Merge 01_Früh -> develop; docs-only 02_Spät & >24h rollover trigger slow corpus
+            run_git("checkout", "develop")
+            run_git("merge", "--no-ff", "sprint/2026-12-31_01_Früh", "-m", "Merge 01_Früh")
+            run_git("checkout", "-b", "sprint/2026-12-31_02_Spät")
+            _commit("README.md", "docs\n", "ATT-11087: docs only", mode="a")
+
+            rep_daily = determine_tier2_gate_mode("2026-12-31_02_Spät", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=t_frueh, state_file=state_file)
+            self.assertEqual((rep_daily["mode"], rep_daily["run_slow_corpus_replay"], rep_daily["daily_extra_android_suites"]), ("daily", True, [self.SLOW_FQCN]))
+            t_roll = dt.datetime(2026, 12, 31, 23, 0, 0, tzinfo=dt.timezone.utc)
+            rep_roll = determine_tier2_gate_mode("2026-12-31_03_Nacht", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=t_roll, state_file=state_file)
+            self.assertEqual((rep_roll["mode"], rep_roll["run_slow_corpus_replay"], rep_roll["daily_extra_android_suites"]), ("daily", True, [self.SLOW_FQCN]))
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(baseline_main(["--repo-root", tmpdir, "check-tier2-mode", "2026-12-31_02_Spät", "--state-file", state_file]), 0)
+            self.assertIn("run_slow_corpus_replay=True", buf.getvalue())
+
+            # 3. Reset daily baseline + non-odometry app/ edit -> run_slow_corpus_replay=False
+            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            record_tier2_pass("2026-12-31_02_Spät", mode="daily", target_ref=head_sha, state_file=state_file, repo_root=tmpdir, recorded_utc="2026-12-31T21:00:00Z")
+            _commit("app/src/main/java/com/demo/repositories/Repo.kt", "class Repo\n", "ATT-11099: non-odometry")
+            rep_non = determine_tier2_gate_mode("2027-01-01_02_Spät", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=t_roll, state_file=state_file)
+            self.assertEqual((rep_non["mode"], rep_non["run_slow_corpus_replay"], rep_non["daily_extra_android_suites"]), ("daily", False, []))
+
+
 if __name__ == "__main__":
     unittest.main()

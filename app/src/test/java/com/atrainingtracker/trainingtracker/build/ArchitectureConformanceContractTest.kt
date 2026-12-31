@@ -41,7 +41,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  * 3. Tripwires detect unallow-listed UI database references or domain UI imports (REQ-PRO-050.3).
  * 4. docs/architecture.md defines explicit resource and timing budgets (SWE.2.BP4, REQ-PRO-052, REQ-PRO-130).
  */
-// Linked test specs: TST-PRO-050, TST-PRO-052, TST-PRO-129, TST-PRO-130, TST-STR-001, TST-DAT-055, TST-ARC-011
+// Linked test specs: TST-PRO-050, TST-PRO-052, TST-PRO-129, TST-PRO-130, TST-STR-001, TST-DAT-055, TST-ARC-011, TST-ARC-012
 class ArchitectureConformanceContractTest {
 
     companion object {
@@ -1356,5 +1356,61 @@ class ArchitectureConformanceContractTest {
         val mergeLoc = File(mainDir, "com/atrainingtracker/trainingtracker/repositories/WorkoutSensorMergeRepository.kt").readLines().size
         assertTrue("BANALServiceRepository.kt must stay <= 950 LoC (< 1,000 LoC), was $banalLoc (REQ-ARC-011.3)", banalLoc <= 950)
         assertTrue("WorkoutSensorMergeRepository.kt must stay <= 800 LoC (< 1,000 LoC), was $mergeLoc (REQ-ARC-011.3)", mergeLoc <= 800)
+    }
+
+    /**
+     * Enforces app-core Slice 1 architectural decoupling (0 upward `ui.*` imports/FQCNs in
+     * `MyPreferenceManager`, `TuningPreferencesDataStore`, `PhotoTrackOverlayComposer`, `ShareUtils`,
+     * decoupled radar controller updates via observers, `< 1,500 LoC` monolith ceilings, and
+     * 0 semicolon-packed lines) (`REQ-ARC-012.2`–`.3`, `TST-ARC-012.2`–`.3`, `ATT-10221`).
+     */
+    @Test
+    @Tst("TST-ARC-012.2", "TST-ARC-012.3")
+    fun testAppCoreSlice1_zeroUpwardUiInversionsAndMonolithCeilings() {
+        val mainDir = findMainSourceDir()
+        val uiRefPattern = Regex("""\bcom\.atrainingtracker\.(?:trainingtracker|banalservice)\.ui\b""")
+        val decoupledAppCoreFiles = listOf(
+            "com/atrainingtracker/trainingtracker/MyPreferenceManager.kt",
+            "com/atrainingtracker/trainingtracker/settings/TuningPreferencesDataStore.kt",
+            "com/atrainingtracker/trainingtracker/helpers/PhotoTrackOverlayComposer.kt",
+            "com/atrainingtracker/trainingtracker/helpers/ShareUtils.kt"
+        )
+        val uiViolations = decoupledAppCoreFiles.filter { rel ->
+            val file = File(mainDir, rel)
+            assertTrue("Decoupled app-core file must exist: $rel", file.isFile)
+            uiRefPattern.containsMatchIn(stripComments(file.readText()))
+        }
+        assertTrue(
+            "Decoupled app-core files must have 0 upward .ui.* references (REQ-ARC-012.2): $uiViolations",
+            uiViolations.isEmpty()
+        )
+
+        val tuningBody = stripComments(
+            File(mainDir, "com/atrainingtracker/trainingtracker/settings/TuningPreferencesDataStore.kt").readText()
+        )
+        assertFalse(
+            "TuningPreferencesDataStore must not directly mutate SmartBrakeLightDetector (REQ-ARC-012.2)",
+            tuningBody.contains("SmartBrakeLightDetector")
+        )
+        assertFalse(
+            "TuningPreferencesDataStore must not directly mutate RadarLightController (REQ-ARC-012.2)",
+            tuningBody.contains("RadarLightController")
+        )
+
+        val monolithCeilings = mapOf(
+            "com/atrainingtracker/trainingtracker/settings/TuningPreferencesDataStore.kt" to 1500,
+            "com/atrainingtracker/trainingtracker/settings/SettingsDataStore.kt" to 1500,
+            "com/atrainingtracker/trainingtracker/TrainingApplication.java" to 1500,
+            "com/atrainingtracker/trainingtracker/activities/MainActivityWithNavigation.kt" to 1500
+        )
+        monolithCeilings.forEach { (rel, maxLoc) ->
+            val file = File(mainDir, rel)
+            assertTrue("Decomposed monolith must exist: $rel", file.isFile)
+            val content = file.readText()
+            val loc = content.lines().size
+            assertTrue("$rel must stay < $maxLoc LoC (was $loc) (REQ-ARC-012.3)", loc < maxLoc)
+            val packed = findSemicolonPackedLines(content, isKotlin = rel.endsWith(".kt"))
+            assertTrue("$rel must have 0 semicolon-packed lines (REQ-ARC-012.3): $packed", packed.isEmpty())
+        }
     }
 }

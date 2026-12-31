@@ -49,17 +49,26 @@ class RepositoryUiCleanlinessContractTest {
     @Test
     fun testMainActivityWithNavigation_zeroDatabaseManagerReferences() {
         val file = resolveFile("src/main/java/com/atrainingtracker/trainingtracker/activities/MainActivityWithNavigation.kt")
+        val delegateFile = resolveFile("src/main/java/com/atrainingtracker/trainingtracker/activities/SensorBatteryMonitorDelegate.kt")
         assertTrue("MainActivityWithNavigation.kt must exist", file.exists())
+        assertTrue("SensorBatteryMonitorDelegate.kt must exist", delegateFile.exists())
         val content = file.readText()
+        val delegateContent = delegateFile.readText()
 
         val matches = dbManagerPattern.findAll(content).map { it.value }.toList()
         assertTrue(
             "MainActivityWithNavigation.kt must contain zero DatabaseManager references (REQ-UI-507.1), found: $matches",
             matches.isEmpty()
         )
+        val delegateMatches = dbManagerPattern.findAll(delegateContent).map { it.value }.toList()
         assertTrue(
-            "MainActivityWithNavigation.kt must route through DeviceDataRepository",
-            content.contains("DeviceDataRepository.getInstance")
+            "SensorBatteryMonitorDelegate.kt must contain zero DatabaseManager references (REQ-UI-507.1), found: $delegateMatches",
+            delegateMatches.isEmpty()
+        )
+        assertTrue(
+            "MainActivityWithNavigation.kt must route through DeviceDataRepository (directly or via SensorBatteryMonitorDelegate)",
+            content.contains("DeviceDataRepository.getInstance") ||
+                (content.contains("SensorBatteryMonitorDelegate") && delegateContent.contains("DeviceDataRepository.getInstance"))
         )
         assertTrue(
             "MainActivityWithNavigation.kt must route through TrackingViewsRepository",

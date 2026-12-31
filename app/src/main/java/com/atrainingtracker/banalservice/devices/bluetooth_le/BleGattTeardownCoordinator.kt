@@ -34,6 +34,7 @@ internal class BleGattTeardownCoordinator {
 
     private val lock = Any()
     private val pendingCloseGatts = IdentityHashMap<BluetoothGatt, Boolean>()
+    private val supersededGatts = IdentityHashMap<BluetoothGatt, Boolean>()
     private val pendingShutdownCallbacks = ArrayList<Runnable>()
     private var shutdownStarted = false
     private var teardownCompleted = false
@@ -50,9 +51,37 @@ internal class BleGattTeardownCoordinator {
         synchronized(lock) { return pendingCloseGatts.remove(gatt) != null }
     }
 
+    /** Records [gatt] as superseded so late callbacks while `mBluetoothGatt == null` cannot abort an active search. */
+    fun markSupersededGatt(gatt: BluetoothGatt?) {
+        if (gatt == null) return
+        synchronized(lock) {
+            if (supersededGatts.size >= MAX_SUPERSEDED_GATTS) supersededGatts.clear()
+            supersededGatts[gatt] = java.lang.Boolean.TRUE
+        }
+    }
+
+    /** Returns `true` if [gatt] was superseded; removes it when [removeOnMatch] is `true` (terminal disconnect). */
+    fun consumeSupersededGatt(gatt: BluetoothGatt?, removeOnMatch: Boolean): Boolean {
+        if (gatt == null) return false
+        synchronized(lock) {
+            return if (removeOnMatch) {
+                supersededGatts.remove(gatt) != null
+            } else {
+                supersededGatts.containsKey(gatt)
+            }
+        }
+    }
+
+    /** Removes [gatt] from the superseded set when a fresh handle (or reused test mock) is attached. */
+    fun clearSupersededGatt(gatt: BluetoothGatt?) {
+        if (gatt == null) return
+        synchronized(lock) { supersededGatts.remove(gatt) }
+    }
+
     /** Drains all tracked pending-close GATT handles plus optional [extraGatt], deduplicated by identity. */
     fun drainPendingCloses(extraGatt: BluetoothGatt? = null): List<BluetoothGatt> {
         synchronized(lock) {
+            supersededGatts.clear()
             if (extraGatt != null) pendingCloseGatts[extraGatt] = java.lang.Boolean.TRUE
             if (pendingCloseGatts.isEmpty()) return emptyList()
             val drained = ArrayList<BluetoothGatt>(pendingCloseGatts.size)
@@ -94,6 +123,7 @@ internal class BleGattTeardownCoordinator {
 
     companion object {
         private const val TAG = "BleGattTeardown"
+        private const val MAX_SUPERSEDED_GATTS = 16
 
         /**
          * Disconnects (when [hasConnectPermission]) and unconditionally closes [gatt] in `finally`

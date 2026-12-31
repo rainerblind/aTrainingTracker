@@ -1,0 +1,53 @@
+# Stage 3 Implementation Plan: ATT-11087 — Defer `OfflineTelemetryCorpusSlowReplayTest` to Daily Tier-2/Weekly & Cap Transitive UI Robolectric Fan-Out on Non-UI Diffs
+
+**Ticket**: [ATT-11087](https://rainerblind.atlassian.net/browse/ATT-11087) | **Parent Epic**: [ATT-10406](https://rainerblind.atlassian.net/browse/ATT-10406) (Wave 2.5) | **Target Release**: `V5.0.1` | **Risk Tier**: `tier-a`  
+**Requirements**: `REQ-PRO-194` (`.1`–`.4`) | **Tests**: `TST-PRO-194` (`.1`–`.4`) | **Code Lock**: Active (`0` edits in `tools/`, `.agents/`, `app/src/`)  
+**Author**: AI Agent 1 (Lane 3 Author) | **Date**: 2026-12-31
+
+---
+
+## 1. Architectural Design & File-by-File Blueprint (`REQ-PRO-194.1`–`.4`)
+* **1A. Per-Ticket Slow-Corpus Replay Deferral & `--include-slow-corpus` (`tools/auto_gate.py`, `REQ-PRO-194.1`)**:
+  * Split `ODOMETRY_REPLAY_SUITES = ("com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest",)` and `ODOMETRY_SLOW_CORPUS_SUITES = ("com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest",)`. Retain `ISOLATED_HEAVY_SUITES` and `ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC = 2400` (`REQ-PRO-193.2`) untouched.
+  * Add `include_slow_corpus=False` to `select_dependent_tests()` and `run_automated_gates()`, plus `--include-slow-corpus` (`action="store_true"`) in `main()`.
+  * When `odometry_or_replay_touched` is true: always add `ODOMETRY_REPLAY_SUITES` to `tier1_tests`; add `ODOMETRY_SLOW_CORPUS_SUITES` to `tier1_tests` only if `include_slow_corpus=True`.
+  * **Direct-Import Deferral Guard**: When `not include_slow_corpus`, strip every `fqcn` in `ODOMETRY_SLOW_CORPUS_SUITES` from all 5 buckets (`tier0_tests`, `tier1_tests`, `tier2_direct_cross_pkg`, `tier2_infra_escalation`, `transitive_only_tests`) unless `fqcn in directly_modified_tests` (prevents `OfflineTelemetryCorpusSlowReplayTest.kt:21-32` direct imports from re-selecting it), recording deferred entries in `deferred_slow_corpus_suites` (including when `odometry_or_replay_touched` matched and source exists on disk).
+* **1B. Daily Tier-2 Automatic Slow-Corpus Trigger (`tools/baseline_manager.py`, Ceremony 2 Skills, `REQ-PRO-194.2`)**:
+  * Add `_load_sibling_auto_gate()` in `tools/baseline_manager.py` (mirroring `_load_sibling_generate_test_evidence()` at `L602`) to reuse `_ODOMETRY_REPLAY_PATH_RE` and `ODOMETRY_SLOW_CORPUS_SUITES` from `tools/auto_gate.py` (Single Source of Truth, with fallback constants if unavailable).
+  * In `determine_tier2_gate_mode()` (`L1317-1450`), compute `cumulative_odometry_replay_files = [f for f in cumulative_changed if odometry_re.search(f)]`, `run_slow_corpus_replay = (mode == TIER2_MODE_DAILY) and (len(cumulative_odometry_replay_files) > 0)`, and `daily_extra_android_suites = list(slow_corpus_suites) if run_slow_corpus_replay else []`. Print `run_slow_corpus_replay={report['run_slow_corpus_replay']}` in `check-tier2-mode` stdout (`L4206-4213`).
+  * Update `.agents/skills/sprint-planner/SKILL.md` (`L136`, canonical Ceremony 2 runbook), `.agents/skills/schicht-orchestrator/SKILL.md` (`L103`), and `.agents/skills/stage5-verification/SKILL.md` (`L32`) Daily Tier-2 runbooks to execute `daily_extra_android_suites` (`OfflineTelemetryCorpusSlowReplayTest`) in a separate isolated **`--cmd-timeout 2400` (`>= 2400s`)** Gradle invocation whenever `run_slow_corpus_replay=true` (`ATT-10797` + `REQ-PRO-193.2`).
+* **1C. Pure Non-UI Diff Transitive `ui/**` Robolectric Cap & `--full-transitive-ui` (`tools/auto_gate.py`, `REQ-PRO-194.3`)**:
+  * Add `has_ui_prod_or_test_changes(changed_files)` (keeping `is_ui_touching()` unchanged to preserve screenshot-gating contracts) returning `True` iff: (a) `is_ui_touching(changed_files)` is `True`; (b) any `app/src/(main|play|opensource)/` file touches non-`/ui/` UI prod paths (`activities/`, `fragments/`, `views/`, `dialogs/` [incl. `.java`], `banalservice/helpers/UIHelper.java`, or any `app/src/(main|play|opensource)/res/` subdirectory — `res/drawable-*/`, `res/values*/`, `res/menu/`, `res/color/`, `res/anim/`, `res/font/`, `res/mipmap-*/`, `res/xml/`, etc.); OR (c) any file under `ANDROID_UNIT_TEST_SOURCE_ROOTS + ("app/src/androidTest/",)` touches `/{ui,activities,fragments,dialogs,views}/`.
+  * Add `_ROBOLECTRIC_TEST_RE` (`@RunWith\s*\(\s*(?:[A-Za-z0-9_.]+\.)?(?:Parameterized)?RobolectricTestRunner(?:::class|\.class)\s*\)|\borg\.robolectric\.(?:Parameterized)?RobolectricTestRunner\b`) and `_is_ui_robolectric_test_suite(fqcn, repo_root, rel_path=None, source_text=None)` checking `"/ui/"` in rel path (or `".ui."` in `fqcn`) AND `_ROBOLECTRIC_TEST_RE`.
+  * Add `full_transitive_ui=False` to `select_dependent_tests()` and `run_automated_gates()`, plus `--full-transitive-ui` (`action="store_true"`) in `main()`.
+  * When `not has_ui_prod_or_test_changes(norm_files)` and `not full_transitive_ui`, move matching `ui/**` Robolectric suites out of `transitive_only_tests` and `tier2_infra_escalation` into `deferred_transitive_ui_robolectric_suites` **prior** to applying `MAX_ANDROID_SUITES_PER_TICKET` (freeing cap slots for non-UI suites while preserving Tier 0, Tier 1, `tier2_direct_cross_pkg`, non-UI dependent suites, and pure-JVM `ui/**` tests).
+* **1D. `:app:compilePlayDebugUnitTestKotlin` Parity Fallback & Telemetry (`tools/auto_gate.py`, `REQ-PRO-194.4`)**:
+  * Pass `require_unit_test_compile_parity=bool(selected["deferred_slow_corpus_suites"] or selected["deferred_transitive_ui_robolectric_suites"])` into `run_android_tests()`.
+  * In `run_android_tests()` (`tools/auto_gate.py:3744`), evaluate `require_unit_test_compile_parity` **BEFORE** any `if not test_classes:` early return! Whenever `require_unit_test_compile_parity` is true and zero `:app:testDebugUnitTest` batches executed (with zero clean reused Play JUnit XMLs for current `HEAD` — e.g. empty `test_classes` or opensource-only pending batches), run `./gradlew :app:compilePlayDebugUnitTestKotlin` via `_run_cmd()` (converting non-zero rc / `TimeoutExpired` into structured failure and reporting `unit_test_compile_parity_ran=True`). When `>= 1` `:app:testDebugUnitTest` batch executes, Gradle compiles all Play unit test Kotlin sources implicitly (`app/build.gradle:743`) with zero extra invocation.
+  * Record `deferred_slow_corpus_suites`, `deferred_transitive_ui_robolectric_suites`, `deferred_transitive_ui_robolectric_count`, `include_slow_corpus`, and `full_transitive_ui` (and union into `deferred_suites`) across `select_dependent_tests()`, `run_automated_gates()`, `evidence_summary.json`, and `render_gate_report_markdown()`. **UI Consistency**: `N/A — 0 UI/string changes`.
+
+---
+
+## 2. Target LoC Budgets & `Rule 8.10` Compliance (`REQ-PRO-129.2`)
+*Zero new `tools/*.py` scripts (`+0` scripts); zero `app/src/**` or `tools/hoechstmass/**` edits; `.agents/rules/aspice_governance.md` untouched (`15,110 B <= 15,360 B`).*
+* `tools/auto_gate.py`: `6,391` -> `<= 6,511` LoC (`<= +120` LoC delta); `tools/baseline_manager.py`: `4,452` -> `<= 4,492` LoC (`<= +40` LoC delta).
+* `tools/test_auto_gate.py`: `<= +150` LoC delta; `tools/test_baseline_manager.py`: `<= +60` LoC delta (concise offline behavioral smoke tests per `Rule 8.10.3`, zero live-markdown assertions).
+* `.agents/skills/{sprint-planner,schicht-orchestrator,stage5-verification}/SKILL.md`: `<= +6` lines each (`sprint-planner/SKILL.md` `L136`, `schicht-orchestrator/SKILL.md` `L103`, `stage5-verification/SKILL.md` `L32`).
+
+---
+
+## 3. Atomic Implementation Sequence (Stage 4 — Strictly Post-Gate-3 `PASS`)
+1. **Step 0 (`Rule 4.1` Code Lock)**: Run `python3 tools/jira_util.py check-gate <IMPL_PLAN_SUBTASK_KEY>` (`GATE_PASSED`) before modifying any file under `tools/` or `.agents/`.
+2. **Step 1 (`REQ-PRO-194.1`, `REQ-PRO-194.3`, `REQ-PRO-194.4`)**: Implement slow-corpus deferral, non-UI transitive/infra-subtree `ui/**` Robolectric filtering, `--include-slow-corpus` / `--full-transitive-ui` CLI flags, `:app:compilePlayDebugUnitTestKotlin` compile-parity fallback, and bundle/report telemetry in `tools/auto_gate.py`.
+3. **Step 2 (`REQ-PRO-194.2`)**: Implement `_load_sibling_auto_gate()` and `cumulative_odometry_replay_files` / `run_slow_corpus_replay` / `daily_extra_android_suites` in `tools/baseline_manager.py` and update Ceremony 2 Daily Tier-2 guidance (separate isolated `--cmd-timeout 2400` batch for `OfflineTelemetryCorpusSlowReplayTest`) in `.agents/skills/{sprint-planner,schicht-orchestrator,stage5-verification}/SKILL.md`.
+4. **Step 3 (Behavioral Smoke Tests — `Rule 8.10.3`)**: Update `test_att10797_corpus_slow_suite_selection_and_batch_isolation` (`tools/test_auto_gate.py:5422`) and add `@tst("TST-PRO-194.1"`–`.4")` offline behavioral tests in `tools/test_auto_gate.py` (`TestATT11087SlowCorpusAndTransitiveUiCap`) and `tools/test_baseline_manager.py`.
+5. **Step 4 (Stage 5 Verification)**: Run targeted Python suites, `verify_skills.py`, `verify_requirement_governance.py`, and `auto_gate.py --ticket ATT-11087 --tier tier-a --write-bundle`; promote `REQ-PRO-194`/`TST-PRO-194` to `[Verified]` and author `docs/engineering/walkthroughs/ATT-11087_walkthrough.md`.
+
+---
+
+## 4. Pre-Submission Architectural Self-Check (`ATT-10186`)
+* **Invariants**: `OfflineTelemetryReplayHarnessTest` always runs on `_ODOMETRY_REPLAY_PATH_RE` diffs; direct edits to `OfflineTelemetryCorpusSlowReplayTest.kt` always run it; `ISOLATED_HEAVY_SUITES` batch isolation & `2400s` timeout floor (`REQ-PRO-193.2`) preserved; Tier 0/Tier 1/direct cross-pkg/pure-JVM `ui/**` tests untouched; `:app:compilePlayDebugUnitTestKotlin` guaranteed on deferred runs; Daily Tier-2 & Weekly cover full slow-corpus + UI suites; `0` new `tools/*.py` scripts, `0` `app/src/**` edits.
+* **Concurrency & File-I/O Ownership**: Pure deterministic AST/regex selection and git diff inspection; preserves `/tmp/att_build_merge.lock` and JUnit cache `.cache.lock` ordering verbatim; fallback `:app:compilePlayDebugUnitTestKotlin` uses existing `_run_cmd()` timeout and fail-closed `TimeoutExpired -> rc=124` handling.
+* **Failure & Rollback Behavior**: Any compile break in deferred `ui/**` Robolectric or slow-corpus files fails `:app:testDebugUnitTest` or the `:app:compilePlayDebugUnitTestKotlin` fallback immediately; any operator can override via `--include-slow-corpus` / `--full-transitive-ui`; all edits stay isolated on `feature/ATT-11087` until Stage 6 Claude Cold Review `PASS`.
+* **Explicit Test Contract & `@tst` Linkage (`TST-PRO-194.1`–`.4`)**:
+  `python3 -m unittest tools/test_auto_gate.py tools/test_baseline_manager.py tools/test_generate_test_evidence.py tools/test_verify_requirement_governance.py && python3 tools/verify_skills.py && python3 tools/verify_requirement_governance.py --base-ref sprint/2026-12-31_02_Spät`

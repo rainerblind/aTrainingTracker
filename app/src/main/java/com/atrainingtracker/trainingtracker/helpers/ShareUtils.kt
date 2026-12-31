@@ -25,22 +25,32 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.monetization.LauncherIconVariant
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
-import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconVariant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+
+private const val PERIOD_FOOTER_HEIGHT_PX = 125
+private const val FOOTER_MARGIN_PX = 24f
+private const val FOOTER_LOGO_SIZE_PX = 80
+private const val FOOTER_LOGO_TEXT_GAP_PX = 20f
+private const val FOOTER_EMBLEM_SIZE_PX = 56
+private const val FOOTER_EMBLEM_TEXT_GAP_PX = 16f
+private const val WATERMARK_BASE_TEXT_SIZE_PX = 38f
+private const val WATERMARK_MIN_TEXT_SIZE_PX = 18f
+private const val PNG_COMPRESSION_QUALITY = 100
 
 /**
  * Theme color tokens for share snapshot composition (ATT-1472 / REQ-UI-177).
@@ -56,21 +66,19 @@ data class ShareThemeColors(
  */
 object ShareThemeResolver {
     val Light = ShareThemeColors(
-        canvasBackground = 0xFFFFFFFF.toInt(), // Color.WHITE
-        footerBackground = 0xFFF5F5F5.toInt(), // #F5F5F5
-        footerTextColor = 0xFF444444.toInt()   // Color.DKGRAY
+        canvasBackground = 0xFFFFFFFF.toInt(),
+        footerBackground = 0xFFF5F5F5.toInt(),
+        footerTextColor = 0xFF444444.toInt()
     )
 
     val Dark = ShareThemeColors(
-        canvasBackground = 0xFF000000.toInt(), // Color.BLACK
-        footerBackground = 0xFF1E1E1E.toInt(), // #1E1E1E
-        footerTextColor = 0xFFE0E0E0.toInt()   // #E0E0E0
+        canvasBackground = 0xFF000000.toInt(),
+        footerBackground = 0xFF1E1E1E.toInt(),
+        footerTextColor = 0xFFE0E0E0.toInt()
     )
 
     @JvmStatic
-    fun resolveColors(isDark: Boolean): ShareThemeColors {
-        return if (isDark) Dark else Light
-    }
+    fun resolveColors(isDark: Boolean): ShareThemeColors = if (isDark) Dark else Light
 
     @JvmStatic
     fun isNightMode(context: Context): Boolean {
@@ -92,7 +100,7 @@ suspend fun combineAndShare(
     val sHeader = ensureSoftwareBitmap(header)
     val sMap = ensureSoftwareBitmap(map)
 
-    val footerHeight = 125
+    val footerHeight = PERIOD_FOOTER_HEIGHT_PX
     val totalWidth = sHeader.width.coerceAtLeast(sMap.width)
     val totalHeight = sHeader.height + sMap.height + footerHeight
 
@@ -100,11 +108,9 @@ suspend fun combineAndShare(
     val canvas = Canvas(combined)
     canvas.drawColor(colors.canvasBackground)
 
-    // Draw Sections
     canvas.drawBitmap(sHeader, 0f, 0f, null)
     canvas.drawBitmap(sMap, 0f, sHeader.height.toFloat(), null)
 
-    // Draw Branding
     val footerTop = (sHeader.height + sMap.height).toFloat()
     drawFooter(context, canvas, totalWidth, footerTop, footerHeight, colors)
 
@@ -113,15 +119,6 @@ suspend fun combineAndShare(
 
 /**
  * Composes a detailed workout snapshot consisting of a Header, Map, Elevation profile, and optional Analytics.
- *
- * Implementation Logic:
- * 1. **Thread Safety**: Offloads heavy bitmap composition to [Dispatchers.Default] to
- *    prevent UI freezing.
- * 2. **Dynamic Assembly**: Calculates the total height based on which UI components
- *    (Header/Elevation/Analytics) are currently visible.
- * 3. **Branding**: Automatically appends the official application footer and logo.
- * 4. **Persistence**: Saves the final image to a secure cache directory and triggers
- *    the system sharing intent via a [FileProvider].
  */
 suspend fun combineWorkoutAndShare(
     context: Context,
@@ -139,11 +136,13 @@ suspend fun combineWorkoutAndShare(
     val sAnalytics = analytics?.let { ensureSoftwareBitmap(it) }
 
     val footerHeight = WorkoutSnapshotLayoutCalculator.DEFAULT_FOOTER_HEIGHT
-    val totalWidth = sMap.width // Use map width as the base
+    val totalWidth = sMap.width
 
     val analyticsScale = if (sAnalytics != null && sAnalytics.width > 0) {
         WorkoutSnapshotLayoutCalculator.calculateScaleFactor(totalWidth, sAnalytics.width)
-    } else 1.0f
+    } else {
+        1.0f
+    }
     val scaledAnalyticsHeight = if (sAnalytics != null) (sAnalytics.height * analyticsScale).toInt() else 0
 
     val totalHeight = WorkoutSnapshotLayoutCalculator.calculateTotalHeight(
@@ -160,23 +159,19 @@ suspend fun combineWorkoutAndShare(
 
     var currentY = 0f
 
-    // 1. Header
     sHeader?.let {
         canvas.drawBitmap(it, 0f, currentY, null)
         currentY += it.height
     }
 
-    // 2. Map
     canvas.drawBitmap(sMap, 0f, currentY, null)
     currentY += sMap.height
 
-    // 3. Elevation
     sElevation?.let {
         canvas.drawBitmap(it, 0f, currentY, null)
         currentY += it.height
     }
 
-    // 4. Analytics (REQ-UI-205 / ATT-1393)
     sAnalytics?.let {
         if (analyticsScale != 1.0f) {
             val matrix = Matrix().apply {
@@ -190,37 +185,39 @@ suspend fun combineWorkoutAndShare(
         currentY += scaledAnalyticsHeight
     }
 
-    // 5. Branding
     drawFooter(context, canvas, totalWidth, currentY, footerHeight, colors)
-
     saveAndShare(context, combined, "workout_summary.png", shareText)
 }
-
-// --- INTERNAL HELPERS ---
 
 internal fun ensureSoftwareBitmap(bitmap: Bitmap): Bitmap {
     return if (bitmap.config == Bitmap.Config.HARDWARE) {
         bitmap.copy(Bitmap.Config.ARGB_8888, false)
-    } else bitmap
+    } else {
+        bitmap
+    }
 }
 
 internal fun calculateAvailableWatermarkWidth(
     totalWidth: Int,
-    margin: Float = 24f,
-    logoSize: Int = 80,
+    margin: Float = FOOTER_MARGIN_PX,
+    logoSize: Int = FOOTER_LOGO_SIZE_PX,
     hasEmblem: Boolean = false,
-    emblemSize: Int = 56
+    emblemSize: Int = FOOTER_EMBLEM_SIZE_PX
 ): Float {
-    val textStartX = margin + logoSize + 20f
-    val textEndX = if (hasEmblem) (totalWidth.toFloat() - margin - emblemSize - 16f) else (totalWidth.toFloat() - margin)
+    val textStartX = margin + logoSize + FOOTER_LOGO_TEXT_GAP_PX
+    val textEndX = if (hasEmblem) {
+        totalWidth.toFloat() - margin - emblemSize - FOOTER_EMBLEM_TEXT_GAP_PX
+    } else {
+        totalWidth.toFloat() - margin
+    }
     return (textEndX - textStartX).coerceAtLeast(0f)
 }
 
 internal fun calculateWatermarkScaledTextSize(
     measuredWidth: Float,
     availableWidth: Float,
-    baseTextSize: Float = 38f,
-    minTextSize: Float = 18f
+    baseTextSize: Float = WATERMARK_BASE_TEXT_SIZE_PX,
+    minTextSize: Float = WATERMARK_MIN_TEXT_SIZE_PX
 ): Float {
     return if (measuredWidth > availableWidth && measuredWidth > 0f) {
         val scaleFactor = availableWidth / measuredWidth
@@ -238,87 +235,98 @@ internal fun drawFooter(
     height: Int,
     colors: ShareThemeColors
 ) {
-    // Background
     val bgPaint = Paint().apply {
         color = colors.footerBackground
         isAntiAlias = true
     }
     canvas.drawRect(0f, top, width.toFloat(), top + height, bgPaint)
 
-    val margin = 24f
-    val logoSize = 80
-    val emblemSize = 56
+    val (effectiveTier, variant) = resolveFooterBranding(context)
+    drawFooterLogo(context, canvas, variant, top, height)
 
-    val (effectiveTier, variant) = try {
-        val proFeatureManager = ProFeatureManager.getInstance(context)
-        val tier = proFeatureManager.effectiveTier.value
-        tier to LauncherIconVariant.fromTier(tier)
-    } catch (_: Throwable) {
-        SupporterTier.FREE to LauncherIconVariant.STANDARD
+    val emblemRes = variant.emblemRes
+    val hasEmblem = effectiveTier.isPro && emblemRes != null
+    if (hasEmblem) {
+        drawFooterEmblem(context, canvas, emblemRes, width, top, height)
     }
 
-    // 1. Logo / Tier-Matched Icon on the left
-    val logoTop = (top + (height - logoSize) / 2f).toInt()
-    val logoLeft = margin.toInt()
-    val logoRight = logoLeft + logoSize
-    val logoBottom = logoTop + logoSize
+    drawFooterWatermarkText(context, canvas, width, top, height, colors, hasEmblem)
+}
 
-    val logoDrawable = try {
-        ContextCompat.getDrawable(context, variant.iconRes)
-    } catch (_: Throwable) {
-        null
-    } ?: try {
-        ContextCompat.getDrawable(context, R.drawable.logo_512)
-    } catch (_: Throwable) {
-        null
-    }
+private fun resolveFooterBranding(context: Context): Pair<SupporterTier, LauncherIconVariant> = try {
+    val proFeatureManager = ProFeatureManager.getInstance(context)
+    val tier = proFeatureManager.effectiveTier.value
+    tier to LauncherIconVariant.fromTier(tier)
+} catch (_: Throwable) {
+    SupporterTier.FREE to LauncherIconVariant.STANDARD
+}
+
+private fun drawFooterLogo(
+    context: Context,
+    canvas: Canvas,
+    variant: LauncherIconVariant,
+    top: Float,
+    height: Int
+) {
+    val logoTop = (top + (height - FOOTER_LOGO_SIZE_PX) / 2f).toInt()
+    val logoLeft = FOOTER_MARGIN_PX.toInt()
+    val logoRight = logoLeft + FOOTER_LOGO_SIZE_PX
+    val logoBottom = logoTop + FOOTER_LOGO_SIZE_PX
+
+    val logoDrawable = runCatching { ContextCompat.getDrawable(context, variant.iconRes) }.getOrNull()
+        ?: runCatching { ContextCompat.getDrawable(context, R.drawable.logo_512) }.getOrNull()
 
     if (logoDrawable != null) {
         logoDrawable.setBounds(logoLeft, logoTop, logoRight, logoBottom)
         logoDrawable.draw(canvas)
     } else {
-        try {
-            val fallbackLogo = BitmapFactory.decodeResource(context.resources, R.drawable.logo_512)
-            fallbackLogo?.let {
-                val scaledLogo = it.scale(logoSize, logoSize)
-                canvas.drawBitmap(scaledLogo, margin, top + (height - logoSize) / 2f, null)
+        runCatching {
+            BitmapFactory.decodeResource(context.resources, R.drawable.logo_512)?.let { fallback ->
+                val scaledLogo = fallback.scale(FOOTER_LOGO_SIZE_PX, FOOTER_LOGO_SIZE_PX)
+                canvas.drawBitmap(scaledLogo, FOOTER_MARGIN_PX, top + (height - FOOTER_LOGO_SIZE_PX) / 2f, null)
             }
-        } catch (_: Throwable) {
-            // Defensive fallback
         }
     }
+}
 
-    // 2. Supporter Tier Emblem on the right (REQ-UI-447.4 / ATT-5472)
-    val emblemRes = variant.emblemRes
-    val hasEmblem = effectiveTier.isPro && emblemRes != null
-    if (hasEmblem) {
-        try {
-            val emblemDrawable = ContextCompat.getDrawable(context, emblemRes)
-            if (emblemDrawable != null) {
-                val emblemRight = (width - margin).toInt()
-                val emblemLeft = emblemRight - emblemSize
-                val emblemTop = (top + (height - emblemSize) / 2f).toInt()
-                val emblemBottom = emblemTop + emblemSize
-                emblemDrawable.setBounds(emblemLeft, emblemTop, emblemRight, emblemBottom)
-                emblemDrawable.draw(canvas)
-            }
-        } catch (_: Throwable) {
-            // Defensive fallback
-        }
+private fun drawFooterEmblem(
+    context: Context,
+    canvas: Canvas,
+    emblemRes: Int,
+    width: Int,
+    top: Float,
+    height: Int
+) {
+    runCatching {
+        val emblemDrawable = ContextCompat.getDrawable(context, emblemRes) ?: return
+        val emblemRight = (width - FOOTER_MARGIN_PX).toInt()
+        val emblemLeft = emblemRight - FOOTER_EMBLEM_SIZE_PX
+        val emblemTop = (top + (height - FOOTER_EMBLEM_SIZE_PX) / 2f).toInt()
+        val emblemBottom = emblemTop + FOOTER_EMBLEM_SIZE_PX
+        emblemDrawable.setBounds(emblemLeft, emblemTop, emblemRight, emblemBottom)
+        emblemDrawable.draw(canvas)
     }
+}
 
-    // 3. Watermark Text: Tracked with aTrainingTracker (Auto-Scaling to prevent collision)
+private fun drawFooterWatermarkText(
+    context: Context,
+    canvas: Canvas,
+    width: Int,
+    top: Float,
+    height: Int,
+    colors: ShareThemeColors,
+    hasEmblem: Boolean
+) {
     val availableWidth = calculateAvailableWatermarkWidth(
         totalWidth = width,
-        margin = margin,
-        logoSize = logoSize,
+        margin = FOOTER_MARGIN_PX,
+        logoSize = FOOTER_LOGO_SIZE_PX,
         hasEmblem = hasEmblem,
-        emblemSize = emblemSize
+        emblemSize = FOOTER_EMBLEM_SIZE_PX
     )
-
     val textPaint = Paint().apply {
         color = colors.footerTextColor
-        textSize = 38f
+        textSize = WATERMARK_BASE_TEXT_SIZE_PX
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         isAntiAlias = true
     }
@@ -326,10 +334,10 @@ internal fun drawFooter(
     val measuredWidth = textPaint.measureText(trackedWith)
     textPaint.textSize = calculateWatermarkScaledTextSize(measuredWidth, availableWidth)
 
-    val textBounds = android.graphics.Rect()
+    val textBounds = Rect()
     textPaint.getTextBounds(trackedWith, 0, trackedWith.length, textBounds)
     val textY = top + (height / 2f) + (textBounds.height() / 2f)
-    canvas.drawText(trackedWith, margin + logoSize + 20f, textY, textPaint)
+    canvas.drawText(trackedWith, FOOTER_MARGIN_PX + FOOTER_LOGO_SIZE_PX + FOOTER_LOGO_TEXT_GAP_PX, textY, textPaint)
 }
 
 internal suspend fun saveAndShare(
@@ -342,7 +350,7 @@ internal suspend fun saveAndShare(
     if (!imagesFolder.exists()) imagesFolder.mkdirs()
 
     val file = File(imagesFolder, fileName)
-    FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, PNG_COMPRESSION_QUALITY, it) }
 
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     val intent = Intent(Intent.ACTION_SEND).apply {

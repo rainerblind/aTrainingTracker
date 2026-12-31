@@ -135,12 +135,12 @@ class MainActivityWithNavigationInteropTest {
             BANALService.GetBanalServiceInterface::class.java.isAssignableFrom(clazz)
         )
 
-        assertTrue(
-            "MainActivityWithNavigation must implement OnPreferenceStartScreenCallback",
+        assertFalse(
+            "Dead legacy OnPreferenceStartScreenCallback must be eliminated (REQ-ARC-012.1 / ATT-10221)",
             PreferenceFragmentCompat.OnPreferenceStartScreenCallback::class.java.isAssignableFrom(clazz)
         )
 
-        // REQ-UI-2801.2 / ATT-8129: StartOrResumeInterface bridge and dead legacy fields must be eliminated
+        // REQ-UI-2801.2 / ATT-8129 + REQ-ARC-012.1 / ATT-10221: dead legacy bridge & fields must be eliminated
         try {
             Class.forName("com.atrainingtracker.trainingtracker.interfaces.StartOrResumeInterface")
             fail("Legacy StartOrResumeInterface must be eliminated from classpath")
@@ -150,6 +150,10 @@ class MainActivityWithNavigationInteropTest {
         val declaredFieldNames = clazz.declaredFields.map { it.name }.toSet()
         assertFalse("Dead mFragment field must be eliminated", "mFragment" in declaredFieldNames)
         assertFalse("Dead mDrawerLayout field must be eliminated", "mDrawerLayout" in declaredFieldNames)
+        assertFalse(
+            "Dead mTrainingApplication field must be eliminated (REQ-ARC-012.1 / ATT-10221)",
+            "mTrainingApplication" in declaredFieldNames
+        )
         assertNotNull("showStartOrResumeDialog must remain exposed", clazz.getMethod("showStartOrResumeDialog"))
         assertNotNull("chooseStart must remain exposed", clazz.getMethod("chooseStart"))
         assertNotNull("chooseResume must remain exposed", clazz.getMethod("chooseResume"))

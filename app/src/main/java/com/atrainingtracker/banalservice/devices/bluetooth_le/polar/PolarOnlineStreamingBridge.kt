@@ -549,9 +549,12 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         TrainingApplication.getTrackingMode(), BANALService.getDeviceManager()?.isSearchingForNewRemoteDevices() == true
     )
 
-    private fun cancelReconnectJob() {
+    private fun cancelReconnectJob(resetBackoffIfConnectedInSession: Boolean = false) {
         val prev = synchronized(reconnectLock) {
             armedReconnectDelayMs = 0L
+            if (resetBackoffIfConnectedInSession && hasConnectedInSession.get()) {
+                currentReconnectDelayMs = SensorReconnectBackoffPolicy.INITIAL_DELAY_MS
+            }
             reconnectJob.also { reconnectJob = null }
         }
         prev?.cancel()
@@ -934,7 +937,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
             return
         }
         idleTornDownAfterSession.set(false)
-        cancelReconnectJob()
+        cancelReconnectJob(resetBackoffIfConnectedInSession = true)
         notifyStartSearching()
         PolarOfflineGattCoordinator.registerDeviceAliases(polarId, macAddress)
         val timeoutMs = searchTimeoutMsProvider()

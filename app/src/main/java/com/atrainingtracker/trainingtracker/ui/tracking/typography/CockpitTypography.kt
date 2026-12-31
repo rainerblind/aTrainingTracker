@@ -26,59 +26,19 @@ import com.atrainingtracker.R
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Boldness / weight options for the Cockpit HUD (REQ-UI-212 / ATT-1751).
+ * Compatibility typealiases preserving legacy `ui.tracking.typography` imports after relocating
+ * [CockpitFontWeight] and [CockpitFontFamily] to `com.atrainingtracker.trainingtracker.settings` (`REQ-ARC-012.2`).
  */
-enum class CockpitFontWeight {
-    NORMAL,
-    SEMI_BOLD,
-    BOLD;
-
-    fun asFontWeight(): FontWeight = when (this) {
-        NORMAL -> FontWeight.Normal
-        SEMI_BOLD -> FontWeight.SemiBold
-        BOLD -> FontWeight.Bold
-    }
-
-    fun getDisplayNameRes(): Int = when (this) {
-        NORMAL -> R.string.tuning_weight_normal
-        SEMI_BOLD -> R.string.tuning_weight_semi_bold
-        BOLD -> R.string.tuning_weight_bold
-    }
-}
+typealias CockpitFontWeight = com.atrainingtracker.trainingtracker.settings.CockpitFontWeight
+typealias CockpitFontFamily = com.atrainingtracker.trainingtracker.settings.CockpitFontFamily
 
 /**
- * Curated selectable font families for the Cockpit HUD (REQ-UI-212 / ATT-1751).
+ * Maps a domain [CockpitFontWeight] to a Compose [FontWeight].
  */
-enum class CockpitFontFamily {
-    SYSTEM_DEFAULT,
-    SEVEN_SEGMENT,
-    MODERN_ATHLETIC,
-    MONOSPACE,
-    PLAYFUL,
-    BEBAS_NEUE,
-    TEKO,
-    BARLOW_CONDENSED,
-    OSWALD,
-    CHAKRA_PETCH,
-    OXANIUM,
-    RAJDHANI,
-    MONTSERRAT;
-
-    fun getDisplayNameRes(): Int = when (this) {
-        SYSTEM_DEFAULT -> R.string.tuning_font_system_default
-        SEVEN_SEGMENT -> R.string.tuning_font_seven_segment
-        MODERN_ATHLETIC -> R.string.tuning_font_modern_athletic
-        MONOSPACE -> R.string.tuning_font_monospace
-        PLAYFUL -> R.string.tuning_font_playful
-        BEBAS_NEUE -> R.string.tuning_font_bebas_neue
-        TEKO -> R.string.tuning_font_teko
-        BARLOW_CONDENSED -> R.string.tuning_font_barlow_condensed
-        OSWALD -> R.string.tuning_font_oswald
-        CHAKRA_PETCH -> R.string.tuning_font_chakra_petch
-        OXANIUM -> R.string.tuning_font_oxanium
-        RAJDHANI -> R.string.tuning_font_rajdhani
-        MONTSERRAT -> R.string.tuning_font_montserrat
-    }
+fun CockpitFontWeight.asFontWeight(): FontWeight = when (this) {
+    CockpitFontWeight.NORMAL -> FontWeight.Normal
+    CockpitFontWeight.SEMI_BOLD -> FontWeight.SemiBold
+    CockpitFontWeight.BOLD -> FontWeight.Bold
 }
 
 /**
@@ -109,7 +69,7 @@ object CockpitTypography {
      */
     fun resolveFontFamily(family: CockpitFontFamily): FontFamily {
         return fontCache.computeIfAbsent(family) {
-            try {
+            runCatching {
                 when (family) {
                     CockpitFontFamily.SYSTEM_DEFAULT -> FontFamily.Default
                     CockpitFontFamily.SEVEN_SEGMENT -> FontFamily(Font(R.font.orbitron))
@@ -125,7 +85,7 @@ object CockpitTypography {
                     CockpitFontFamily.RAJDHANI -> FontFamily(Font(R.font.rajdhani))
                     CockpitFontFamily.MONTSERRAT -> FontFamily(Font(R.font.montserrat))
                 }
-            } catch (t: Throwable) {
+            }.getOrElse {
                 fallbackFontFamily(family)
             }
         }

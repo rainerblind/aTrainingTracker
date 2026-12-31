@@ -24,25 +24,25 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import com.atrainingtracker.util.safeEnumValueOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodMarkerType
-import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterCriteria
-import com.atrainingtracker.trainingtracker.ui.clusters.ClusterMarkerType
-import com.atrainingtracker.trainingtracker.ui.clusters.ClusterFilterCriteria
-import com.atrainingtracker.trainingtracker.ui.components.workoutlaps.LapDisplayMode
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabConfig
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSectionType
-import com.atrainingtracker.trainingtracker.ui.aftermath.photos.PhotoThumbnailSize
-import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
-import com.atrainingtracker.trainingtracker.ui.map.TelemetryChartKind
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapLayerConfig
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutMapSpatialLayer
-import com.atrainingtracker.trainingtracker.ui.routes.RouteFilterCriteria
-import com.atrainingtracker.trainingtracker.ui.segments.segmentlist.SegmentFilterCriteria
+import com.atrainingtracker.trainingtracker.settings.ClusterFilterCriteria
+import com.atrainingtracker.trainingtracker.settings.LapDisplayMode
+import com.atrainingtracker.trainingtracker.settings.PhotoThumbnailSize
+import com.atrainingtracker.trainingtracker.settings.RouteFilterCriteria
+import com.atrainingtracker.trainingtracker.settings.SegmentFilterCriteria
+import com.atrainingtracker.trainingtracker.settings.TelemetryChartKind
+import com.atrainingtracker.trainingtracker.settings.WorkoutBaseMapType
+import com.atrainingtracker.trainingtracker.settings.WorkoutDetailTabConfig
+import com.atrainingtracker.trainingtracker.settings.WorkoutFilterCriteria
+import com.atrainingtracker.trainingtracker.settings.WorkoutMapLayerConfig
+import com.atrainingtracker.trainingtracker.settings.WorkoutMapSpatialLayer
+import com.atrainingtracker.trainingtracker.settings.WorkoutSectionType
+import com.atrainingtracker.trainingtracker.settings.ZoneCardDisplayMode
+import com.atrainingtracker.trainingtracker.settings.decodeTelemetryChartOrder
+import com.atrainingtracker.trainingtracker.settings.encodeTelemetryChartOrder
+import com.atrainingtracker.util.safeEnumValueOf
 import com.atrainingtracker.util.safeEnumValueOfOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,10 +65,10 @@ typealias WorkoutListCardPreferences = WorkoutCardSectionPreferences
 internal fun parseZoneCardDisplayMode(
     rawMode: String?,
     defaultMode: ZoneCardDisplayMode
-): ZoneCardDisplayMode {
-    if (rawMode == null) return defaultMode
-    if (rawMode == "FIVE_ZONES") return ZoneCardDisplayMode.COLUMNS
-    return safeEnumValueOf(rawMode, defaultMode)
+): ZoneCardDisplayMode = when (rawMode) {
+    null -> defaultMode
+    "FIVE_ZONES" -> ZoneCardDisplayMode.COLUMNS
+    else -> safeEnumValueOf(rawMode, defaultMode)
 }
 
 /**
@@ -77,13 +77,11 @@ internal fun parseZoneCardDisplayMode(
 internal fun parsePhotoThumbnailSize(
     rawSize: String?,
     defaultSize: PhotoThumbnailSize = PhotoThumbnailSize.MEDIUM
-): PhotoThumbnailSize {
-    if (rawSize == null) return defaultSize
-    return safeEnumValueOf(rawSize, defaultSize)
-}
+): PhotoThumbnailSize = if (rawSize == null) defaultSize else safeEnumValueOf(rawSize, defaultSize)
 
 /**
- * Configurable section visibility preferences for detailed workout journal cards (REQ-UI-210 / ATT-1714 / REQ-UI-229 / REQ-UI-240 / REQ-UI-388 / REQ-UI-414.6).
+ * Configurable section visibility preferences for detailed workout journal cards
+ * (`REQ-UI-210`, `REQ-UI-229`, `REQ-UI-240`, `REQ-UI-388`, `REQ-UI-414.6`).
  */
 data class WorkoutCardSectionPreferences(
     val showRpeAndFeel: Boolean = false,
@@ -107,7 +105,8 @@ data class WorkoutCardSectionPreferences(
 )
 
 /**
- * Configurable section visibility preferences for the full-screen Workout Details screen (REQ-UI-240 / ATT-2030 / REQ-UI-388 / REQ-UI-414.6).
+ * Configurable section visibility preferences for the full-screen Workout Details screen
+ * (`REQ-UI-240`, `REQ-UI-388`, `REQ-UI-414.6`).
  */
 data class WorkoutDetailPreferences(
     val showDescription: Boolean = true,
@@ -141,11 +140,22 @@ data class EditWorkoutFieldPreferences(
 
 class MyPreferenceManager private constructor(
     context: Context,
-    internal val dataStore: DataStore<Preferences> = (context.applicationContext ?: context).backingUserPreferencesDataStore,
+    internal val dataStore: DataStore<Preferences> =
+        (context.applicationContext ?: context).backingUserPreferencesDataStore,
     private val appScope: CoroutineScope = sharedAppScope
 ) {
     companion object {
         private val sharedAppScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        private val DEFAULT_PERIOD_MARKER_TYPES = setOf("ALTITUDE", "DISTANCE")
+        private val DEFAULT_CLUSTER_MARKER_TYPES = setOf(
+            "START",
+            "END",
+            "DISTANCE",
+            "ALTITUDE_MIN",
+            "ALTITUDE_MAX"
+        )
+        private val DEFAULT_TRACK_TYPES = setOf("BEST")
 
         @Volatile
         private var INSTANCE: MyPreferenceManager? = null
@@ -162,7 +172,8 @@ class MyPreferenceManager private constructor(
         @VisibleForTesting
         internal fun createForTesting(
             context: Context,
-            dataStore: DataStore<Preferences> = (context.applicationContext ?: context).backingUserPreferencesDataStore,
+            dataStore: DataStore<Preferences> =
+                (context.applicationContext ?: context).backingUserPreferencesDataStore,
             appScope: CoroutineScope = sharedAppScope
         ): MyPreferenceManager {
             val appContext = context.applicationContext ?: context
@@ -175,6 +186,7 @@ class MyPreferenceManager private constructor(
                 INSTANCE = instance
             }
         }
+
         val IS_COMPACT_VIEW = booleanPreferencesKey("is_compact_view")
         val ENABLED_PERIOD_MARKER_TYPES = stringSetPreferencesKey("enabled_period_marker_types")
         val ENABLED_CLUSTER_MARKER_TYPES = stringSetPreferencesKey("enabled_cluster_marker_types")
@@ -235,6 +247,12 @@ class MyPreferenceManager private constructor(
     }
 
     val workoutCardPreferencesFlow: Flow<WorkoutCardSectionPreferences> = dataStore.data.map { preferences ->
+        val rawLapMode = preferences[WORKOUT_CARD_LAP_DISPLAY_MODE]
+        val lapMode = if (rawLapMode != null && rawLapMode != "BOTH") {
+            safeEnumValueOf(rawLapMode, LapDisplayMode.VISUALIZER_ONLY)
+        } else {
+            LapDisplayMode.VISUALIZER_ONLY
+        }
         WorkoutCardSectionPreferences(
             showRpeAndFeel = preferences[WORKOUT_CARD_SHOW_RPE_AND_FEEL] ?: false,
             showDetails = preferences[WORKOUT_CARD_SHOW_DETAILS] ?: true,
@@ -255,10 +273,7 @@ class MyPreferenceManager private constructor(
                 preferences[WORKOUT_CARD_PHOTO_THUMBNAIL_SIZE],
                 PhotoThumbnailSize.MEDIUM
             ),
-            lapDisplayMode = run {
-                val rawMode = preferences[WORKOUT_CARD_LAP_DISPLAY_MODE]
-                if (rawMode != null && rawMode != "BOTH") safeEnumValueOf(rawMode, LapDisplayMode.VISUALIZER_ONLY) else LapDisplayMode.VISUALIZER_ONLY
-            },
+            lapDisplayMode = lapMode,
             zoneCardDisplayMode = parseZoneCardDisplayMode(
                 preferences[WORKOUT_CARD_ZONE_DISPLAY_MODE],
                 ZoneCardDisplayMode.STACKED_BAR
@@ -351,33 +366,22 @@ class MyPreferenceManager private constructor(
         }
     }
 
-    /**
-     * Reactive flow of individually configured Workout Detail tabs (`REQ-UI-408.2` / `ATT-3920`).
-     */
     val workoutDetailTabsOrderFlow: Flow<List<WorkoutDetailTabConfig>> = dataStore.data.map { preferences ->
         WorkoutDetailTabConfig.deserializeTabs(preferences[WORKOUT_DETAIL_TABS_CONFIG])
     }
 
-    /**
-     * Returns the default Workout Detail tabs (`REQ-UI-408.2`).
-     */
     fun getWorkoutDetailTabs(): List<WorkoutDetailTabConfig> = WorkoutDetailTabConfig.DEFAULT_TABS
 
-    /**
-     * Atomically persists [tabs] to DataStore (`REQ-UI-408.2`).
-     */
     suspend fun setWorkoutDetailTabs(tabs: List<WorkoutDetailTabConfig>) {
         dataStore.edit { preferences ->
             preferences[WORKOUT_DETAIL_TABS_CONFIG] = WorkoutDetailTabConfig.serializeTabs(tabs)
         }
     }
 
-    /**
-     * Resets Workout Detail tabs to [WorkoutDetailTabConfig.DEFAULT_TABS] (`REQ-UI-408.2`).
-     */
     suspend fun resetWorkoutDetailTabs() {
+        val defaultSerialized = WorkoutDetailTabConfig.serializeTabs(WorkoutDetailTabConfig.DEFAULT_TABS)
         dataStore.edit { preferences ->
-            preferences[WORKOUT_DETAIL_TABS_CONFIG] = WorkoutDetailTabConfig.serializeTabs(WorkoutDetailTabConfig.DEFAULT_TABS)
+            preferences[WORKOUT_DETAIL_TABS_CONFIG] = defaultSerialized
         }
     }
 
@@ -406,7 +410,7 @@ class MyPreferenceManager private constructor(
     }
 
     val isCompactViewFlow: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[IS_COMPACT_VIEW] ?: false // Default to detailed view
+        preferences[IS_COMPACT_VIEW] ?: false
     }
 
     suspend fun setCompactView(isCompact: Boolean) {
@@ -416,62 +420,41 @@ class MyPreferenceManager private constructor(
     }
 
     val enabledPeriodMarkerTypesFlow: Flow<Set<String>> = dataStore.data.map { preferences ->
-        preferences[ENABLED_PERIOD_MARKER_TYPES] ?: setOf(
-            PeriodMarkerType.ALTITUDE.name,
-            PeriodMarkerType.DISTANCE.name
-        )
+        preferences[ENABLED_PERIOD_MARKER_TYPES] ?: DEFAULT_PERIOD_MARKER_TYPES
     }
 
     suspend fun setPeriodMarkerTypeEnabled(type: String, enabled: Boolean) {
         dataStore.edit { preferences ->
-            val current = preferences[ENABLED_PERIOD_MARKER_TYPES] ?: setOf(
-                PeriodMarkerType.ALTITUDE.name,
-                PeriodMarkerType.DISTANCE.name
-            )
-            val updated = if (enabled) current + type else current - type
-            preferences[ENABLED_PERIOD_MARKER_TYPES] = updated
+            val current = preferences[ENABLED_PERIOD_MARKER_TYPES] ?: DEFAULT_PERIOD_MARKER_TYPES
+            preferences[ENABLED_PERIOD_MARKER_TYPES] = if (enabled) current + type else current - type
         }
     }
 
     val enabledClusterMarkerTypesFlow: Flow<Set<String>> = dataStore.data.map { preferences ->
-        preferences[ENABLED_CLUSTER_MARKER_TYPES] ?: setOf(
-            ClusterMarkerType.START.name,
-            ClusterMarkerType.END.name,
-            ClusterMarkerType.DISTANCE.name,
-            ClusterMarkerType.ALTITUDE_MIN.name,
-            ClusterMarkerType.ALTITUDE_MAX.name
-        )
+        preferences[ENABLED_CLUSTER_MARKER_TYPES] ?: DEFAULT_CLUSTER_MARKER_TYPES
     }
 
     suspend fun setClusterMarkerTypeEnabled(type: String, enabled: Boolean) {
         dataStore.edit { preferences ->
-            val current = preferences[ENABLED_CLUSTER_MARKER_TYPES] ?: setOf(
-                ClusterMarkerType.START.name,
-                ClusterMarkerType.END.name,
-                ClusterMarkerType.DISTANCE.name,
-                ClusterMarkerType.ALTITUDE_MIN.name,
-                ClusterMarkerType.ALTITUDE_MAX.name
-            )
-            val updated = if (enabled) current + type else current - type
-            preferences[ENABLED_CLUSTER_MARKER_TYPES] = updated
+            val current = preferences[ENABLED_CLUSTER_MARKER_TYPES] ?: DEFAULT_CLUSTER_MARKER_TYPES
+            preferences[ENABLED_CLUSTER_MARKER_TYPES] = if (enabled) current + type else current - type
         }
     }
 
     val enabledTrackTypesFlow: Flow<Set<String>> = dataStore.data.map { preferences ->
-        preferences[ENABLED_TRACK_TYPES] ?: setOf(com.atrainingtracker.trainingtracker.ui.map.TrackType.BEST.name)
+        preferences[ENABLED_TRACK_TYPES] ?: DEFAULT_TRACK_TYPES
     }
 
     suspend fun setTrackTypeEnabled(type: String, enabled: Boolean) {
         dataStore.edit { preferences ->
-            val current = preferences[ENABLED_TRACK_TYPES] ?: setOf(com.atrainingtracker.trainingtracker.ui.map.TrackType.BEST.name)
-            val updated = if (enabled) current + type else current - type
-            preferences[ENABLED_TRACK_TYPES] = updated
+            val current = preferences[ENABLED_TRACK_TYPES] ?: DEFAULT_TRACK_TYPES
+            preferences[ENABLED_TRACK_TYPES] = if (enabled) current + type else current - type
         }
     }
 
     /**
      * Persisted spatial overlay visibility and base-map style for the full-screen workout map
-     * (`REQ-MAP-069.3`). Uses downgrade-safe enum resolution and sensible defaults when unset.
+     * (`REQ-MAP-069.3`).
      */
     val workoutMapLayerConfigFlow: Flow<WorkoutMapLayerConfig> = dataStore.data.map { preferences ->
         val rawLayers = preferences[FULLSCREEN_WORKOUT_MAP_ENABLED_LAYERS]
@@ -489,7 +472,8 @@ class MyPreferenceManager private constructor(
     }
 
     /**
-     * Toggles a single [WorkoutMapSpatialLayer] in the persisted full-screen workout map configuration (`REQ-MAP-069.3`).
+     * Toggles a single [WorkoutMapSpatialLayer] in the persisted full-screen workout map
+     * configuration (`REQ-MAP-069.3`).
      */
     suspend fun toggleWorkoutMapSpatialLayer(layer: WorkoutMapSpatialLayer) {
         dataStore.edit { preferences ->
@@ -502,9 +486,6 @@ class MyPreferenceManager private constructor(
         }
     }
 
-    /**
-     * Explicitly enables or disables a single [WorkoutMapSpatialLayer] (`REQ-MAP-069.3`).
-     */
     suspend fun setWorkoutMapSpatialLayerEnabled(layer: WorkoutMapSpatialLayer, enabled: Boolean) {
         dataStore.edit { preferences ->
             val current = preferences[FULLSCREEN_WORKOUT_MAP_ENABLED_LAYERS]
@@ -516,52 +497,31 @@ class MyPreferenceManager private constructor(
         }
     }
 
-    /**
-     * Persists the selected [WorkoutBaseMapType] for full-screen workout map mode (`REQ-MAP-069.3`).
-     */
     suspend fun setWorkoutMapBaseType(baseMapType: WorkoutBaseMapType) {
         dataStore.edit { preferences ->
             preferences[FULLSCREEN_WORKOUT_MAP_BASE_TYPE] = baseMapType.name
         }
     }
 
-    /**
-     * Persisted toggle controlling visibility of pause location markers on Workout Detail inline
-     * and fullscreen maps (`REQ-WKO-042.4`, `ATT-9895`). Defaults to `true`.
-     */
     val showWorkoutMapPausesFlow: Flow<Boolean> = dataStore.data.map { preferences ->
         preferences[WORKOUT_MAP_SHOW_PAUSES] ?: true
     }
 
-    /**
-     * Persists whether pause location markers are displayed on Workout Detail maps (`REQ-WKO-042.4`).
-     */
     suspend fun setShowWorkoutMapPauses(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[WORKOUT_MAP_SHOW_PAUSES] = enabled
         }
     }
 
-    /**
-     * Persisted set of individually hidden [TelemetryChartKind]s in Workout Details `CHARTS`
-     * (`REQ-PER-044.4`). Defaults to empty so all available charts are visible by default.
-     */
     val hiddenTelemetryChartsFlow: Flow<Set<TelemetryChartKind>> = dataStore.data.map { preferences ->
         val raw = preferences[HIDDEN_TELEMETRY_CHARTS].orEmpty()
         raw.mapNotNull { token -> safeEnumValueOfOrNull<TelemetryChartKind>(token) }.toSet()
     }
 
-    /**
-     * Reactive set of enabled [TelemetryChartKind]s (`TelemetryChartKind.entries - hidden`).
-     */
     val visibleTelemetryChartsFlow: Flow<Set<TelemetryChartKind>> = hiddenTelemetryChartsFlow.map { hidden ->
         TelemetryChartKind.entries.toSet() - hidden
     }
 
-    /**
-     * Persists individual chart visibility (`visible == true` clears from [HIDDEN_TELEMETRY_CHARTS];
-     * `false` adds it). Unknown enum names from future builds are safely preserved or ignored cleanly.
-     */
     suspend fun setTelemetryChartVisible(chartKind: TelemetryChartKind, visible: Boolean) {
         dataStore.edit { preferences ->
             val current = preferences[HIDDEN_TELEMETRY_CHARTS].orEmpty()
@@ -570,31 +530,16 @@ class MyPreferenceManager private constructor(
         }
     }
 
-    /**
-     * Persisted user-defined vertical order of [TelemetryChartKind]s in Workout Details `CHARTS`
-     * (`REQ-REV-021.2`). Keyed by enum `.name` for upgrade safety and automatically appends newly
-     * introduced future chart kinds in canonical default order. Included automatically in
-     * `.attbackup` backups (`BackupManager` / `MigrationEngine` archive `filesDir/datastore`).
-     */
     val telemetryChartOrderFlow: Flow<List<TelemetryChartKind>> = dataStore.data.map { preferences ->
-        com.atrainingtracker.trainingtracker.ui.map.decodeTelemetryChartOrder(
-            preferences[TELEMETRY_CHARTS_ORDER]
-        )
+        decodeTelemetryChartOrder(preferences[TELEMETRY_CHARTS_ORDER])
     }
 
-    /**
-     * Persists a custom vertical ordering of [TelemetryChartKind]s (`REQ-REV-021.2`).
-     */
     suspend fun setTelemetryChartOrder(order: List<TelemetryChartKind>) {
         dataStore.edit { preferences ->
-            preferences[TELEMETRY_CHARTS_ORDER] =
-                com.atrainingtracker.trainingtracker.ui.map.encodeTelemetryChartOrder(order)
+            preferences[TELEMETRY_CHARTS_ORDER] = encodeTelemetryChartOrder(order)
         }
     }
 
-    /**
-     * Resets the telemetry chart ordering back to the canonical default (`REQ-REV-021.3`).
-     */
     suspend fun resetTelemetryChartOrder() {
         dataStore.edit { preferences ->
             preferences.remove(TELEMETRY_CHARTS_ORDER)
@@ -669,10 +614,6 @@ class MyPreferenceManager private constructor(
 
     private val _clusterFilterResetEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
 
-    /**
-     * Emits whenever an external caller invokes [clearClusterFilterCriteria] (e.g., Drawer/Back exit),
-     * even if [CLUSTER_FILTER_CRITERIA_JSON] was already absent in DataStore (`REQ-STB-057.5`, `REQ-UI-467.1`).
-     */
     val clusterFilterResetEvents: SharedFlow<Unit> = _clusterFilterResetEvents.asSharedFlow()
 
     val clusterFilterCriteriaFlow: Flow<ClusterFilterCriteria> = dataStore.data.map { preferences ->

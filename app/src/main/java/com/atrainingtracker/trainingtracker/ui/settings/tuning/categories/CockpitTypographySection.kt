@@ -67,6 +67,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldStyle
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldVariant
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitFontFamily
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitFontWeight
+import com.atrainingtracker.trainingtracker.ui.tracking.typography.asFontWeight
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitTypography
 import java.util.Locale
 

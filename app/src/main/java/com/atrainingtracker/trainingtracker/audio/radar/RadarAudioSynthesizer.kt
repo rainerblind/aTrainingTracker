@@ -26,6 +26,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.trainingtracker.audio.AudioOutputDeviceTypes
 import com.atrainingtracker.trainingtracker.audio.StaticAudioTrackValidator
 import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
 import kotlin.math.PI
@@ -66,18 +67,7 @@ class RadarAudioSynthesizer(
         const val FREQ_LANE_TICK: Double = 2400.0
 
         /** External audio output device types representing headphones, headsets, or external Bluetooth/USB audio. */
-        val EXTERNAL_DEVICE_TYPES: Set<Int> = setOf(
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_BLE_BROADCAST,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-            AudioDeviceInfo.TYPE_HEARING_AID
-        )
+        val EXTERNAL_DEVICE_TYPES: Set<Int> = AudioOutputDeviceTypes.EXTERNAL_DEVICE_TYPES
 
         const val TAU_ATTACK: Double = 0.002 // 2 ms attack smoothing
         private const val DEFAULT_FALLBACK_VOLUME: Float = 0.9f

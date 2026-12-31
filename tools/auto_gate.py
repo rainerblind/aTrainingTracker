@@ -207,6 +207,41 @@ def is_ui_touching(changed_files):
     return any(any(h in f for h in UI_PATH_HINTS) for f in changed_files if f.startswith(("app/src/main/", "app/src/play/", "app/src/opensource/")))
 
 
+_NON_UI_DIR_UI_PROD_RE = re.compile(
+    r"^app/src/(?:main|play|opensource)/(?:res/|"
+    r"(?:java|kotlin)/.*(?:/(?:activities|fragments|views|dialogs)/|banalservice/helpers/UIHelper\.java$))"
+)
+_UI_TEST_PATH_RE = re.compile(
+    r"^app/src/(?:test|testPlay|testOpensource|androidTest)/(?:java|kotlin)/.*/(?:ui|activities|fragments|dialogs|views)/"
+)
+_ROBOLECTRIC_TEST_RE = re.compile(
+    r"@RunWith\s*\(\s*(?:[A-Za-z0-9_.]+\.)?(?:Parameterized)?RobolectricTestRunner(?:::class|\.class)\s*\)"
+    r"|\borg\.robolectric\.(?:Parameterized)?RobolectricTestRunner\b"
+)
+
+
+def has_ui_prod_or_test_changes(changed_files, repo_root=REPO_ROOT):
+    """Return True if changed_files touches any UI production code/resources or UI test directory (ATT-11087)."""
+    norm_files = [n for f in (changed_files or []) if (n := _normalize_repo_rel_path(f, repo_root=repo_root))]
+    return is_ui_touching(norm_files) or any(_NON_UI_DIR_UI_PROD_RE.search(f) or _UI_TEST_PATH_RE.search(f) for f in norm_files)
+
+
+def _is_ui_robolectric_test_suite(fqcn, repo_root, source_text=None):
+    """Return True iff fqcn is an app/src/test*/**/ui/** test suite using RobolectricTestRunner."""
+    if ".ui." not in str(fqcn or ""):
+        return False
+    if source_text is None:
+        src = _find_android_test_source(fqcn, repo_root)
+        if not src:
+            return False
+        try:
+            with open(src, "r", encoding="utf-8", errors="replace") as fh:
+                source_text = fh.read()
+        except OSError:
+            return False
+    return bool(_ROBOLECTRIC_TEST_RE.search(source_text))
+
+
 def _path_to_fqcn(rel_path):
     m = re.match(r"app/src/(?:test|testPlay|testOpensource)/(?:java|kotlin)/(.+)\.(?:kt|java)$", rel_path)
     return m.group(1).replace("/", ".") if m else None
@@ -255,10 +290,8 @@ ISOLATED_HEAVY_SUITES = frozenset({
 DEFAULT_ANDROID_BATCH_TIMEOUT_SEC = 1800
 ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC = 2400
 ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_ENV = "ATT_ISOLATED_HEAVY_SUITE_MIN_TIMEOUT_SEC"
-ODOMETRY_REPLAY_SUITES = (
-    "com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest",
-    "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest",
-)
+ODOMETRY_REPLAY_SUITES = ("com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest",)
+ODOMETRY_SLOW_CORPUS_SUITES = ("com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest",)
 _ODOMETRY_REPLAY_PATH_RE = re.compile(
     r"^app/src/(?:main|play|opensource)/(?:java|kotlin)/com/atrainingtracker/banalservice/"
     r"(?:odometry/|devices/raw/(?:PhoneRaw|SmartphoneRaw|RawSidecar|RawSensorSidecarFiles)|"
@@ -723,6 +756,8 @@ def select_dependent_tests(
     repo_root=REPO_ROOT,
     max_android_suites=MAX_ANDROID_SUITES_PER_TICKET,
     defer_wall_clock_benchmarks=True,
+    include_slow_corpus=False,
+    full_transitive_ui=False,
 ):
     """
     Tiered dependency-based regression test selection (bounded at max(cap, len(tier0))):
@@ -940,7 +975,8 @@ def select_dependent_tests(
                         tier0_tests.add(fqcn)
 
     if odometry_or_replay_touched:
-        for fqcn in ODOMETRY_REPLAY_SUITES:
+        suites = ODOMETRY_REPLAY_SUITES + (ODOMETRY_SLOW_CORPUS_SUITES if include_slow_corpus else ())
+        for fqcn in suites:
             _add_android_test_if_exists(fqcn, repo_root, tier1_tests)
 
     # Discover 1-hop transitive production dependents in app/src/main/java/
@@ -1111,6 +1147,26 @@ def select_dependent_tests(
             if was_selected:
                 deferred_wall_clock_suites.add(fqcn)
 
+    # Defer slow real-corpus replay suite out of per-ticket fan-out unless opted in or directly edited (ATT-11087)
+    deferred_slow_corpus_suites = set()
+    if not include_slow_corpus:
+        all_buckets = (tier0_tests, tier1_tests, tier2_direct_cross_pkg, tier2_infra_escalation, transitive_only_tests)
+        for fqcn in sorted(ODOMETRY_SLOW_CORPUS_SUITES):
+            if fqcn in directly_modified_tests:
+                continue
+            was_selected = any((bucket.discard(fqcn) or True) for bucket in all_buckets if fqcn in bucket)
+            if was_selected or (odometry_or_replay_touched and _find_android_test_source(fqcn, repo_root) is not None):
+                deferred_slow_corpus_suites.add(fqcn)
+
+    # Defer transitive / infra-subtree ui/** Robolectric suites on pure non-UI diffs unless opted in (ATT-11087)
+    deferred_transitive_ui_robolectric_suites = set()
+    if not full_transitive_ui and not has_ui_prod_or_test_changes(norm_files, repo_root=repo_root):
+        for bucket in (tier2_infra_escalation, transitive_only_tests):
+            for fqcn in sorted(bucket):
+                if fqcn not in directly_modified_tests and _is_ui_robolectric_test_suite(fqcn, repo_root):
+                    bucket.discard(fqcn)
+                    deferred_transitive_ui_robolectric_suites.add(fqcn)
+
     kept_tier0 = sorted(tier0_tests)
 
     def _tier1_priority_key(fqcn):
@@ -1173,7 +1229,9 @@ def select_dependent_tests(
                     deferred_wall_clock_method_entries.add(f"{fqcn}#{method_name}")
 
     cap_deferred_fqcns = set(deferred_tier1) | {fqcn for _, _, fqcn in deferred_tier2}
-    deferred_suites = sorted(deferred_wall_clock_suites | cap_deferred_fqcns)
+    deferred_suites = sorted(
+        deferred_wall_clock_suites | deferred_slow_corpus_suites | deferred_transitive_ui_robolectric_suites | cap_deferred_fqcns
+    )
     deferred_wall_clock_benchmarks = sorted(deferred_wall_clock_suites | deferred_wall_clock_method_entries)
     vrg = _get_vrg_module()
     required_diff_test_classes = vrg.discover_required_diff_test_classes(
@@ -1198,6 +1256,11 @@ def select_dependent_tests(
         "transitive_suites_capped": transitive_suites_capped,
         "deferred_transitive_suites_count": deferred_transitive_suite_count,
         "deferred_suites": deferred_suites,
+        "deferred_slow_corpus_suites": sorted(deferred_slow_corpus_suites),
+        "deferred_transitive_ui_robolectric_suites": sorted(deferred_transitive_ui_robolectric_suites),
+        "deferred_transitive_ui_robolectric_count": len(deferred_transitive_ui_robolectric_suites),
+        "include_slow_corpus": bool(include_slow_corpus),
+        "full_transitive_ui": bool(full_transitive_ui),
         "deferred_wall_clock_suites": sorted(deferred_wall_clock_suites),
         "deferred_wall_clock_benchmarks": deferred_wall_clock_benchmarks,
         "deferred_wall_clock_benchmark_count": len(deferred_wall_clock_benchmarks),
@@ -3717,23 +3780,22 @@ def resolve_gradle_test_filters(test_classes, deferred_benchmark_methods=None, r
     return filters
 
 
+def _run_unit_test_compile_parity(repo_root, cmd_timeout=None):
+    """Run :app:compilePlayDebugUnitTestKotlin fallback when deferred suites leave 0 Play test batches (ATT-11087)."""
+    timeout_s = resolve_android_batch_timeout([], cmd_timeout=cmd_timeout)
+    try:
+        rc, _, _ = _run_cmd(["./gradlew", ":app:compilePlayDebugUnitTestKotlin"], cwd=repo_root, timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        return False, f"Gradle :app:compilePlayDebugUnitTestKotlin timed out after {timeout_s}s (rc=124)", timeout_s
+    return (True, None, timeout_s) if rc == 0 else (False, f"Gradle :app:compilePlayDebugUnitTestKotlin failed (rc={rc})", timeout_s)
+
+
 def run_android_tests(
-    test_classes,
-    repo_root=REPO_ROOT,
-    batch_size=DEFAULT_BATCH_SIZE,
-    reuse_junit_xmls=False,
-    changed_files=None,
-    ticket_key=None,
-    junit_cache_dir=None,
-    junit_cache_max_entries=None,
-    deferred_benchmark_methods=None,
-    cmd_timeout=None,
+    test_classes, repo_root=REPO_ROOT, batch_size=DEFAULT_BATCH_SIZE, reuse_junit_xmls=False,
+    changed_files=None, ticket_key=None, junit_cache_dir=None, junit_cache_max_entries=None,
+    deferred_benchmark_methods=None, cmd_timeout=None, require_unit_test_compile_parity=False,
 ):
-    """
-    Run selected Gradle unit tests in bounded sequential batches via ./gradlew --rerun --tests,
-    failing fast on the first failing batch, persisting each passing batch to the per-ticket/SHA
-    cache, and staging all JUnit XMLs for bundle aggregation.
-    """
+    """Run selected Gradle unit tests in bounded sequential batches via ./gradlew --rerun --tests."""
     if batch_size is None:
         batch_size = DEFAULT_BATCH_SIZE
     if batch_size < 1:
@@ -3742,19 +3804,20 @@ def run_android_tests(
         raise ValueError(f"cmd_timeout must be >= 1, got {cmd_timeout}")
 
     if not test_classes:
-        return {
-            "passed": True,
-            "ran": 0,
-            "failing_tests": [],
-            "xml_files": [],
-            "batches_executed": 0,
-            "batches_total": 0,
-            "batch_size": batch_size,
-            "batch_timeouts_sec": [],
-            "reused_xml_count": 0,
-            "cache_reused_xml_count": 0,
+        empty_res = {
+            "passed": True, "ran": 0, "failing_tests": [], "xml_files": [], "batches_executed": 0,
+            "batches_total": 0, "batch_size": batch_size, "batch_timeouts_sec": [],
+            "reused_xml_count": 0, "cache_reused_xml_count": 0, "unit_test_compile_parity_ran": False,
             "details": "No Android tests selected.",
         }
+        if require_unit_test_compile_parity:
+            ok_c, fail_c, timeout_c = _run_unit_test_compile_parity(repo_root, cmd_timeout=cmd_timeout)
+            empty_res.update({
+                "passed": ok_c, "failing_tests": [] if ok_c else [fail_c], "batch_timeouts_sec": [timeout_c],
+                "unit_test_compile_parity_ran": True,
+                "details": "No Android tests selected; :app:compilePlayDebugUnitTestKotlin compile parity passed." if ok_c else f"Android unit-test compile parity failed: {fail_c}",
+            })
+        return empty_res
 
     xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
     stage_root = os.path.join(repo_root, "app", "build", "test-results", "auto_gate_batches")
@@ -3817,6 +3880,7 @@ def run_android_tests(
     for batch in partition_test_batches(opensource_pending, batch_size=batch_size):
         task_batches.append((":app:testOpensourceDebugUnitTest", opensource_xml_dir, batch))
     batches_executed = 0
+    play_batches_executed = 0
     batch_timeouts_sec = []
     failed_batch_idx = None
     batch_failure_msgs = []
@@ -3841,6 +3905,8 @@ def run_android_tests(
             )
             rc, out, err = 124, "", timed_out_msg
         batches_executed += 1
+        if gradle_task == ":app:testDebugUnitTest":
+            play_batches_executed += 1
 
         batch_stage_dir = os.path.join(stage_root, f"batch_{batch_idx}")
         batch_xmls = _collect_batch_junit_xmls(
@@ -3890,6 +3956,16 @@ def run_android_tests(
                 deferred_benchmark_methods=deferred_benchmark_methods,
             )
 
+    play_reused_count = sum(1 for tc in reused_sources if not _is_opensource_only_test(tc, repo_root))
+    compile_parity_ran, compile_parity_failed = False, False
+    if require_unit_test_compile_parity and failed_batch_idx is None and play_batches_executed == 0 and play_reused_count == 0:
+        compile_parity_ran = True
+        ok_c, fail_c, timeout_c = _run_unit_test_compile_parity(repo_root, cmd_timeout=cmd_timeout)
+        batch_timeouts_sec.append(timeout_c)
+        if not ok_c:
+            compile_parity_failed = True
+            batch_failure_msgs.append(fail_c)
+
     batches = [b for _, _, b in task_batches]
 
     xml_files = []
@@ -3909,7 +3985,7 @@ def run_android_tests(
         if msg not in failing:
             failing.append(msg)
 
-    passed = (failed_batch_idx is None) and parsed["failures"] == 0 and parsed["errors"] == 0
+    passed = (failed_batch_idx is None) and (not compile_parity_failed) and parsed["failures"] == 0 and parsed["errors"] == 0
     reused_count = len(reused_sources)
     cache_reused_count = len(cache_hits)
     stale_rejected_count = sum(1 for r in stale_reasons.values() if r != "missing JUnit XML")
@@ -3920,6 +3996,8 @@ def run_android_tests(
             notes.append(f"{reused_count} reused{cache_note}")
         if stale_rejected_count:
             notes.append(f"{stale_rejected_count} stale re-run")
+        if compile_parity_ran:
+            notes.append(":app:compilePlayDebugUnitTestKotlin verified")
         extra = f", {', '.join(notes)}" if notes else ""
         details = (
             f"{parsed['total']} Android unit tests passed "
@@ -3943,6 +4021,7 @@ def run_android_tests(
         "stale_xml_rejected_count": stale_rejected_count,
         "stale_reasons": stale_reasons,
         "prior_failing_xml_tests": prior_failing_xml_tests,
+        "unit_test_compile_parity_ran": compile_parity_ran,
         "details": details,
     }
 
@@ -4798,6 +4877,8 @@ def run_automated_gates(
     junit_cache_dir=None,
     junit_cache_max_entries=None,
     defer_wall_clock_benchmarks=True,
+    include_slow_corpus=False,
+    full_transitive_ui=False,
     jira_util_diff_text=None,
     cmd_timeout=None,
 ):
@@ -4840,6 +4921,8 @@ def run_automated_gates(
         repo_root=repo_root,
         max_android_suites=max_android_suites,
         defer_wall_clock_benchmarks=defer_wall_clock_benchmarks,
+        include_slow_corpus=include_slow_corpus,
+        full_transitive_ui=full_transitive_ui,
     )
     ui_changed = is_ui_touching(files)
     python_changed = has_python_changes(files, repo_root=repo_root)
@@ -5013,6 +5096,7 @@ def run_automated_gates(
         }
     elif run_tests:
         py_res = run_python_tests(selected["python_tests"], repo_root)
+        require_compile_parity = bool(selected.get("deferred_slow_corpus_suites") or selected.get("deferred_transitive_ui_robolectric_suites"))
         and_res = run_android_tests(
             selected["android_tests"],
             repo_root,
@@ -5024,6 +5108,7 @@ def run_automated_gates(
             junit_cache_max_entries=junit_cache_max_entries,
             deferred_benchmark_methods=selected.get("deferred_benchmark_methods_by_suite"),
             cmd_timeout=cmd_timeout,
+            require_unit_test_compile_parity=require_compile_parity,
         )
     else:
         if require_test_evidence and (python_changed or selected["python_tests"]):
@@ -5096,6 +5181,10 @@ def run_automated_gates(
     deferred_wcb = selected.get("deferred_wall_clock_benchmarks") or []
     if deferred_wcb:
         bench_suffix = f" | Deferred wall-clock NFR benchmark(s): {', '.join(deferred_wcb)}"
+    if selected.get("deferred_slow_corpus_suites"):
+        bench_suffix += f" | Deferred slow corpus: {', '.join(selected['deferred_slow_corpus_suites'])}"
+    if selected.get("deferred_transitive_ui_robolectric_count"):
+        bench_suffix += f" | Deferred non-UI transitive UI Robolectric: {selected['deferred_transitive_ui_robolectric_count']}"
     checks.append({
         "name": "dependent_unit_tests",
         "passed": py_res["passed"] and and_res["passed"],
@@ -5318,6 +5407,11 @@ def run_automated_gates(
         "transitive_suites_capped": bool(selected.get("transitive_suites_capped", False)),
         "deferred_transitive_suites_count": int(selected.get("deferred_transitive_suites_count", 0)),
         "deferred_suites": list(selected.get("deferred_suites") or []),
+        "deferred_slow_corpus_suites": list(selected.get("deferred_slow_corpus_suites") or []),
+        "deferred_transitive_ui_robolectric_suites": list(selected.get("deferred_transitive_ui_robolectric_suites") or []),
+        "deferred_transitive_ui_robolectric_count": int(selected.get("deferred_transitive_ui_robolectric_count", 0)),
+        "include_slow_corpus": bool(include_slow_corpus),
+        "full_transitive_ui": bool(full_transitive_ui),
         "deferred_wall_clock_suites": list(selected.get("deferred_wall_clock_suites") or []),
         "deferred_wall_clock_benchmarks": list(selected.get("deferred_wall_clock_benchmarks") or []),
         "deferred_wall_clock_benchmark_count": int(selected.get("deferred_wall_clock_benchmark_count", 0)),
@@ -5983,6 +6077,11 @@ def build_evidence_bundle(
         "transitive_suites_capped": bool(result.get("transitive_suites_capped", False)),
         "deferred_transitive_suites_count": int(result.get("deferred_transitive_suites_count", 0)),
         "deferred_suites": list(result.get("deferred_suites") or []),
+        "deferred_slow_corpus_suites": list(result.get("deferred_slow_corpus_suites") or []),
+        "deferred_transitive_ui_robolectric_suites": list(result.get("deferred_transitive_ui_robolectric_suites") or []),
+        "deferred_transitive_ui_robolectric_count": int(result.get("deferred_transitive_ui_robolectric_count", 0)),
+        "include_slow_corpus": bool(result.get("include_slow_corpus", False)),
+        "full_transitive_ui": bool(result.get("full_transitive_ui", False)),
         "deferred_wall_clock_suites": list(result.get("deferred_wall_clock_suites") or []),
         "deferred_wall_clock_benchmarks": list(result.get("deferred_wall_clock_benchmarks") or []),
         "deferred_wall_clock_benchmark_count": int(result.get("deferred_wall_clock_benchmark_count", 0)),
@@ -6123,6 +6222,11 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
             f"**Wall-Clock NFR Benchmark Deferral (ATT-10404)**: Deferred {bench_items} from "
             "concurrent per-ticket fan-out to isolated Ceremony 2 Lean Tier-2 / Weekly Full Suite."
         )
+    if result.get("deferred_slow_corpus_suites"):
+        slow_items = ", ".join(f"`{s}`" for s in result["deferred_slow_corpus_suites"])
+        lines.extend(["", f"**Slow-Corpus Replay Deferral (ATT-11087)**: Deferred {slow_items} to Daily Tier-2 / Weekly (`--include-slow-corpus` to run per-ticket)."])
+    if result.get("deferred_transitive_ui_robolectric_count"):
+        lines.extend(["", f"**Non-UI Transitive UI Robolectric Cap (ATT-11087)**: Deferred `{result['deferred_transitive_ui_robolectric_count']}` transitive `ui/**` Robolectric suite(s) on pure non-UI diff (`--full-transitive-ui` to include)."])
     if bundle_rel_dir:
         lines.append(f"**Evidence Bundle**: `{bundle_rel_dir}`")
     return "\n".join(lines)
@@ -6273,6 +6377,8 @@ def main(argv=None):
         action="store_true",
         help="Run deferred wall-clock NFR benchmarks even during fan-out selection (ATT-10404)",
     )
+    parser.add_argument("--include-slow-corpus", action="store_true", help="Include OfflineTelemetryCorpusSlowReplayTest during per-ticket odometry/replay selection (ATT-11087)")
+    parser.add_argument("--full-transitive-ui", action="store_true", help="Include transitive ui/** Robolectric suites even on pure non-UI diffs (ATT-11087)")
     parser.add_argument("--write-bundle", action="store_true", help="Generate docs/engineering/test_evidence/tickets/<KEY>/ bundle with SHA-256 manifest (ATT-9544)")
     parser.add_argument(
         "--android-test-results-dir",
@@ -6340,6 +6446,10 @@ def main(argv=None):
         gate_kwargs["max_android_suites"] = args.max_android_suites
     if args.include_wall_clock_benchmarks:
         gate_kwargs["defer_wall_clock_benchmarks"] = False
+    if args.include_slow_corpus:
+        gate_kwargs["include_slow_corpus"] = True
+    if args.full_transitive_ui:
+        gate_kwargs["full_transitive_ui"] = True
     if args.skip_detekt:
         gate_kwargs["run_detekt"] = False
     if args.lint:

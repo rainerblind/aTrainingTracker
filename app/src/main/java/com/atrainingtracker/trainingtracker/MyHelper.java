@@ -27,10 +27,7 @@ import androidx.annotation.NonNull;
 
 import com.atrainingtracker.R;
 import com.atrainingtracker.banalservice.sensor.SensorType;
-
-
-import java.text.NumberFormat;
-import java.util.Locale;
+import com.atrainingtracker.trainingtracker.util.LocaleNumberParser;
 
 public class MyHelper {
     private static final String TAG = "MyHelper";
@@ -43,30 +40,12 @@ public class MyHelper {
     }
 
     public static double string2Double(@NonNull String doubleString) {
-        try {
-            return Double.parseDouble(doubleString);
-        } catch (NumberFormatException e) {
-            if (DEBUG) Log.i(TAG, "Failed to parse double, retry with NumberFormat");
-            // "sample" was not an integer value
-            // You should probably start settings again
+        Double parsed = LocaleNumberParser.INSTANCE.parseFiniteDoubleOrNull(doubleString);
+        if (parsed != null) {
+            return parsed;
         }
-
-
-        NumberFormat format = NumberFormat.getInstance();
-        Number number = 0.0;
-        try {
-            number = format.parse(doubleString);
-        } catch (Exception e) {
-            Log.i(TAG, "failed to parse '" + doubleString + "' with the locale format, try to parse with the US format");
-            format = NumberFormat.getInstance(Locale.US);
-            try {
-                number = format.parse(doubleString);
-            } catch (Exception ee) {
-                Log.i(TAG, "WTF: could not convert '" + doubleString + "' to a number, returning 0");
-            }
-
-        }
-        return number.doubleValue();
+        if (DEBUG) Log.i(TAG, "Could not convert '" + doubleString + "' to a number, returning 0");
+        return 0.0;
     }
 
     public static double mps2userUnit(double speed) {

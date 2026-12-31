@@ -452,23 +452,7 @@ typealias PathPoint = com.atrainingtracker.trainingtracker.geo.PathPoint
  * DataStore as a negative-set (`hidden_telemetry_charts`) keyed by enum `.name`, keeping all charts
  * visible by default on upgrade and preserving backwards-compatibility across ordering refinements.
  */
-enum class TelemetryChartKind {
-    SPEED_PACE,
-    SLOPE,
-    CADENCE,
-    POWER,
-    PEDAL_POWER_BALANCE,
-    HEART_RATE,
-    W_PRIME_BAL,
-    HRV_DFA_A1,
-    HRV_RMSSD,
-    VERTICAL_OSCILLATION,
-    GROUND_CONTACT_TIME,
-    STEP_LENGTH,
-    VERTICAL_RATIO,
-    GROUND_CONTACT_BALANCE,
-    TEMPERATURE
-}
+typealias TelemetryChartKind = com.atrainingtracker.trainingtracker.settings.TelemetryChartKind
 
 /**
  * Single telemetry sample for a named per-device source stream (REQ-PER-042.1).
