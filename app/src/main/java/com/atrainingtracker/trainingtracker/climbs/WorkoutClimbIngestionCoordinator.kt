@@ -19,10 +19,10 @@
 package com.atrainingtracker.trainingtracker.climbs
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.util.Log
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import kotlinx.coroutines.CoroutineDispatcher
@@ -131,8 +131,8 @@ object WorkoutClimbIngestionCoordinator {
         prefKey: String,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     ): Int = withContext(ioDispatcher) {
-        val prefs = resolveDefaultPrefs(context)
-        if (prefs?.getBoolean(prefKey, false) == true) return@withContext 0
+        val settingsStore = resolveSettingsStore(context)
+        if (settingsStore?.isClimbsWorkoutCleanupV2Completed() == true) return@withContext 0
 
         val purgedCount = try {
             val climbsDb = ClimbsDatabaseManager.getInstance(context)
@@ -145,7 +145,9 @@ object WorkoutClimbIngestionCoordinator {
             return@withContext 0
         }
 
-        finalizeMigrationFlag(context, prefs, prefKey, purgedCount)
+        finalizeMigrationFlag(context, prefKey, purgedCount) {
+            settingsStore?.setClimbsWorkoutCleanupV2Completed(true)
+        }
         purgedCount
     }
 
@@ -229,8 +231,8 @@ object WorkoutClimbIngestionCoordinator {
         prefKey: String,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     ): Int = withContext(ioDispatcher) {
-        val prefs = resolveDefaultPrefs(context)
-        if (prefs?.getBoolean(prefKey, false) == true) return@withContext 0
+        val settingsStore = resolveSettingsStore(context)
+        if (settingsStore?.isClimbsWorkoutDeduplicationV3Completed() == true) return@withContext 0
 
         val purgedCount = try {
             ClimbsDatabaseManager.getInstance(context).deduplicateExistingClimbs(thresholdMeters = DEDUP_THRESHOLD_M)
@@ -240,13 +242,15 @@ object WorkoutClimbIngestionCoordinator {
             return@withContext 0
         }
 
-        finalizeMigrationFlag(context, prefs, prefKey, purgedCount)
+        finalizeMigrationFlag(context, prefKey, purgedCount) {
+            settingsStore?.setClimbsWorkoutDeduplicationV3Completed(true)
+        }
         purgedCount
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun resolveDefaultPrefs(context: Context): SharedPreferences? = try {
-        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+    private fun resolveSettingsStore(context: Context): SettingsDataStore? = try {
+        SettingsDataStore.getInstance(context)
     } catch (e: Exception) {
         e.rethrowIfCancellation()
         null
@@ -255,16 +259,16 @@ object WorkoutClimbIngestionCoordinator {
     @Suppress("TooGenericExceptionCaught")
     private suspend fun finalizeMigrationFlag(
         context: Context,
-        prefs: SharedPreferences?,
         prefKey: String,
-        purgedCount: Int
+        purgedCount: Int,
+        markCompleted: suspend () -> Unit
     ) {
         try {
-            prefs?.edit()?.putBoolean(prefKey, true)?.apply()
+            markCompleted()
             if (purgedCount > 0) LiveClimbsRepository.getInstance(context).refreshClimbs()
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            Log.w(TAG, "Failed to finalize $prefKey preference", e)
+            Log.w(TAG, "Failed to finalize $prefKey completion flag", e)
         }
     }
 }

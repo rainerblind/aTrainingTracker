@@ -19,8 +19,11 @@
 package com.atrainingtracker.trainingtracker.settings
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
+import androidx.preference.PreferenceManager
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -56,7 +59,10 @@ private val Context.backingDataStore: DataStore<Preferences> by preferencesDataS
     name = "user_settings",
     scope = safeDataStoreScope(Dispatchers.IO, "SettingsDataStore"),
     produceMigrations = { context ->
-        listOf(TuningPreferencesDataStore.createPreferencesMigration(context))
+        listOf(
+            TuningPreferencesDataStore.createPreferencesMigration(context),
+            SettingsDataStore.createLegacyMaintenanceFlagsMigration(context)
+        )
     }
 )
 
@@ -225,6 +231,68 @@ class SettingsDataStore private constructor(
         // Historical MMP Power Peak Backfill Completion Flag (ATT-9720 / ATT-9911 / REQ-DAT-052.4)
         val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1 = booleanPreferencesKey("historical_power_peak_backfill_v1")
         val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V2 = booleanPreferencesKey("historical_power_peak_backfill_v2")
+        // Maintenance backfill/cleanup flags migrated from PreferenceManager (ATT-10157 / REQ-DAT-057.4)
+        val KEY_CLIMBS_WORKOUT_BACKFILL_V1 = booleanPreferencesKey("climbs_workout_backfill_v1")
+        val KEY_CLIMBS_WORKOUT_CLEANUP_V2 = booleanPreferencesKey("climbs_workout_cleanup_v2")
+        val KEY_CLIMBS_WORKOUT_DEDUPLICATION_V3 = booleanPreferencesKey("climbs_workout_deduplication_v3")
+        val KEY_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED =
+            booleanPreferencesKey("period_summaries_db_decommissioned_cleaned")
+
+        private val LEGACY_MAINTENANCE_FLAG_KEYS: List<Preferences.Key<Boolean>> = listOf(
+            KEY_CLIMBS_WORKOUT_BACKFILL_V1,
+            KEY_CLIMBS_WORKOUT_CLEANUP_V2,
+            KEY_CLIMBS_WORKOUT_DEDUPLICATION_V3,
+            KEY_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED
+        )
+
+        /**
+         * One-time [DataMigration] carrying over completed maintenance flags from legacy
+         * default [SharedPreferences] so upgraded installs never re-run completed backfills or
+         * disk cleanups (`REQ-DAT-057.4`, `coding_standards.md` §5.6).
+         */
+        @Suppress("DEPRECATION", "TooGenericExceptionCaught")
+        @VisibleForTesting
+        fun createLegacyMaintenanceFlagsMigration(
+            context: Context? = null,
+            sharedPreferencesProvider: (() -> SharedPreferences?)? = null
+        ): DataMigration<Preferences> {
+            val resolveSp: () -> SharedPreferences? = {
+                try {
+                    sharedPreferencesProvider?.invoke()
+                        ?: context?.let { PreferenceManager.getDefaultSharedPreferences(it.applicationContext ?: it) }
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            return object : DataMigration<Preferences> {
+                override suspend fun shouldMigrate(currentData: Preferences): Boolean {
+                    val sp = resolveSp() ?: return false
+                    return LEGACY_MAINTENANCE_FLAG_KEYS.any { key ->
+                        !currentData.contains(key) && sp.contains(key.name)
+                    }
+                }
+
+                override suspend fun migrate(currentData: Preferences): Preferences {
+                    val sp = resolveSp() ?: return currentData
+                    val mutable = currentData.toMutablePreferences()
+                    for (key in LEGACY_MAINTENANCE_FLAG_KEYS) {
+                        if (!mutable.contains(key) && sp.contains(key.name)) {
+                            mutable[key] = sp.getBoolean(key.name, false)
+                        }
+                    }
+                    return mutable.toPreferences()
+                }
+
+                override suspend fun cleanUp() {
+                    val sp = resolveSp() ?: return
+                    val keysToRemove = LEGACY_MAINTENANCE_FLAG_KEYS.filter { sp.contains(it.name) }
+                    if (keysToRemove.isEmpty()) return
+                    val editor = sp.edit()
+                    keysToRemove.forEach { editor.remove(it.name) }
+                    editor.apply()
+                }
+            }
+        }
         // MMP 2D Power-Duration Density Heatmap Toggle (ATT-9819 / REQ-REV-024.3, shared with ATT-9821; default ON)
         val KEY_MMP_DENSITY_HEATMAP_ENABLED = booleanPreferencesKey("mmp_density_heatmap_enabled")
         val KEY_HRV_TREND_SHOW_RESTING_HR = booleanPreferencesKey("hrv_trend_show_resting_hr")
@@ -1465,5 +1533,56 @@ class SettingsDataStore private constructor(
         .map { prefs -> MmpPrReferenceWindow.fromStoredName(prefs[KEY_MMP_PR_REFERENCE_WINDOW]) }
     suspend fun setMmpPrReferenceWindow(window: MmpPrReferenceWindow) {
         dataStore.edit { prefs -> prefs[KEY_MMP_PR_REFERENCE_WINDOW] = window.name }
+    }
+
+    /** Returns whether historical workout climb backfill v1 has completed (`REQ-DAT-057.4`). */
+    suspend fun isClimbsWorkoutBackfillV1Completed(): Boolean =
+        readBooleanFlag(KEY_CLIMBS_WORKOUT_BACKFILL_V1)
+
+    /** Persists completion status of historical workout climb backfill v1 (`REQ-DAT-057.4`). */
+    suspend fun setClimbsWorkoutBackfillV1Completed(completed: Boolean) =
+        writeBooleanFlag(KEY_CLIMBS_WORKOUT_BACKFILL_V1, completed)
+
+    /** Returns whether corrupted workout climb cleanup v2 has completed (`REQ-DAT-057.4`). */
+    suspend fun isClimbsWorkoutCleanupV2Completed(): Boolean =
+        readBooleanFlag(KEY_CLIMBS_WORKOUT_CLEANUP_V2)
+
+    /** Persists completion status of corrupted workout climb cleanup v2 (`REQ-DAT-057.4`). */
+    suspend fun setClimbsWorkoutCleanupV2Completed(completed: Boolean) =
+        writeBooleanFlag(KEY_CLIMBS_WORKOUT_CLEANUP_V2, completed)
+
+    /** Returns whether historical workout climb deduplication v3 has completed (`REQ-DAT-057.4`). */
+    suspend fun isClimbsWorkoutDeduplicationV3Completed(): Boolean =
+        readBooleanFlag(KEY_CLIMBS_WORKOUT_DEDUPLICATION_V3)
+
+    /** Persists completion status of historical workout climb deduplication v3 (`REQ-DAT-057.4`). */
+    suspend fun setClimbsWorkoutDeduplicationV3Completed(completed: Boolean) =
+        writeBooleanFlag(KEY_CLIMBS_WORKOUT_DEDUPLICATION_V3, completed)
+
+    /** Returns whether obsolete `PeriodSummaries*` DB files have been cleaned (`REQ-DAT-057.4`). */
+    suspend fun isPeriodSummariesDbDecommissionedCleaned(): Boolean =
+        readBooleanFlag(KEY_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED)
+
+    /** Persists whether obsolete `PeriodSummaries*` DB files have been cleaned (`REQ-DAT-057.4`). */
+    suspend fun setPeriodSummariesDbDecommissionedCleaned(completed: Boolean) =
+        writeBooleanFlag(KEY_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED, completed)
+
+    /** Synchronous wrapper for Java/background startup checks of `PeriodSummaries*` cleanup (`REQ-DAT-057.4`). */
+    fun isPeriodSummariesDbDecommissionedCleanedBlocking(): Boolean = runCatching {
+        kotlinx.coroutines.runBlocking { isPeriodSummariesDbDecommissionedCleaned() }
+    }.getOrDefault(false)
+
+    /** Synchronous wrapper persisting `PeriodSummaries*` cleanup completion (`REQ-DAT-057.4`). */
+    fun setPeriodSummariesDbDecommissionedCleanedBlocking(completed: Boolean) {
+        runCatching {
+            kotlinx.coroutines.runBlocking { setPeriodSummariesDbDecommissionedCleaned(completed) }
+        }
+    }
+
+    private suspend fun readBooleanFlag(key: Preferences.Key<Boolean>): Boolean =
+        dataStore.data.catch { emit(emptyPreferences()) }.first()[key] ?: false
+
+    private suspend fun writeBooleanFlag(key: Preferences.Key<Boolean>, value: Boolean) {
+        dataStore.edit { prefs -> prefs[key] = value }
     }
 }

@@ -992,6 +992,83 @@ class RoutesDatabaseManager private constructor(context: Context) {
         )
     }
 
+    /** Returns IDs of all routes currently linked to [clusterId] (`REQ-STB-066.1.1`). */
+    fun getRouteIdsForCluster(clusterId: Long): List<Long> {
+        val ids = mutableListOf<Long>()
+        getDatabase().query(
+            RouteContract.TABLE_ROUTES,
+            arrayOf(RouteContract.COLUMN_ID),
+            "${RouteContract.COLUMN_CLUSTER_ID} = ?",
+            arrayOf(clusterId.toString()),
+            null, null, null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                ids.add(cursor.getLong(0))
+            }
+        }
+        return ids
+    }
+
+    /**
+     * Returns `(routeId -> clusterId)` for all routes currently linked to a positive cluster ID
+     * (`REQ-STB-066.1.1`).
+     */
+    fun getAllClusteredRouteLinks(): Map<Long, Long> {
+        val links = LinkedHashMap<Long, Long>()
+        val cCol = RouteContract.COLUMN_CLUSTER_ID
+        getDatabase().query(
+            RouteContract.TABLE_ROUTES,
+            arrayOf(RouteContract.COLUMN_ID, cCol),
+            "$cCol IS NOT NULL AND $cCol > 0",
+            null, null, null, null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                links[cursor.getLong(0)] = cursor.getLong(1)
+            }
+        }
+        return links
+    }
+
+    /** Clears `cluster_id` to `-1` for all clustered routes (`REQ-STB-066.1.1`). */
+    fun clearAllClusterLinks(): Int {
+        val cCol = RouteContract.COLUMN_CLUSTER_ID
+        val values = ContentValues().apply { put(cCol, -1L) }
+        return getDatabase().update(
+            RouteContract.TABLE_ROUTES,
+            values,
+            "$cCol IS NOT NULL AND $cCol != -1",
+            null
+        )
+    }
+
+    /** Reassigns specific [routeIds] to [targetId] in `<= 500`-arg chunks (`REQ-STB-066.1.1`). */
+    fun reassignRoutesToCluster(routeIds: List<Long>, targetId: Long): Int {
+        if (routeIds.isEmpty()) return 0
+        val db = getDatabase()
+        val values = ContentValues().apply { put(RouteContract.COLUMN_CLUSTER_ID, targetId) }
+        var updated = 0
+        for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(routeIds)) {
+            val placeholders = SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)
+            updated += db.update(
+                RouteContract.TABLE_ROUTES,
+                values,
+                "${RouteContract.COLUMN_ID} IN ($placeholders)",
+                chunkArgs
+            )
+        }
+        return updated
+    }
+
+    /** Restores exact `(routeId -> clusterId)` links after a failed downstream commit (`REQ-STB-066.1.1`). */
+    fun restoreRouteClusterLinks(links: Map<Long, Long>): Int {
+        if (links.isEmpty()) return 0
+        var restored = 0
+        for ((clusterId, entries) in links.entries.groupBy { it.value }) {
+            restored += reassignRoutesToCluster(entries.map { it.key }, clusterId)
+        }
+        return restored
+    }
+
     /**
      * Deletes a route by its internal database ID.
      */

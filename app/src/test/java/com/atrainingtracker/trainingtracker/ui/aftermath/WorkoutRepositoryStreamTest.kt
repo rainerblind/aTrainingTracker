@@ -1,5 +1,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
+import com.atrainingtracker.trainingtracker.repositories.WorkoutDataMapper
+
 import android.app.Application
 import android.content.Context
 import android.content.IntentFilter

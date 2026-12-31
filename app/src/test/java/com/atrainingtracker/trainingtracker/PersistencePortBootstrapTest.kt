@@ -28,7 +28,7 @@ import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.PersistencePortBootstrap
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject

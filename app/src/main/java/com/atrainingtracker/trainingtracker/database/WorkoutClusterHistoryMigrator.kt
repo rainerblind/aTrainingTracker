@@ -165,7 +165,7 @@ internal object WorkoutClusterHistoryMigrator {
         }
         val tempToReal = HashMap<Long, Long>(state.clusters.size)
         inCommitTx(run.engine, { run.routesPort.runInTransaction(it) }) {
-            run.engine.deleteAllClustersSync()
+            run.engine.deleteAllClustersInTransaction()
             state.clusters.forEach { cluster ->
                 val id = run.engine.insertClusterSync(cluster.copy(id = 0L, hitCount = 0, previewPaths = emptyList()))
                 check(id > 0L) { "Failed to insert recalculated cluster '${cluster.name}'" }

@@ -1570,11 +1570,7 @@ public class TrainingApplication extends Application {
         if (com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager.hasPendingEquipmentReconciliation(this)) {
             com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager.reconcileEquipmentDuplicatesAsync(this);
         }
-        if (cSharedPreferences != null && !cSharedPreferences.getBoolean(
-                com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED,
-                false)) {
-            com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.cleanupObsoletePeriodDatabasesAsync(this);
-        }
+        com.atrainingtracker.trainingtracker.repositories.PeriodsRepository.cleanupObsoletePeriodDatabasesAsync(this);
     }
 
     private static final String SP_MIGRATION_WORKOUT_CLUSTERS = "migration_workout_clusters_v2";

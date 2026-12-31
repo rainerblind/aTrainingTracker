@@ -16,6 +16,10 @@ import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import java.io.File
 import java.io.FileOutputStream
 import java.util.TreeMap
+import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Manages asynchronous, idempotent backfills of legacy SQLite database columns
@@ -59,6 +63,20 @@ object DatabaseBackfillManager {
     private var powerPeakBackfillRequestGeneration: Long = 0L
     private var isEquipmentReconciliationRunning: Boolean = false
     private var equipmentReconciliationGeneration: Long = 0L
+
+    @Volatile
+    private var equipmentReconcileExecutorOverride: Executor? = null
+
+    private val defaultEquipmentReconcileExecutor: ExecutorService by lazy {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "EquipmentReconcileBackfill").apply { isDaemon = true }
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun setEquipmentReconcileExecutorForTesting(executor: Executor?) {
+        equipmentReconcileExecutorOverride = executor
+    }
 
     private const val POWER_PEAK_SENSORS_SQL =
         "'POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M'"
@@ -326,15 +344,27 @@ object DatabaseBackfillManager {
         return totalPruned
     }
 
-    /** Dispatches pending equipment reconciliation off the main thread (`REQ-STB-048.3`, `Rule 81`). */
+    /**
+     * Dispatches pending equipment reconciliation onto the managed daemon executor
+     * (`REQ-STB-048.3`, `REQ-STB-066.4.1`).
+     */
     @JvmStatic
+    @Suppress("TooGenericExceptionCaught")
     fun reconcileEquipmentDuplicatesAsync(context: Context) {
         val appContext = context.applicationContext ?: context
         if (!hasPendingEquipmentReconciliation(appContext)) return
-        Thread({
-            try { reconcileEquipmentDuplicatesIfPending(appContext) }
-            catch (e: Exception) { Log.w(TAG, "Background equipment reconciliation failed", e) }
-        }, "EquipmentReconcileBackfill").apply { isDaemon = true }.start()
+        val executor: Executor = equipmentReconcileExecutorOverride ?: defaultEquipmentReconcileExecutor
+        try {
+            executor.execute {
+                try {
+                    reconcileEquipmentDuplicatesIfPending(appContext)
+                } catch (e: Exception) {
+                    runCatching { Log.w(TAG, "Background equipment reconciliation failed", e) }
+                }
+            }
+        } catch (e: RejectedExecutionException) {
+            runCatching { Log.w(TAG, "Equipment reconciliation executor rejected task", e) }
+        }
     }
 
     private fun queryCount(db: SQLiteDatabase, table: String, selection: String): Int {

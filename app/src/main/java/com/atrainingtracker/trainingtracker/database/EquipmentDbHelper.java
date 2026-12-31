@@ -285,14 +285,14 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
             values.put(RETIRED, isRetired ? 1 : 0);
             db.update(EQUIPMENT, values, C_ID + "=?", new String[]{String.valueOf(id)});
 
-            // Query existing wheel positions to preserve them for untouched sensors during equipment updates
+            // Query existing wheel positions; propagate read errors so tx rolls back instead of wiping positions (REQ-STB-066.3.1)
             java.util.Map<Long, WheelPosition> existingPositions = new java.util.HashMap<>();
-            try {
-                try (Cursor cursor = db.query(LINKS, new String[]{ANT_DEVICE_ID, WHEEL_POSITION},
-                        EQUIPMENT_ID + "=?", new String[]{String.valueOf(id)}, null, null, null)) {
-                    if (cursor != null && cursor.moveToFirst()) {
-                        int devCol = cursor.getColumnIndex(ANT_DEVICE_ID);
-                        int posCol = cursor.getColumnIndex(WHEEL_POSITION);
+            try (Cursor cursor = db.query(LINKS, new String[]{ANT_DEVICE_ID, WHEEL_POSITION},
+                    EQUIPMENT_ID + "=?", new String[]{String.valueOf(id)}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int devCol = cursor.getColumnIndex(ANT_DEVICE_ID);
+                    int posCol = cursor.getColumnIndex(WHEEL_POSITION);
+                    if (devCol != -1) {
                         do {
                             long devId = cursor.getLong(devCol);
                             WheelPosition pos = (posCol != -1 && !cursor.isNull(posCol))
@@ -302,9 +302,6 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                         } while (cursor.moveToNext());
                     }
                 }
-            } catch (Throwable t) {
-                // Graceful fallback when links table is not yet migrated or in unit tests with unmocked query
-                if (DEBUG) Log.d(TAG, "Could not query existing positions in updateEquipment: " + t.getMessage());
             }
 
             // 2. Clear existing links for this equipment
@@ -1076,14 +1073,14 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
 
         db.beginTransaction();
         try {
-            // Query existing wheel positions inside the transaction to preserve them atomically (REQ-SEN-029, REQ-STB-047.3)
+            // Query existing wheel positions inside tx; propagate read errors to abort/rollback instead of wiping (REQ-STB-066.3.1)
             java.util.Map<Long, WheelPosition> existingPositions = new java.util.HashMap<>();
-            try {
-                try (Cursor cursor = db.query(LINKS, new String[]{EQUIPMENT_ID, WHEEL_POSITION},
-                        ANT_DEVICE_ID + "=?", new String[]{String.valueOf(antDeviceId)}, null, null, null)) {
-                    if (cursor != null && cursor.moveToFirst()) {
-                        int eqCol = cursor.getColumnIndex(EQUIPMENT_ID);
-                        int posCol = cursor.getColumnIndex(WHEEL_POSITION);
+            try (Cursor cursor = db.query(LINKS, new String[]{EQUIPMENT_ID, WHEEL_POSITION},
+                    ANT_DEVICE_ID + "=?", new String[]{String.valueOf(antDeviceId)}, null, null, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    int eqCol = cursor.getColumnIndex(EQUIPMENT_ID);
+                    int posCol = cursor.getColumnIndex(WHEEL_POSITION);
+                    if (eqCol != -1) {
                         do {
                             long eqId = cursor.getLong(eqCol);
                             WheelPosition pos = (posCol != -1 && !cursor.isNull(posCol))
@@ -1093,9 +1090,6 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                         } while (cursor.moveToNext());
                     }
                 }
-            } catch (Throwable t) {
-                // Graceful fallback when links table is not yet migrated or in unit tests with unmocked query
-                if (DEBUG) Log.d(TAG, "Could not query existing positions in setEquipmentLinks: " + t.getMessage());
             }
 
             // first of all, delete all existing links

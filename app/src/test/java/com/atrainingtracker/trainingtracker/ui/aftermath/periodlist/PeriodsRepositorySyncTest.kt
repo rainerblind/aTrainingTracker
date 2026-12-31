@@ -15,6 +15,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.periodlist
 
+import com.atrainingtracker.trainingtracker.repositories.toPeriodProjectionKey
+
 import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase

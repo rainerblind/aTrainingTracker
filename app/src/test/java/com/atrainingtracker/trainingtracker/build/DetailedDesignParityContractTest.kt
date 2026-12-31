@@ -249,8 +249,8 @@ class DetailedDesignParityContractTest {
 
     private fun assertWorkoutSymbols(workoutDesign: String) {
         val workoutMembers = collectDeclaredMembers(
-            "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository",
-            "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository\$Companion"
+            "com.atrainingtracker.trainingtracker.repositories.WorkoutRepository",
+            "com.atrainingtracker.trainingtracker.repositories.WorkoutRepository\$Companion"
         )
         val workoutSymbols = listOf(
             "INSTANCE", "getInstance", "resetForTesting", "discoverNamedSourceColumns",

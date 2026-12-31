@@ -27,9 +27,9 @@ import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterReconciler
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSummaryRowDto
 import com.atrainingtracker.trainingtracker.geo.PathPoint
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import java.util.Locale
 
@@ -61,7 +61,7 @@ internal object WorkoutClusterPreviewQueryHelper {
             if (!cursor.moveToFirst()) return emptyList()
             val snapshots = mutableListOf<WorkoutDataMapper.RawCursorSnapshot>()
             do {
-                snapshots.add(mapper.readCursorSnapshot(cursor))
+                snapshots.add(mapper.readRowSnapshot(WorkoutSummaryRowDto.fromCursor(cursor)))
             } while (cursor.moveToNext())
             val batchMetadata = batchMetadataLoader.loadForSnapshots(snapshots)
             for (snapshot in snapshots) {

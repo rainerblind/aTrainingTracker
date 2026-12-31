@@ -40,6 +40,8 @@ interface ClusterStoragePort {
     fun updateClusterSync(cluster: WorkoutCluster)
     fun deleteClusterSync(id: Long)
     fun deleteAllClustersSync()
+    fun deleteClusterRowInTransaction(id: Long) = deleteClusterSync(id)
+    fun deleteAllClustersInTransaction() = deleteAllClustersSync()
     fun isNameTaken(name: String, excludeId: Long = -1L): Boolean
     fun <T> runInTransaction(block: () -> T): T
     fun getWorkoutExtremaValue(workoutId: Long, sensorType: SensorType, extremaType: ExtremaType): Double?
@@ -73,6 +75,32 @@ interface ClusterRoutesPort {
     fun getAllRoutesFromDb(): List<RouteWithPath>
     fun updateRouteSummarySync(summary: RouteSummary): Int
     fun reassignClusterRoutes(sourceId: Long, targetId: Long): Int
+    fun clearClusterLink(clusterId: Long): Int = reassignClusterRoutes(clusterId, -1L)
+    fun getRouteIdsForCluster(clusterId: Long): List<Long> =
+        getAllRoutesFromDb().filter { it.summary.clusterId == clusterId }.map { it.summary.id }
+    fun reassignRoutesToCluster(routeIds: List<Long>, targetId: Long): Int {
+        if (routeIds.isEmpty()) return 0
+        val idSet = routeIds.toHashSet()
+        var updated = 0
+        for (route in getAllRoutesFromDb()) {
+            if (route.summary.id in idSet) {
+                updated += updateRouteSummarySync(route.summary.copy(clusterId = targetId))
+            }
+        }
+        return updated
+    }
+    fun getAllClusteredRouteLinks(): Map<Long, Long> =
+        getAllRoutesFromDb().filter { it.summary.clusterId > 0L }.associate { it.summary.id to it.summary.clusterId }
+    fun clearAllClusterLinks(): Int =
+        reassignRoutesToCluster(getAllClusteredRouteLinks().keys.toList(), -1L)
+    fun restoreRouteClusterLinks(links: Map<Long, Long>): Int {
+        if (links.isEmpty()) return 0
+        var restored = 0
+        for ((clusterId, entries) in links.entries.groupBy { it.value }) {
+            restored += reassignRoutesToCluster(entries.map { it.key }, clusterId)
+        }
+        return restored
+    }
     fun runInTransaction(block: () -> Unit)
 }
 
@@ -90,8 +118,16 @@ internal class DirectSqliteClusterStoragePort(context: Context) : ClusterStorage
     override fun getClusterByName(name: String): WorkoutCluster? = clusterDb.getClusterByName(name)
     override fun insertCluster(cluster: WorkoutCluster): Long = clusterDb.insertCluster(cluster)
     override fun updateClusterSync(cluster: WorkoutCluster) = clusterDb.updateCluster(cluster)
-    override fun deleteClusterSync(id: Long) = clusterDb.deleteCluster(id)
-    override fun deleteAllClustersSync() = clusterDb.deleteAllClusters()
+    override fun deleteClusterRowInTransaction(id: Long) = clusterDb.deleteCluster(id)
+    override fun deleteAllClustersInTransaction() = clusterDb.deleteAllClusters()
+
+    override fun deleteClusterSync(id: Long) {
+        ClusterCrossDbDeleteHelper.deleteClusterReferencingFirst(appContext, clusterDb, id)
+    }
+
+    override fun deleteAllClustersSync() {
+        ClusterCrossDbDeleteHelper.deleteAllClustersReferencingFirst(appContext, clusterDb)
+    }
     override fun isNameTaken(name: String, excludeId: Long): Boolean = clusterDb.isNameTaken(name, excludeId)
 
     override fun <T> runInTransaction(block: () -> T): T =
@@ -134,6 +170,16 @@ internal class DirectSqliteClusterRoutesPort(context: Context) : ClusterRoutesPo
     override fun updateRouteSummarySync(summary: RouteSummary) = routesDb.updateRouteSummary(summary)
     override fun reassignClusterRoutes(sourceId: Long, targetId: Long) =
         routesDb.reassignClusterRoutes(sourceId, targetId)
+    override fun clearClusterLink(clusterId: Long) = routesDb.clearClusterLink(clusterId)
+    override fun getRouteIdsForCluster(clusterId: Long): List<Long> =
+        routesDb.getRouteIdsForCluster(clusterId)
+    override fun reassignRoutesToCluster(routeIds: List<Long>, targetId: Long): Int =
+        routesDb.reassignRoutesToCluster(routeIds, targetId)
+    override fun getAllClusteredRouteLinks(): Map<Long, Long> =
+        routesDb.getAllClusteredRouteLinks()
+    override fun clearAllClusterLinks(): Int = routesDb.clearAllClusterLinks()
+    override fun restoreRouteClusterLinks(links: Map<Long, Long>): Int =
+        routesDb.restoreRouteClusterLinks(links)
 
     override fun runInTransaction(block: () -> Unit) {
         routesDb.getDatabase().inTransaction { block() }

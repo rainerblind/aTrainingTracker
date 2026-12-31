@@ -16,15 +16,18 @@
  * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
  */
 
-package com.atrainingtracker.trainingtracker.ui.aftermath
+package com.atrainingtracker.trainingtracker.repositories
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.util.Log
 import com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
-import com.atrainingtracker.trainingtracker.database.WorkoutPowerOutlierQueries
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesRepositoryDao
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,13 +37,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * UI-layer repository orchestration helper for MMP PR benchmark mutations, workout-level power
- * outlier overrides, and background backfills (`REQ-DAT-052.4`, `REQ-DAT-053.2`, `.3`, `.7`,
- * `ATT-9817`, `ATT-10641`).
+ * Repository orchestration helper for MMP PR benchmark mutations, workout-level power outlier
+ * overrides, and background backfills (`REQ-DAT-052.4`, `REQ-DAT-053.2`, `.3`, `.7`, `REQ-DAT-057.3`).
  *
- * Extracted into `ui/aftermath/` to keep `WorkoutMmpBenchmarkQueries` and
- * `WorkoutPowerOutlierQueries` strictly DB-only (`REQ-PRO-050.5`, zero `database -> ui` imports)
- * while keeping `WorkoutRepository.kt` below its ratcheted LoC ceiling (`5,117` LoC).
+ * Encapsulates SQLite operations behind [WorkoutSummariesRepositoryDao] with injectable
+ * [CoroutineDispatcher]s and zero raw `SQLiteDatabase` exposure.
  */
 internal object WorkoutMmpRepositoryHelper {
 
@@ -50,15 +51,15 @@ internal object WorkoutMmpRepositoryHelper {
         scope: CoroutineScope,
         context: Context,
         allWorkoutsFlow: MutableStateFlow<List<WorkoutData>>,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
         onBenchmarksUpdated: () -> Unit
-    ): Job = scope.launch(Dispatchers.IO) {
+    ): Job = scope.launch(ioDispatcher) {
         try {
             DatabaseBackfillManager.backfillHistoricalPowerPeaksIfPending(
                 context,
                 onBenchmarksUpdated
             )
-            // REQ-DAT-053.7 (ATT-10641): Run idempotent outlier backfill sequentially right after peak backfill
-            // even when KEY_HISTORICAL_POWER_PEAK_BACKFILL_V2 is already completed on upgraded devices.
+            // REQ-DAT-053.7 (ATT-10641): Run idempotent outlier backfill sequentially after peak backfill.
             DatabaseBackfillManager.backfillHistoricalPowerOutliersIfPending(context) { excludedIds ->
                 syncAutoExcludedHardOutliersInMemory(allWorkoutsFlow, excludedIds)
                 onBenchmarksUpdated()
@@ -71,7 +72,7 @@ internal object WorkoutMmpRepositoryHelper {
             }
         } catch (ce: CancellationException) {
             throw ce
-        } catch (e: android.database.sqlite.SQLiteException) {
+        } catch (e: SQLiteException) {
             runCatching { Log.w(TAG, "SQLite error triggering historical power peak/outlier backfill", e) }
         } catch (e: IllegalStateException) {
             runCatching { Log.w(TAG, "State error triggering historical power peak/outlier backfill", e) }
@@ -99,15 +100,15 @@ internal object WorkoutMmpRepositoryHelper {
     }
 
     suspend fun setWorkoutExcludedFromPrs(
-        summariesDbProvider: () -> SQLiteDatabase?,
+        summariesDao: WorkoutSummariesRepositoryDao,
         allWorkoutsFlow: MutableStateFlow<List<WorkoutData>>,
         onEmitMutation: (WorkoutMutationEvent) -> Unit,
         workoutId: Long,
-        excluded: Boolean
-    ): Boolean = withContext(Dispatchers.IO) {
+        excluded: Boolean,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ): Boolean = withContext(ioDispatcher) {
         val targetState = if (excluded) PowerOutlierState.USER_EXCLUDED else PowerOutlierState.USER_INCLUDED
-        val updated = WorkoutPowerOutlierQueries.setWorkoutExcludedAndOutlierState(
-            summariesDb = summariesDbProvider(),
+        val updated = summariesDao.setWorkoutExcludedAndOutlierState(
             workoutId = workoutId,
             excluded = excluded,
             state = targetState
@@ -128,15 +129,13 @@ internal object WorkoutMmpRepositoryHelper {
     }
 
     suspend fun dismissSoftPowerAnomaly(
-        summariesDbProvider: () -> SQLiteDatabase?,
+        summariesDao: WorkoutSummariesRepositoryDao,
         allWorkoutsFlow: MutableStateFlow<List<WorkoutData>>,
         onEmitMutation: (WorkoutMutationEvent) -> Unit,
-        workoutId: Long
-    ): Boolean = withContext(Dispatchers.IO) {
-        val updated = WorkoutPowerOutlierQueries.setUserDismissedSoftAnomaly(
-            summariesDb = summariesDbProvider(),
-            workoutId = workoutId
-        ) > 0
+        workoutId: Long,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    ): Boolean = withContext(ioDispatcher) {
+        val updated = summariesDao.setUserDismissedSoftAnomaly(workoutId) > 0
         if (updated) {
             allWorkoutsFlow.update { list ->
                 list.map { item ->
@@ -153,15 +152,12 @@ internal object WorkoutMmpRepositoryHelper {
     }
 
     fun applyHardPowerOutlierIfNotOverridden(
-        summariesDbProvider: () -> SQLiteDatabase?,
+        summariesDao: WorkoutSummariesRepositoryDao,
         allWorkoutsFlow: MutableStateFlow<List<WorkoutData>>,
         onEmitMutation: (WorkoutMutationEvent) -> Unit,
         workoutId: Long
     ): Boolean {
-        val updated = WorkoutPowerOutlierQueries.applyAutoHardOutlierExclusionIfNotOverridden(
-            summariesDb = summariesDbProvider(),
-            workoutId = workoutId
-        )
+        val updated = summariesDao.applyAutoHardOutlierExclusionIfNotOverridden(workoutId)
         if (updated) {
             syncAutoExcludedHardOutliersInMemory(allWorkoutsFlow, listOf(workoutId))
             onEmitMutation(WorkoutMutationEvent.Finalized(workoutId))

@@ -232,10 +232,10 @@ class WorkoutRepositoryConcurrencyTest {
         every {
             mockSummariesManager.queryWorkoutById(
                 eq(101L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } answers {
-            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             MockCursorFactory.create(columns, listOf(rowUnfinished)).use { c ->
                 if (c.moveToFirst()) mapper.map(c) else null
             }
@@ -255,7 +255,7 @@ class WorkoutRepositoryConcurrencyTest {
         every {
             mockSummariesManager.queryWorkoutById(
                 eq(101L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } answers {
             val pass = passCounter.incrementAndGet()
@@ -266,7 +266,7 @@ class WorkoutRepositoryConcurrencyTest {
             } else {
                 MockCursorFactory.create(columns, listOf(createSampleRow(101L, name = "Finalized Session", finished = 1, clusterId = 15L)))
             }
-            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             cursor.use { c -> if (c.moveToFirst()) mapper.map(c) else null }
         }
 
@@ -410,10 +410,10 @@ class WorkoutRepositoryConcurrencyTest {
         every {
             mockSummariesManager.queryWorkoutById(
                 eq(10L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } answers {
-            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             MockCursorFactory.create(columns, listOf(row10)).use { c ->
                 if (c.moveToFirst()) mapper.map(c) else null
             }
@@ -431,7 +431,7 @@ class WorkoutRepositoryConcurrencyTest {
         assertEquals("Updated Pure Name", updated!!.workoutName)
 
         // Verify zero DB queries or launches were triggered for the cached update
-        verify(exactly = 0) { mockSummariesManager.queryWorkoutById(eq(10L), any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()) }
+        verify(exactly = 0) { mockSummariesManager.queryWorkoutById(eq(10L), any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()) }
     }
 
     /**

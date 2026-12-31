@@ -33,7 +33,6 @@ import com.atrainingtracker.trainingtracker.physiology.WorkoutThresholds
 import com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 
 /**
@@ -177,7 +176,7 @@ internal object TrainingLoadThresholdResolver {
             oldWorkout.rpe == editedWorkout.rpe &&
             oldWorkout.bSportType == editedWorkout.bSportType &&
             oldWorkout.sportId == editedWorkout.sportId
-        if (loadInputsUnchanged) return oldWorkout?.trainingLoad
+        if (loadInputsUnchanged) return oldWorkout.trainingLoad
 
         val startTimeS = oldWorkout?.startTimeS ?: editedWorkout.startTimeS
         val activeTimeSec = oldWorkout?.activeTimeSec ?: editedWorkout.activeTimeSec

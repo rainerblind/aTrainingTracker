@@ -19,9 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import android.app.Application
-import android.content.Context
 import android.content.IntentFilter
-import android.content.SharedPreferences
 import android.database.MatrixCursor
 import android.database.sqlite.SQLiteDatabase
 import android.provider.BaseColumns
@@ -30,12 +28,13 @@ import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
 import androidx.core.content.ContextCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
-import androidx.preference.PreferenceManager
 import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.google.android.gms.maps.model.LatLng
@@ -71,10 +70,10 @@ class WorkoutHistoricalClimbBackfillTest {
     private val mockSummariesDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
     private val mockSamplesDb = mockk<WorkoutSamplesDatabaseManager>(relaxed = true)
     private val mockClimbsDb = mockk<ClimbsDatabaseManager>(relaxed = true)
+    private val mockElevationCache = mockk<ElevationCacheDatabaseManager>(relaxed = true)
     private val mockLiveClimbsRepo = mockk<LiveClimbsRepository>(relaxed = true)
     private val mockSqliteDb = mockk<SQLiteDatabase>(relaxed = true)
-    private val mockPrefs = mockk<SharedPreferences>(relaxed = true)
-    private val mockEditor = mockk<SharedPreferences.Editor>(relaxed = true)
+    private val mockSettingsStore = mockk<SettingsDataStore>(relaxed = true)
     private lateinit var repository: WorkoutRepository
 
     @Before
@@ -90,6 +89,7 @@ class WorkoutHistoricalClimbBackfillTest {
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
 
         mockkConstructor(IntentFilter::class)
@@ -104,14 +104,11 @@ class WorkoutHistoricalClimbBackfillTest {
 
         every { mockApplication.applicationContext } returns mockApplication
 
-        mockkStatic(PreferenceManager::class)
-        every { PreferenceManager.getDefaultSharedPreferences(any<Context>()) } returns mockPrefs
-        every { mockPrefs.edit() } returns mockEditor
-        every { mockEditor.putBoolean(any(), any()) } returns mockEditor
         // Default to true during setUp so init's background launch doesn't race
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) } returns true
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_CLEANUP_V2, false) } returns true
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3, false) } returns true
+        coEvery { mockSettingsStore.isClimbsWorkoutBackfillV1Completed() } returns true
+        coEvery { mockSettingsStore.isClimbsWorkoutCleanupV2Completed() } returns true
+        coEvery { mockSettingsStore.isClimbsWorkoutDeduplicationV3Completed() } returns true
+        SettingsDataStore.setInstanceForTesting(mockSettingsStore)
 
         mockkStatic(WorkoutSummariesDatabaseManager::class)
         every { WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
@@ -122,6 +119,8 @@ class WorkoutHistoricalClimbBackfillTest {
         every { WorkoutSamplesDatabaseManager.getInstance(any()) } returns mockSamplesDb
 
         ClimbsDatabaseManager.resetForTesting(mockClimbsDb)
+        ElevationCacheDatabaseManager.resetForTesting(mockElevationCache)
+        every { mockElevationCache.getElevation(any(), any(), any()) } returns null
         LiveClimbsRepository.resetForTesting(mockLiveClimbsRepo)
 
         // Inject unconfinedIoDispatcher so init's triggerHistoricalClimbBackfillIfPending() completes
@@ -141,7 +140,9 @@ class WorkoutHistoricalClimbBackfillTest {
         ArchTaskExecutor.getInstance().setDelegate(null)
         Dispatchers.resetMain()
         WorkoutRepository.resetForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
         ClimbsDatabaseManager.resetForTesting(null)
+        ElevationCacheDatabaseManager.resetForTesting(null)
         LiveClimbsRepository.resetForTesting(null)
         unmockkAll()
     }
@@ -149,7 +150,7 @@ class WorkoutHistoricalClimbBackfillTest {
     @Test
     fun testBackfillHistoricalClimbs_whenNotYetRun_processesCandidatesAndSetsFlag() = runBlocking {
         // Flag unset for this test run
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) } returns false
+        coEvery { mockSettingsStore.isClimbsWorkoutBackfillV1Completed() } returns false
 
         // 2 outdoor candidate workouts in cursor
         val cursor = MatrixCursor(arrayOf(BaseColumns._ID)).apply {
@@ -201,9 +202,8 @@ class WorkoutHistoricalClimbBackfillTest {
             )
         }
 
-        verify(exactly = 1) {
-            mockEditor.putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, true)
-            mockEditor.apply()
+        coVerify(exactly = 1) {
+            mockSettingsStore.setClimbsWorkoutBackfillV1Completed(true)
         }
 
         coVerify(atLeast = 1) {
@@ -214,7 +214,7 @@ class WorkoutHistoricalClimbBackfillTest {
     @Test
     fun testBackfillHistoricalClimbs_whenAlreadyRun_isIdempotentNoOp() = runBlocking {
         // Flag already set to true
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) } returns true
+        coEvery { mockSettingsStore.isClimbsWorkoutBackfillV1Completed() } returns true
 
         val resultCount = repository.backfillHistoricalClimbs()
 
@@ -232,7 +232,7 @@ class WorkoutHistoricalClimbBackfillTest {
     @Tst("TST-CLM-012.2")
     fun testCleanupCorruptedWorkoutClimbs_purgesCorruptedEntriesAndSetsFlag() = runBlocking {
         // REQ-CLM-009.3 / REQ-CLM-012.2 / TST-CLM-009.3 / TST-CLM-012.2
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_CLEANUP_V2, false) } returns false
+        coEvery { mockSettingsStore.isClimbsWorkoutCleanupV2Completed() } returns false
 
         // 4 climbs:
         // 1. Corrupted workout climb (routeId = null, avgGrade = 104.6%) -> deleted via metadata
@@ -314,9 +314,8 @@ class WorkoutHistoricalClimbBackfillTest {
         coVerify(exactly = 0) { mockClimbsDb.getAllClimbs() }
         coVerify(exactly = 0) { mockClimbsDb.deleteClimb(any()) }
         coVerify(exactly = 1) { mockClimbsDb.deleteClimbsByIds(match { it.toList() == listOf(101L, 102L) }) }
-        verify(exactly = 1) {
-            mockEditor.putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_CLEANUP_V2, true)
-            mockEditor.apply()
+        coVerify(exactly = 1) {
+            mockSettingsStore.setClimbsWorkoutCleanupV2Completed(true)
         }
         coVerify(atLeast = 1) { mockLiveClimbsRepo.refreshClimbs() }
     }
@@ -324,7 +323,7 @@ class WorkoutHistoricalClimbBackfillTest {
     @Test
     fun testDeduplicateHistoricalClimbs_purgesDuplicatesAndSetsFlag() = runBlocking {
         // REQ-CLM-011.2 / TST-CLM-011.2
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3, false) } returns false
+        coEvery { mockSettingsStore.isClimbsWorkoutDeduplicationV3Completed() } returns false
         coEvery { mockClimbsDb.deduplicateExistingClimbs(any()) } returns 3
         coEvery { mockLiveClimbsRepo.refreshClimbs() } returns Unit
 
@@ -332,16 +331,15 @@ class WorkoutHistoricalClimbBackfillTest {
 
         assertEquals("Should return purged duplicate count", 3, purgedCount)
         coVerify(exactly = 1) { mockClimbsDb.deduplicateExistingClimbs(thresholdMeters = 100.0f) }
-        verify(exactly = 1) {
-            mockEditor.putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3, true)
-            mockEditor.apply()
+        coVerify(exactly = 1) {
+            mockSettingsStore.setClimbsWorkoutDeduplicationV3Completed(true)
         }
         coVerify(atLeast = 1) { mockLiveClimbsRepo.refreshClimbs() }
     }
 
     @Test
     fun testDeduplicateHistoricalClimbs_whenAlreadyRun_isIdempotentNoOp() = runBlocking {
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3, false) } returns true
+        coEvery { mockSettingsStore.isClimbsWorkoutDeduplicationV3Completed() } returns true
 
         val purgedCount = repository.deduplicateHistoricalClimbs()
 
@@ -350,10 +348,49 @@ class WorkoutHistoricalClimbBackfillTest {
     }
 
     @Test
+    @Tst("TST-DAT-057.4")
+    fun testCleanupCorruptedWorkoutClimbs_onTransientDbException_leavesDataStoreFlagUnsetAndAllowsRetry() = runBlocking {
+        coEvery { mockSettingsStore.isClimbsWorkoutCleanupV2Completed() } returns false
+        coEvery { mockClimbsDb.getWorkoutClimbsMetadata() } throws RuntimeException("SQLITE_BUSY")
+
+        val firstPurged = repository.cleanupCorruptedWorkoutClimbs()
+
+        assertEquals("Transient DB error must return 0", 0, firstPurged)
+        coVerify(exactly = 0) { mockSettingsStore.setClimbsWorkoutCleanupV2Completed(true) }
+
+        // Subsequent retry after transient DB fault clears must execute and persist completion flag
+        coEvery { mockClimbsDb.getWorkoutClimbsMetadata() } returns emptyList()
+        val retryPurged = repository.cleanupCorruptedWorkoutClimbs()
+
+        assertEquals("Clean retry with no corrupted rows must return 0", 0, retryPurged)
+        coVerify(exactly = 1) { mockSettingsStore.setClimbsWorkoutCleanupV2Completed(true) }
+    }
+
+    @Test
+    @Tst("TST-DAT-057.4")
+    fun testDeduplicateHistoricalClimbs_onTransientDbException_leavesDataStoreFlagUnsetAndAllowsRetry() = runBlocking {
+        coEvery { mockSettingsStore.isClimbsWorkoutDeduplicationV3Completed() } returns false
+        coEvery { mockClimbsDb.deduplicateExistingClimbs(any()) } throws RuntimeException("SQLITE_BUSY")
+
+        val firstPurged = repository.deduplicateHistoricalClimbs()
+
+        assertEquals("Transient DB error must return 0", 0, firstPurged)
+        coVerify(exactly = 0) { mockSettingsStore.setClimbsWorkoutDeduplicationV3Completed(true) }
+
+        // Subsequent retry after transient DB fault clears must execute and persist completion flag
+        coEvery { mockClimbsDb.deduplicateExistingClimbs(any()) } returns 2
+        coEvery { mockLiveClimbsRepo.refreshClimbs() } returns Unit
+        val retryPurged = repository.deduplicateHistoricalClimbs()
+
+        assertEquals("Retry after DB recovery must purge duplicates", 2, retryPurged)
+        coVerify(exactly = 1) { mockSettingsStore.setClimbsWorkoutDeduplicationV3Completed(true) }
+    }
+
+    @Test
     fun testBackfillHistoricalClimbs_multiWorkoutRefreshesLiveClimbsOnce() = runBlocking {
         // TST-STB-021.3: Backfilling N historical workouts must NOT invoke LiveClimbsRepository.refreshClimbs()
         // N times; it must defer and execute exactly 1 refreshClimbs() call at completion.
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) } returns false
+        coEvery { mockSettingsStore.isClimbsWorkoutBackfillV1Completed() } returns false
 
         val cursor = MatrixCursor(arrayOf(BaseColumns._ID)).apply {
             addRow(arrayOf(101L))

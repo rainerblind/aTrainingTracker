@@ -84,7 +84,7 @@ class WorkoutRepositoryExportStatusTest {
         every {
             mockSummariesDb.queryWorkoutById(
                 any(),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>(),
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>(),
             )
         } returns null
 
@@ -245,15 +245,15 @@ class WorkoutRepositoryExportStatusTest {
         every {
             mockSummariesDb.queryWorkoutById(
                 eq(101L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } answers {
-            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             if (mockCursor.moveToFirst()) mapper.map(mockCursor) else null
         }
 
         val mockMapper = mockk<WorkoutDataMapper>()
-        every { mockMapper.fromCursor(mockCursor) } returns dbWorkout
+        every { mockMapper.fromRow(any()) } returns dbWorkout
 
         val spyRepo = spyk(repository)
         installMockMapper(spyRepo, mockMapper)
@@ -299,15 +299,15 @@ class WorkoutRepositoryExportStatusTest {
         every {
             mockSummariesDb.queryWorkoutById(
                 eq(150L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } answers {
-            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             if (mockCursor.moveToFirst()) mapper.map(mockCursor) else null
         }
 
         val mockMapper = mockk<WorkoutDataMapper>()
-        every { mockMapper.fromCursor(mockCursor) } returns middleFromDb
+        every { mockMapper.fromRow(any()) } returns middleFromDb
         installMockMapper(repository, mockMapper)
 
         repository.loadWorkout(150L)

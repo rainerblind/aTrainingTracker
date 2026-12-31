@@ -32,10 +32,12 @@ import com.atrainingtracker.trainingtracker.database.ClusterWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.SummariesManagerClusterWorkoutDataPort
 import com.atrainingtracker.trainingtracker.database.WorkoutBatchKeys
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterRefreshMutationHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterReconciler
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterStats
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
@@ -476,7 +478,10 @@ class WorkoutClusterRepository internal constructor(
             val recentPreviewsByCluster = phase2Batch.recentPreviewsByCluster
 
             val total = rawClusters.size
-            val enriched = rawClusters.mapIndexed { index, cluster ->
+            val orphanCandidates = mutableListOf<WorkoutCluster>()
+            val pendingUpdates = mutableListOf<WorkoutCluster>()
+            val enriched = mutableListOf<WorkoutCluster>()
+            for ((index, cluster) in rawClusters.withIndex()) {
                 if (showProgress && index % 5 == 0) {
                     val msg = context.getString(R.string.cluster_migration_previews, index + 1, total)
                     _migrationStatus.value = MigrationStatus(
@@ -496,10 +501,8 @@ class WorkoutClusterRepository internal constructor(
                 val isRouteLinked = cluster.id in linkedClusterIds || !cluster.routePolyline.isNullOrEmpty()
 
                 if (realCount == 0 && !isRouteLinked) {
-                    if (DEBUG) android.util.Log.i("WorkoutClusterRepo", "Purging unlinked zero-workout orphan cluster: ${cluster.name} (id: ${cluster.id})")
-                    clusterDb.deleteCluster(cluster.id)
-                    WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(cluster.id)
-                    return@mapIndexed null
+                    orphanCandidates.add(cluster)
+                    continue
                 }
 
                 // For surviving workout clusters, keep counters untouched (ATT-296: bulk deletion preserves lifetime hitCount)
@@ -531,17 +534,27 @@ class WorkoutClusterRepository internal constructor(
                     previewPaths = previewPaths,
                     routePolyline = routePolyline
                 )
-                
-                // Persist the enrichment (ATT-441)
+
                 if (finalCluster != cluster) {
-                    clusterDb.updateCluster(finalCluster)
-                    WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(finalCluster.id)
+                    pendingUpdates.add(finalCluster)
                 }
-                finalCluster
+                enriched.add(finalCluster)
             }
-            
+
+            val finalClusters = WorkoutClusterRefreshMutationHelper.applyPhase2RefreshMutations(
+                context = context,
+                clusterDb = clusterDb,
+                summariesManager = summariesManager,
+                routesDb = routesDb,
+                clusterStateVersion = clusterStateVersion,
+                orphanCandidates = orphanCandidates,
+                pendingUpdates = pendingUpdates,
+                enriched = enriched,
+                debug = DEBUG,
+            )
+
             val stats = summariesManager.getWorkoutClusterStatsForAllClusters()
-            val sorted = enriched.filterNotNull().sortedByDescending { it.hitCount }
+            val sorted = finalClusters.sortedByDescending { it.hitCount }
             synchronized(statePublishLock) {
                 _clusterStats.value = stats
                 _allClusters.value = sorted
@@ -688,6 +701,7 @@ class WorkoutClusterRepository internal constructor(
         if (clusters.none { it.name != it.name.trim() || it.name.isBlank() }) return clusters
 
         val working = clusters.toMutableList()
+        val pendingPersist = mutableListOf<WorkoutCluster>()
         val healedChanges = mutableListOf<Pair<Long, String>>()
         for (index in working.indices) {
             if (shouldAbortWrite()) return working
@@ -705,21 +719,19 @@ class WorkoutClusterRepository internal constructor(
                 candidate in otherNames
             }
             val updated = cluster.copy(name = uniqueName)
-            if (shouldAbortWrite()) return working
-            runCatchingCancellable { clusterDb.updateCluster(updated) }
-                .onFailure { t ->
-                    if (DEBUG) {
-                        val msg = "Failed to heal cluster name: ${t.message}"
-                        runCatching { android.util.Log.w("WorkoutClusterRepo", msg) }
-                    }
-                }
+            pendingPersist.add(updated)
             working[index] = updated
             if (uniqueName != cluster.name) {
                 healedChanges.add(cluster.id to uniqueName)
             }
         }
 
+        val persistedIds = WorkoutClusterRefreshMutationHelper.persistHealedClusterNames(
+            context, clusterDb, pendingPersist, shouldAbortWrite, DEBUG,
+        ) ?: return working
+
         for ((clusterId, healedName) in healedChanges) {
+            if (clusterId !in persistedIds) continue
             notifyRoutesRepository { it.syncClusterNameChange(clusterId, healedName) }
             notifyWorkoutRepository { it.onClusterRenamed(clusterId, healedName) }
             _clusterMutationEvents.emit(ClusterMutationEvent.Renamed(clusterId, healedName))
@@ -770,14 +782,11 @@ class WorkoutClusterRepository internal constructor(
         val trimmedName = cluster.name.trim()
         if (trimmedName.isEmpty()) return@withContext
         val sanitized = cluster.copy(name = trimmedName)
-        clusterDb.updateCluster(sanitized)
-        WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(sanitized.id)
-        propagateClusterRename(
-            clusterId = sanitized.id,
-            newName = sanitized.name,
-            updatedCluster = sanitized,
-            syncLinkedRoute = true
-        )
+        withClusterLockVersioned {
+            clusterDb.getDatabase().inTransaction { clusterDb.updateCluster(sanitized) }
+            WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(sanitized.id)
+        }
+        propagateClusterRename(sanitized.id, sanitized.name, sanitized, syncLinkedRoute = true)
     }
 
     /**
@@ -906,21 +915,15 @@ class WorkoutClusterRepository internal constructor(
     }
 
     /**
-     * Deletes a [WorkoutCluster], clears links in workouts and routes, refreshes caches, updates
-     * in-memory [WorkoutRepository] workouts, and emits [ClusterMutationEvent.Deleted] (REQ-PER-040.1).
+     * Deletes a [WorkoutCluster] atomically under `clusterLock` using non-nested Referencing-First
+     * transactions (`WorkoutSummaries.db` -> `Routes.db` -> `RouteClusters.db`) with exact snapshot
+     * compensation, refreshes caches, updates [WorkoutRepository], and emits [ClusterMutationEvent.Deleted]
+     * (`REQ-PER-040.1`, `REQ-STB-066.1.1`).
      */
     suspend fun deleteCluster(clusterId: Long) = withContext(ioDispatcher) {
-        // 1. Clear links in workouts
-        summariesManager.clearClusterLink(clusterId)
+        deleteClusterSync(clusterId)
 
-        // 2. Clear links in routes
-        RoutesDatabaseManager.getInstance(context).clearClusterLink(clusterId)
-
-        // 3. Delete the cluster itself
-        clusterDb.deleteCluster(clusterId)
-        WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(clusterId)
-
-        // 4. Refresh & propagate in-memory
+        // Refresh & propagate in-memory strictly outside clusterLock
         refreshClusters()
         notifyRoutesRepository { it.refreshRoutes() }
         notifyWorkoutRepository { it.onClusterDeleted(clusterId) }
@@ -1054,7 +1057,7 @@ class WorkoutClusterRepository internal constructor(
 
     /**
      * Moves a GPS workout or assigns an indoor/non-GPS workout to [targetClusterId],
-     * refreshing cluster state and reloading workout metadata without modifying `WorkoutRepository.kt` (`REQ-UI-2786.3`).
+     * refreshing cluster state and syncing workout metadata with a single reload (`REQ-UI-2786.3`, `REQ-DAT-057.5`).
      */
     suspend fun moveOrAssignWorkoutToCluster(workout: WorkoutData, targetClusterId: Long): String? =
         withContext(ioDispatcher) {
@@ -1066,15 +1069,13 @@ class WorkoutClusterRepository internal constructor(
                 engine.assignClusterToWorkout(context, workout.id, targetClusterId, forceIdentity = true)
             }
             refreshClusters()
-            notifyWorkoutRepository { repo ->
-                repo.reloadWorkoutData(workout.id)
-                repo.loadWorkout(workout.id)
-            }
+            notifyWorkoutRepository { repo -> repo.reloadWorkoutData(workout.id) }
             getClusterNameById(targetClusterId)
         }
 
     /**
-     * Creates a new favorite route cluster from [workout]'s spatial fingerprint and refreshes state (`REQ-UI-2786.3`).
+     * Creates a new favorite route cluster from [workout]'s spatial fingerprint and refreshes state
+     * with a single workout reload (`REQ-UI-2786.3`, `REQ-DAT-057.5`).
      */
     suspend fun createNewClusterFromWorkout(workout: WorkoutData): Pair<Long, String?> =
         withContext(ioDispatcher) {
@@ -1082,10 +1083,7 @@ class WorkoutClusterRepository internal constructor(
                 .createNewClusterFromWorkout(context, workout.toClusterWorkoutSnapshot())
             if (newClusterId > 0L) {
                 refreshClusters()
-                notifyWorkoutRepository { repo ->
-                    repo.reloadWorkoutData(workout.id)
-                    repo.loadWorkout(workout.id)
-                }
+                notifyWorkoutRepository { repo -> repo.reloadWorkoutData(workout.id) }
                 newClusterId to getClusterNameById(newClusterId)
             } else {
                 -1L to null
@@ -1093,16 +1091,14 @@ class WorkoutClusterRepository internal constructor(
         }
 
     /**
-     * Unassigns [workoutId] from its current favorite route cluster and refreshes state (`REQ-UI-2786.3`).
+     * Unassigns [workoutId] from its current favorite route cluster and refreshes state with a
+     * single workout reload (`REQ-UI-2786.3`, `REQ-DAT-057.5`).
      */
     suspend fun unassignWorkoutFromCluster(workoutId: Long) = withContext(ioDispatcher) {
         WorkoutClusterEngine.getInstance(context)
             .unassignClusterFromWorkout(context, workoutId)
         refreshClusters()
-        notifyWorkoutRepository { repo ->
-            repo.reloadWorkoutData(workoutId)
-            repo.loadWorkout(workoutId)
-        }
+        notifyWorkoutRepository { repo -> repo.reloadWorkoutData(workoutId) }
     }
 
     private val databaseManager: WorkoutClusterDatabaseManager get() = clusterDb
@@ -1110,23 +1106,49 @@ class WorkoutClusterRepository internal constructor(
     override fun getClusterByIdSync(id: Long): WorkoutCluster? = clusterDb.getClusterById(id)
     override fun getClusterByName(name: String): WorkoutCluster? = clusterDb.getClusterByName(name)
     fun getClusterNameById(id: Long): String? = clusterDb.getClusterNameById(id)
-    override fun insertCluster(cluster: WorkoutCluster): Long = clusterDb.insertCluster(cluster).also { id ->
-        if (id > 0L) WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(id)
+    private inline fun <T> withClusterLockVersioned(block: () -> T): T =
+        synchronized(WorkoutClusterEngine.getInstance(context).clusterLock) {
+            clusterStateVersion.incrementAndGet()
+            try {
+                block()
+            } finally {
+                clusterStateVersion.incrementAndGet()
+            }
+        }
+
+    override fun insertCluster(cluster: WorkoutCluster): Long = withClusterLockVersioned {
+        clusterDb.getDatabase().inTransaction { clusterDb.insertCluster(cluster) }.also { id ->
+            if (id > 0L) WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(id)
+        }
     }
+
     override fun updateClusterSync(cluster: WorkoutCluster) {
         val trimmedName = cluster.name.trim()
         if (trimmedName.isEmpty()) return
-        clusterDb.updateCluster(cluster.copy(name = trimmedName))
-        WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(cluster.id)
+        withClusterLockVersioned {
+            clusterDb.getDatabase().inTransaction { clusterDb.updateCluster(cluster.copy(name = trimmedName)) }
+            WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(cluster.id)
+        }
     }
-    override fun deleteClusterSync(id: Long) {
+
+    override fun deleteClusterRowInTransaction(id: Long) {
         clusterDb.deleteCluster(id)
         WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(id)
     }
-    override fun deleteAllClustersSync() {
+
+    override fun deleteAllClustersInTransaction() {
         clusterDb.deleteAllClusters()
         WorkoutClusterEngine.invalidatePreviewStationCacheIfInitialized(null)
     }
+
+    override fun deleteClusterSync(id: Long) = withClusterLockVersioned {
+        WorkoutClusterRefreshMutationHelper.deleteClusterSync(context, clusterDb, id)
+    }
+
+    override fun deleteAllClustersSync() = withClusterLockVersioned {
+        WorkoutClusterRefreshMutationHelper.deleteAllClustersSync(context, clusterDb)
+    }
+
     override fun isNameTaken(name: String, excludeId: Long): Boolean = clusterDb.isNameTaken(name, excludeId)
     override fun getWorkoutExtremaValue(workoutId: Long, sensorType: SensorType, extremaType: ExtremaType): Double? =
         summariesManager.getExtremaValue(workoutId, sensorType, extremaType)

@@ -95,6 +95,37 @@ interface ClusterWorkoutDataPort {
     fun getWorkoutSportId(workoutId: Long): Long
     fun getMostFrequentSportIdForCluster(clusterId: Long): Long
     fun reassignClusterWorkouts(sourceId: Long, targetId: Long): Int
+    fun getWorkoutIdsForCluster(clusterId: Long): List<Long> {
+        val ids = mutableListOf<Long>()
+        forEachRemainingWorkoutForClusterDesc(clusterId) { ids.add(it.workoutId) }
+        return ids
+    }
+    fun reassignWorkoutsToCluster(workoutIds: List<Long>, targetId: Long): Int {
+        var updated = 0
+        for (workoutId in workoutIds) {
+            val values = ContentValues().apply { put("clusterId", targetId) }
+            updated += updateWorkoutSummary(workoutId, values)
+        }
+        return updated
+    }
+    fun getAllClusteredWorkoutLinks(): Map<Long, Long> {
+        val links = LinkedHashMap<Long, Long>()
+        forEachWorkoutAscWithProgress { candidate, _, _ ->
+            val cid = getWorkoutClusterId(candidate.workoutId)
+            if (cid > 0L) links[candidate.workoutId] = cid
+        }
+        return links
+    }
+    fun clearAllClusterLinks(): Int =
+        reassignWorkoutsToCluster(getAllClusteredWorkoutLinks().keys.toList(), -1L)
+    fun restoreWorkoutClusterLinks(links: Map<Long, Long>): Int {
+        if (links.isEmpty()) return 0
+        var restored = 0
+        for ((clusterId, entries) in links.entries.groupBy { it.value }) {
+            restored += reassignWorkoutsToCluster(entries.map { it.key }, clusterId)
+        }
+        return restored
+    }
     fun applyInferredIdentity(workoutId: Long, identity: EquipmentAndSportTypeDiscoveryManager.InferredIdentity)
     fun forEachWorkoutBoundsForCluster(clusterId: Long, block: (WorkoutBoundsDto) -> Unit)
     fun forEachWorkoutPolylineCandidate(block: (WorkoutPolylineCandidateDto) -> Unit)
@@ -336,6 +367,72 @@ class SummariesManagerClusterWorkoutDataPort(
 
     override fun reassignClusterWorkouts(sourceId: Long, targetId: Long): Int =
         summariesManager.reassignClusterWorkouts(sourceId, targetId)
+
+    override fun getWorkoutIdsForCluster(clusterId: Long): List<Long> {
+        val ids = mutableListOf<Long>()
+        summariesManager.database.query(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            arrayOf(WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID),
+            "${WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID} = ?",
+            arrayOf(clusterId.toString()),
+            null, null, null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                ids.add(cursor.getLong(0))
+            }
+        }
+        return ids
+    }
+
+    override fun reassignWorkoutsToCluster(workoutIds: List<Long>, targetId: Long): Int {
+        if (workoutIds.isEmpty()) return 0
+        val values = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID, targetId)
+        }
+        val db = summariesManager.database
+        val idCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID
+        var updated = 0
+        for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(workoutIds)) {
+            val placeholders = SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)
+            updated += db.update(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+                values,
+                "$idCol IN ($placeholders)",
+                chunkArgs
+            )
+        }
+        return updated
+    }
+
+    override fun getAllClusteredWorkoutLinks(): Map<Long, Long> {
+        val links = LinkedHashMap<Long, Long>()
+        val idCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID
+        val clusterCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID
+        summariesManager.database.query(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            arrayOf(idCol, clusterCol),
+            "$clusterCol IS NOT NULL AND $clusterCol > 0",
+            null, null, null, null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                links[cursor.getLong(0)] = cursor.getLong(1)
+            }
+        }
+        return links
+    }
+
+    override fun clearAllClusterLinks(): Int {
+        val values = ContentValues().apply {
+            put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID, -1L)
+        }
+        val clusterCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID
+        return summariesManager.database.update(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            values,
+            "$clusterCol IS NOT NULL AND $clusterCol != -1",
+            null
+        )
+    }
 
     override fun applyInferredIdentity(
         workoutId: Long,

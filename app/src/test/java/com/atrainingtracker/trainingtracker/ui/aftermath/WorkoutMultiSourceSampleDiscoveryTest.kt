@@ -19,7 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import com.atrainingtracker.banalservice.sensor.SensorType
-import com.atrainingtracker.testutil.MockCursorFactory
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricType
 import org.junit.Assert.assertEquals
@@ -159,21 +158,19 @@ class WorkoutMultiSourceSampleDiscoveryTest {
             "${SensorType.HR.name} (Garmin Watch)",
             "${SensorType.GROUND_CONTACT_BALANCE.name} (Polar H10)"
         )
-        val cursor = MockCursorFactory.create(
-            columns,
-            listOf(
-                listOf(148.0, null, 50.4),
-                listOf(152.0, 0.0, 50.1)
-            )
+        val rows = listOf(
+            listOf(148.0, null, 50.4),
+            listOf(152.0, 0.0, 50.1)
         )
-        val colIndexMap = WorkoutMultiSourceSampleDiscovery.buildColumnIndexMap(cursor)
+        val colIndexMap = columns.withIndex().associate { (i, name) -> name to i }
         val overlayColumns = WorkoutMultiSourceSampleDiscovery.discoverMultiSourceOverlayColumns(columns)
-        val accumulators = WorkoutMultiSourceSampleDiscovery.createOverlayAccumulators(overlayColumns, colIndexMap)
+        val accumulators = WorkoutMultiSourceSampleDiscovery.createOverlayAccumulators(overlayColumns)
 
-        var idx = 0L
-        while (cursor.moveToNext()) {
-            accumulators.forEach { it.record(cursor, idx * 10.0, idx) }
-            idx++
+        rows.forEachIndexed { idx, row ->
+            accumulators.forEach { acc ->
+                val raw = colIndexMap[acc.columnName]?.let { row[it] }
+                acc.record(raw, idx * 10.0, idx.toLong())
+            }
         }
 
         val grouped = WorkoutMultiSourceSampleDiscovery.buildOverlaySeriesByMetric(accumulators)
@@ -222,19 +219,17 @@ class WorkoutMultiSourceSampleDiscoveryTest {
         assertEquals(2, overlayCols[TelemetryMetricType.HRV_DFA_A1]?.size)
         assertEquals(2, overlayCols[TelemetryMetricType.HRV_RMSSD]?.size)
 
-        val cursor = MockCursorFactory.create(
-            dualHrvCols,
-            listOf(
-                listOf(0.82, 0.85, 44.0, null),
-                listOf(0.76, 0.79, 46.0, 0.0)
-            )
+        val hrvRows = listOf(
+            listOf(0.82, 0.85, 44.0, null),
+            listOf(0.76, 0.79, 46.0, 0.0)
         )
-        val colIndexMap = WorkoutMultiSourceSampleDiscovery.buildColumnIndexMap(cursor)
-        val accumulators = WorkoutMultiSourceSampleDiscovery.createOverlayAccumulators(overlayCols, colIndexMap)
-        var idx = 0L
-        while (cursor.moveToNext()) {
-            accumulators.forEach { it.record(cursor, idx * 10.0, idx) }
-            idx++
+        val colIndexMap = dualHrvCols.withIndex().associate { (i, name) -> name to i }
+        val accumulators = WorkoutMultiSourceSampleDiscovery.createOverlayAccumulators(overlayCols)
+        hrvRows.forEachIndexed { idx, row ->
+            accumulators.forEach { acc ->
+                val raw = colIndexMap[acc.columnName]?.let { row[it] }
+                acc.record(raw, idx * 10.0, idx.toLong())
+            }
         }
 
         val grouped = WorkoutMultiSourceSampleDiscovery.buildOverlaySeriesByMetric(accumulators)
@@ -297,19 +292,17 @@ class WorkoutMultiSourceSampleDiscoveryTest {
         )
 
         // 2b. When second physical sensor has no valid samples while HRV metrics exists, resolve to Polar H10 only
-        val cursor = MockCursorFactory.create(
-            dualPhysicalWithVirtual,
-            listOf(
-                listOf(0.82, 0.82, null, 0.75, 44.0, 44.0, 0.0, 41.0),
-                listOf(0.76, 0.76, 0.0, 0.72, 46.0, 46.0, null, 43.0)
-            )
+        val virtualRows = listOf(
+            listOf(0.82, 0.82, null, 0.75, 44.0, 44.0, 0.0, 41.0),
+            listOf(0.76, 0.76, 0.0, 0.72, 46.0, 46.0, null, 43.0)
         )
-        val colIndexMap = WorkoutMultiSourceSampleDiscovery.buildColumnIndexMap(cursor)
-        val accumulators = WorkoutMultiSourceSampleDiscovery.createOverlayAccumulators(dualOverlays, colIndexMap)
-        var idx = 0L
-        while (cursor.moveToNext()) {
-            accumulators.forEach { it.record(cursor, idx * 10.0, idx) }
-            idx++
+        val colIndexMap = dualPhysicalWithVirtual.withIndex().associate { (i, name) -> name to i }
+        val accumulators = WorkoutMultiSourceSampleDiscovery.createOverlayAccumulators(dualOverlays)
+        virtualRows.forEachIndexed { idx, row ->
+            accumulators.forEach { acc ->
+                val raw = colIndexMap[acc.columnName]?.let { row[it] }
+                acc.record(raw, idx * 10.0, idx.toLong())
+            }
         }
         val grouped = WorkoutMultiSourceSampleDiscovery.buildOverlaySeriesByMetric(accumulators)
         assertTrue(WorkoutMultiSourceSampleDiscovery.selectMultiSourceOverlays(grouped).isEmpty())

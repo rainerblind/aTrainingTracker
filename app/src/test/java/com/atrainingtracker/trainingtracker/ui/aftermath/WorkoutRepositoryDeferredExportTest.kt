@@ -249,15 +249,15 @@ class WorkoutRepositoryDeferredExportTest {
         val mockCursor = mockk<Cursor>(relaxed = true)
         val expected = sampleWorkout(id = 2414L, name = "Fresh From DB", rpe = 7, feel = 4)
         mockkConstructor(WorkoutDataMapper::class)
-        every { anyConstructed<WorkoutDataMapper>().fromCursor(mockCursor) } returns expected
+        every { anyConstructed<WorkoutDataMapper>().fromRow(any()) } returns expected
 
         every {
             mockSummariesManager.queryWorkoutById(
                 eq(2414L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } answers {
-            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             mockCursor.use { c -> if (c.moveToFirst()) mapper.map(c) else null }
         }
         every { mockCursor.moveToFirst() } returns true
@@ -265,7 +265,7 @@ class WorkoutRepositoryDeferredExportTest {
         val result = repository.loadFreshWorkoutForExport(2414L)
 
         assertEquals(expected, result)
-        verify(exactly = 1) { mockSummariesManager.queryWorkoutById(eq(2414L), any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()) }
+        verify(exactly = 1) { mockSummariesManager.queryWorkoutById(eq(2414L), any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()) }
         verify(exactly = 1) { mockCursor.close() }
     }
 

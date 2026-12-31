@@ -19,14 +19,13 @@
 package com.atrainingtracker.trainingtracker.climbs
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.util.Log
-import androidx.preference.PreferenceManager
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
@@ -37,7 +36,6 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
-import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -61,8 +59,7 @@ class WorkoutClimbIngestionCoordinatorTest {
     private lateinit var mockClimbsDb: ClimbsDatabaseManager
     private lateinit var mockElevationCache: ElevationCacheDatabaseManager
     private lateinit var mockLiveClimbsRepo: LiveClimbsRepository
-    private lateinit var mockPrefs: SharedPreferences
-    private lateinit var mockEditor: SharedPreferences.Editor
+    private lateinit var mockSettingsStore: SettingsDataStore
 
     @Before
     fun setUp() {
@@ -72,8 +69,7 @@ class WorkoutClimbIngestionCoordinatorTest {
         mockClimbsDb = mockk(relaxed = true)
         mockElevationCache = mockk(relaxed = true)
         mockLiveClimbsRepo = mockk(relaxed = true)
-        mockPrefs = mockk(relaxed = true)
-        mockEditor = mockk(relaxed = true)
+        mockSettingsStore = mockk(relaxed = true)
 
         every { mockContext.applicationContext } returns mockContext
         every { mockContext.getString(R.string.climb_title) } returns "Climb"
@@ -82,11 +78,9 @@ class WorkoutClimbIngestionCoordinatorTest {
         every { Log.w(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
 
-        mockkStatic(PreferenceManager::class)
-        every { PreferenceManager.getDefaultSharedPreferences(any<Context>()) } returns mockPrefs
-        every { mockPrefs.getBoolean(any(), any()) } returns false
-        every { mockPrefs.edit() } returns mockEditor
-        every { mockEditor.putBoolean(any(), any()) } returns mockEditor
+        coEvery { mockSettingsStore.isClimbsWorkoutCleanupV2Completed() } returns false
+        coEvery { mockSettingsStore.isClimbsWorkoutDeduplicationV3Completed() } returns false
+        SettingsDataStore.setInstanceForTesting(mockSettingsStore)
 
         ClimbsDatabaseManager.resetForTesting(mockClimbsDb)
         ElevationCacheDatabaseManager.resetForTesting(mockElevationCache)
@@ -96,6 +90,7 @@ class WorkoutClimbIngestionCoordinatorTest {
     @After
     fun tearDown() {
         TrainingApplication.setUnitForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
         ClimbsDatabaseManager.resetForTesting(null)
         ElevationCacheDatabaseManager.resetForTesting(null)
         LiveClimbsRepository.resetForTesting(null)
@@ -238,7 +233,7 @@ class WorkoutClimbIngestionCoordinatorTest {
         coVerify(exactly = 1) { mockClimbsDb.getClimbPathPoints(3L) }
         coVerify(exactly = 1) { mockClimbsDb.getClimbPathPoints(4L) }
         coVerify(exactly = 1) { mockClimbsDb.deleteClimbsByIds(any()) }
-        verify(exactly = 1) { mockEditor.putBoolean("pref_cleanup_test", true) }
+        coVerify(exactly = 1) { mockSettingsStore.setClimbsWorkoutCleanupV2Completed(true) }
         coVerify(exactly = 1) { mockLiveClimbsRepo.refreshClimbs() }
     }
 
@@ -253,7 +248,7 @@ class WorkoutClimbIngestionCoordinatorTest {
                 mockContext, "pref_cleanup_err", Dispatchers.Unconfined
             )
         )
-        verify(exactly = 0) { mockEditor.putBoolean("pref_cleanup_err", true) }
+        coVerify(exactly = 0) { mockSettingsStore.setClimbsWorkoutCleanupV2Completed(true) }
 
         // 2. Transient DB exception in deduplicate returns 0 and leaves pref unset
         coEvery { mockClimbsDb.deduplicateExistingClimbs(any()) } throws RuntimeException("db locked")
@@ -263,7 +258,7 @@ class WorkoutClimbIngestionCoordinatorTest {
                 mockContext, "pref_dedup_err", Dispatchers.Unconfined
             )
         )
-        verify(exactly = 0) { mockEditor.putBoolean("pref_dedup_err", true) }
+        coVerify(exactly = 0) { mockSettingsStore.setClimbsWorkoutDeduplicationV3Completed(true) }
 
         // 3. CancellationException propagates from cleanup and dedup
         coEvery { mockClimbsDb.getWorkoutClimbsMetadata() } throws CancellationException("cancel-cleanup")

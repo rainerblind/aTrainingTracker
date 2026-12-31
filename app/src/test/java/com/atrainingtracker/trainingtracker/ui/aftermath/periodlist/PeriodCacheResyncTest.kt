@@ -20,7 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.periodlist
 
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
-import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.Companion.getPeriodSortKey
+import com.atrainingtracker.trainingtracker.repositories.PeriodsRepository.Companion.getPeriodSortKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull

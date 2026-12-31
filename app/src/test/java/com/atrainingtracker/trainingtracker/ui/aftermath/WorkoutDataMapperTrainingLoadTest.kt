@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
+import com.atrainingtracker.trainingtracker.repositories.WorkoutDataMapper
+
 import android.content.Context
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager

@@ -54,7 +54,6 @@
     <ID>ComplexCondition:OfflineMapCatalog.kt$OfflineMapRegion$prefix.equals(country, ignoreCase = true) || (countryIsoCode.equals("US", ignoreCase = true) &amp;&amp; prefix.equals("USA", ignoreCase = true)) || (countryIsoCode.equals("GB", ignoreCase = true) &amp;&amp; prefix.equals("UK", ignoreCase = true))</ID>
     <ID>ComplexCondition:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$!appendMode &amp;&amp; (resumeOffset &gt; 0L || partFile.exists() || metaFile.exists())</ID>
     <ID>ComplexCondition:OfflineMapTileProviderManager.kt$OfflineMapTileProviderManager$existing != null &amp;&amp; (initialScanCompleted || context == null || sdkInt &lt;= 0)</ID>
-    <ID>ComplexCondition:PeriodsRepository.kt$PeriodsRepository$w.minLat != null &amp;&amp; w.maxLat != null &amp;&amp; w.minLng != null &amp;&amp; w.maxLng != null &amp;&amp; w.minLat &lt; 90.0</ID>
     <ID>ComplexCondition:PhoneCarriageClassifier.kt$PhoneCarriageClassifier$!axMps2.isFinite() || !ayMps2.isFinite() || !azMps2.isFinite() || timestampMs &lt; 0L</ID>
     <ID>ComplexCondition:PhoneCarriageClassifier.kt$PhoneCarriageClassifier$!easyRunSuppressWalk &amp;&amp; (belowRunFloor || lowSpeedWalkShortCircuit) &amp;&amp; !hasActiveRunningCadence</ID>
     <ID>ComplexCondition:PhoneCarriageClassifier.kt$PhoneCarriageClassifier$!easyRunSuppressWalk &amp;&amp; walkingStepBand &amp;&amp; (effectiveSpeed == null || effectiveSpeed &lt;= WALK_MAX_SPEED_MPS)</ID>
@@ -120,9 +119,6 @@
     <ID>ComplexCondition:WheelCircumferenceCalibrator.kt$WheelCircumferenceCalibrator$pLat == null || pLon == null || pRevs == null || pTime == null</ID>
     <ID>ComplexCondition:WorkoutClusterHeatmapScreen.kt$cluster.minLat != null &amp;&amp; cluster.maxLat != null &amp;&amp; cluster.minLng != null &amp;&amp; cluster.maxLng != null</ID>
     <ID>ComplexCondition:WorkoutClusterRepository.kt$WorkoutClusterRepository$endpointTol != null || apexTol != null || distTol != null || altPosTol != null || useSport != null || useAlt != null || scoreThreshold != null</ID>
-    <ID>ComplexCondition:WorkoutDataMapper.kt$WorkoutDataMapper$effectiveNp != null &amp;&amp; resolvedIf != null &amp;&amp; activeTimeSec &gt; 0L &amp;&amp; effectiveFtpWatts &gt; 0.0</ID>
-    <ID>ComplexCondition:WorkoutDataMapper.kt$WorkoutDataMapper$recordedApex == null || recordedMaxDisp == null || apexMismatch || calculatedMax &gt; recordedDistToApex + 25.0</ID>
-    <ID>ComplexCondition:WorkoutDataMapper.kt$WorkoutDataMapper$validNp == null &amp;&amp; validAvgPower == null &amp;&amp; validMaxPower == null &amp;&amp; validIf == null &amp;&amp; validTss == null &amp;&amp; validWorkKj == null &amp;&amp; validAvgPtw == null &amp;&amp; validMaxPtw == null</ID>
     <ID>ComplexCondition:WorkoutDetailTabbedContent.kt$onPhotoClick != null &amp;&amp; onAddPhotos != null &amp;&amp; (photos.isNotEmpty() || detailPreferences.showPhotoAddButton)</ID>
     <ID>ComplexCondition:WorkoutDetailTabbedContent.kt$targetScroll == null || pendingTargetTabSection != null || pagerState.currentPage != pageIndex || !isTabsConfigReady</ID>
     <ID>ComplexCondition:WorkoutFilterCriteria.kt$WorkoutFilterCriteria$!matchesTitle &amp;&amp; !matchesDesc &amp;&amp; !matchesGoal &amp;&amp; !matchesMethod &amp;&amp; !matchesSport &amp;&amp; !matchesEquip</ID>
@@ -131,12 +127,6 @@
     <ID>ComplexCondition:WorkoutPhotoManager.kt$WorkoutPhotoManager$(latitude == null || longitude == null) &amp;&amp; baseFileName != null &amp;&amp; startTimeMs &gt; 0</ID>
     <ID>ComplexCondition:WorkoutPhotoManager.kt$WorkoutPhotoManager$samplesDb != null &amp;&amp; baseFileName != null &amp;&amp; takenAtMs != null &amp;&amp; startTimeMs &gt; 0</ID>
     <ID>ComplexCondition:WorkoutPhotoManager.kt$WorkoutPhotoManager$uniqueId.contains("..") || uniqueId.contains('/') || uniqueId.contains('\\') || uniqueId.contains('\u0000')</ID>
-    <ID>ComplexCondition:WorkoutRepository.kt$WorkoutRepository$(stepDist &lt;= 50.0 &amp;&amp; stepAlt &gt; 25.0) || (stepDist &gt;= 10.0 &amp;&amp; (stepAlt / stepDist) * 100.0 &gt; 45.0)</ID>
-    <ID>ComplexCondition:WorkoutRepository.kt$WorkoutRepository$availableTrackTypes.isEmpty() &amp;&amp; !hasScalarSensor &amp;&amp; !hasCarriageMode &amp;&amp; overlayColumnsByMetric.isEmpty()</ID>
-    <ID>ComplexCondition:WorkoutRepository.kt$WorkoutRepository$latIdx != -1 &amp;&amp; lonIdx != -1 &amp;&amp; !cursor.isNull(latIdx) &amp;&amp; !cursor.isNull(lonIdx)</ID>
-    <ID>ComplexCondition:WorkoutRepository.kt$WorkoutRepository$minLat != null &amp;&amp; minLng != null &amp;&amp; maxLat != null &amp;&amp; maxLng != null</ID>
-    <ID>ComplexCondition:WorkoutRepository.kt$WorkoutRepository$samples.isEmpty() || startIndex &lt; 0 || endIndex &gt;= totalRows || startIndex &gt;= endIndex</ID>
-    <ID>ComplexCondition:WorkoutRepository.kt$WorkoutRepository$userEditedWorkout.clusterId &gt; 0 &amp;&amp; userEditedWorkout.startLatLng != null &amp;&amp; userEditedWorkout.endLatLng != null &amp;&amp; userEditedWorkout.maxDisplacementLatLng != null</ID>
     <ID>ComplexCondition:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$effectiveCp != null &amp;&amp; effectiveCp &gt; 0 &amp;&amp; effectiveWPrimeKj &gt; 0.0 &amp;&amp; powerSamples.any { it != null &amp;&amp; it &gt; 0.0 }</ID>
     <ID>ComplexCondition:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$latIdx &gt;= 0 &amp;&amp; lonIdx &gt;= 0 &amp;&amp; !cursor.isNull(latIdx) &amp;&amp; !cursor.isNull(lonIdx)</ID>
     <ID>ComplexCondition:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$row.type == ExportType.FILE &amp;&amp; row.format.isDerivedExportFile() &amp;&amp; row.status != ExportStatus.UNWANTED &amp;&amp; row.status != ExportStatus.WAITING</ID>
@@ -283,9 +273,6 @@
     <ID>CyclomaticComplexMethod:PeriodMapUtils.kt$fun prepareCardMapPreviewSync( summary: PeriodSummary, context: Context? = null ): PeriodCardMapState</ID>
     <ID>CyclomaticComplexMethod:PeriodSummaryCard.kt$@Composable fun PeriodSummaryCard( summary: PeriodSummary, isPlayServiceAvailable: Boolean, onHeaderClick: (PeriodSummary) -&gt; Unit, onMapClick: (PeriodSummary, String?) -&gt; Unit, onSportClick: (PeriodSummary, BSportType) -&gt; Unit, onLongestWorkoutClick: (PeriodSummary, BSportType, Long) -&gt; Unit, modifier: Modifier = Modifier, activeMetric: PeriodBarMetric = PeriodBarMetric.DURATION, onDayCellClick: ((PeriodSummary, BSportType, java.time.LocalDate, DailySportActivity?) -&gt; Unit)? = null )</ID>
     <ID>CyclomaticComplexMethod:PeriodSummaryCard.kt$@Composable private fun PeriodMultiWorkoutMap( summary: PeriodSummary, paths: List&lt;List&lt;LatLng&gt;&gt; = emptyList(), onMapClick: () -&gt; Unit, bounds: LatLngBounds? = null, precomputedVisuals: PeriodMapVisuals? = null, renderVectorPolylines: Boolean = true )</ID>
-    <ID>CyclomaticComplexMethod:PeriodsRepository.kt$PeriodsRepository$internal fun enrich( summary: PeriodSummary, groupWorkouts: List&lt;WorkoutData&gt;, zone: ZoneId = zoneProvider() ): PeriodSummary</ID>
-    <ID>CyclomaticComplexMethod:PeriodsRepository.kt$PeriodsRepository$private fun aggregateWorkoutsToPeriod( workouts: List&lt;WorkoutData&gt;, type: PeriodType, sortKey: String, zone: ZoneId, locale: Locale, dayFormatter: DateTimeFormatter, monthFormatter: DateTimeFormatter, yearFormatter: DateTimeFormatter ): PeriodSummary</ID>
-    <ID>CyclomaticComplexMethod:PeriodsRepository.kt$PeriodsRepository.Companion$@JvmStatic @JvmOverloads fun cleanupObsoletePeriodDatabases(context: Context, force: Boolean = false): Int</ID>
     <ID>CyclomaticComplexMethod:PeriodsViewModel.kt$PeriodsViewModel$fun filterPeriodSummary(summary: PeriodSummary, sports: Set&lt;BSportType&gt;): PeriodSummary?</ID>
     <ID>CyclomaticComplexMethod:PeriodsViewModel.kt$PeriodsViewModel$fun showPeriodMap(summary: PeriodSummary, initialRegionId: String? = null)</ID>
     <ID>CyclomaticComplexMethod:PermissionRationaleSheet.kt$@Composable fun PermissionRationaleContent( modifier: Modifier = Modifier, rationaleType: RationaleType = RationaleType.FOREGROUND, isPermanentlyDenied: Boolean = false, isCoarseOnly: Boolean = false, showBluetoothRationaleCard: Boolean = false, onContinue: () -&gt; Unit, onOpenSettings: () -&gt; Unit, onDismissRequest: () -&gt; Unit )</ID>
@@ -412,13 +399,6 @@
     <ID>CyclomaticComplexMethod:WorkoutClusterSplitSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutClusterSplitSheet( cluster: WorkoutCluster, viewModel: WorkoutClustersViewModel, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$fun buildTrendSeries( workouts: List&lt;WorkoutData&gt;, clusterSportType: BSportType, metricMode: ClusterTrendMetricMode, timeFormatter: TimeFormatter = TimeFormatter(), speedFormatter: SpeedFormatter = SpeedFormatter(), paceFormatter: PaceFormatter = PaceFormatter() ): ClusterTrendSeries</ID>
     <ID>CyclomaticComplexMethod:WorkoutClustersScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutClustersScreen( viewModel: WorkoutClustersViewModel = viewModel(), summariesViewModel: WorkoutSummariesViewModel = viewModel(), trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(), initialClusterId: Long? = null, isPushed: Boolean = false, onMenuClick: (() -&gt; Unit)? = null, onBackClick: (() -&gt; Unit)? = null, onBackToNav: (() -&gt; Unit)? = null, onNavigateToAdvancedSettings: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
-    <ID>CyclomaticComplexMethod:WorkoutDataMapper.kt$WorkoutDataMapper$fun fromSnapshot( snapshot: RawCursorSnapshot, batch: BatchMetadata, reconcile: Boolean = false ): WorkoutData</ID>
-    <ID>CyclomaticComplexMethod:WorkoutDataMapper.kt$WorkoutDataMapper$fun readCursorSnapshot(cursor: Cursor): RawCursorSnapshot</ID>
-    <ID>CyclomaticComplexMethod:WorkoutDataMapper.kt$WorkoutDataMapper$fun reconcileAltitudeExtrema( workoutId: Long, encodedAltitudes: String, recordedMin: Double?, recordedMax: Double? ): Pair&lt;Double?, Double?&gt;</ID>
-    <ID>CyclomaticComplexMethod:WorkoutDataMapper.kt$WorkoutDataMapper$internal fun resolveAerobicEfficiencySummary( powerEf: Double?, powerDecouplingPct: Double?, speedEf: Double?, speedDecouplingPct: Double?, avgHrBpm: Double?, avgPowerWatts: Double?, avgSpeedMps: Double?, bSportType: BSportType ): AerobicEfficiencySummary</ID>
-    <ID>CyclomaticComplexMethod:WorkoutDataMapper.kt$WorkoutDataMapper$internal fun resolvePowerTrainingSummary( npEnd: Double?, npAvg: Double?, ifEnd: Double?, ifAvg: Double?, tssEnd: Double?, tssAvg: Double?, tssMax: Double?, workEnd: Double?, workAvg: Double?, workMax: Double?, ptwAvg: Double?, ptwMax: Double?, avgPowerWatts: Double?, maxPowerWatts: Double?, activeTimeSec: Long, startTimeS: Long, effectiveFtpWatts: Double = try { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.resolveEffectiveFtpAt( context, startTimeS * 1000L )?.toDouble() ?: 0.0 } catch (_: Throwable) { 0.0 }, effectiveWeightKg: Double = try { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.resolveEffectiveWeightKgAt( context, startTimeS * 1000L )?.toDouble() ?: 0.0 } catch (_: Throwable) { 0.0 } ): PowerTrainingSummary</ID>
-    <ID>CyclomaticComplexMethod:WorkoutDataMapper.kt$WorkoutDataMapper$internal fun resolveRadarTrafficSummary( totalVehiclesVal: Double?, maxApproachSpeedVal: Double?, maxVehicleSpeedVal: Double?, highThreatPassVal: Double?, totalDistanceM: Double, activeTimeSec: Long, riderMaxSpeedMps: Double? = null, minPassingDistanceVal: Double? = null, closePassCountVal: Int = 0, heavyVehicleCountVal: Double? = null ): RadarTrafficSummary?</ID>
-    <ID>CyclomaticComplexMethod:WorkoutDataMapper.kt$WorkoutDataMapper$private fun createExtremaRow( sensorType: SensorType, rawMinVal: Double?, minPos: com.google.android.gms.maps.model.LatLng?, avgVal: Double?, rawMaxVal: Double?, maxPos: com.google.android.gms.maps.model.LatLng?, forceSpeedLabel: Boolean = false ): ExtremaDataRow?</ID>
     <ID>CyclomaticComplexMethod:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$fun deserializeTabs(raw: String?): List&lt;WorkoutDetailTabConfig&gt;</ID>
     <ID>CyclomaticComplexMethod:WorkoutDetailTabbedContent.kt$@Composable private fun RenderWorkoutDetailCardSections( sections: List&lt;WorkoutDetailSectionType&gt;, workoutData: WorkoutData, raceResult: RaceResult? = null, tuningConfig: TuningConfig, detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences(), splitChartData: LapSplitChartData?, selectedLapNr: Long?, onSelectLapNr: (Long?) -&gt; Unit, hrZoneDistribution: ZoneDistributionData?, powerZoneDistribution: ZoneDistributionData?, gradeZoneDistribution: ZoneDistributionData? = null, effectiveHrZoneDisplayMode: ZoneCardDisplayMode, effectivePowerZoneDisplayMode: ZoneCardDisplayMode, effectiveGradeZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, onHrZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onPowerZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onGradeZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit = {}, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, configuredFtp: Int? = null, configuredHrMax: Int? = null, recentSessions: List&lt;HrvSessionThreshold&gt; = emptyList(), isSmoothedStream: Boolean = false, onUpdateFtp: ((Int) -&gt; Unit)? = null, onUpdatePowerThresholds: ((Int, Int?) -&gt; Unit)? = null, onUpdateHrZones: ((Int, Int) -&gt; Unit)? = null, onCalibrateMader: ((Int?, Int?) -&gt; Unit)? = null, activeScrubPath: List&lt;com.atrainingtracker.trainingtracker.ui.map.PathPoint&gt;? = null, photos: List&lt;WorkoutPhotoEntry&gt; = emptyList(), onPhotoClick: ((WorkoutPhotoEntry) -&gt; Unit)? = null, onAddPhotos: ((List&lt;android.net.Uri&gt;) -&gt; Unit)? = null, onSplitLapClick: (() -&gt; Unit)? = null, onMoveBoundaryClick: ((boundaryLapNr: Long) -&gt; Unit)? = null, onLapClick: ((LapData) -&gt; Unit)? = null, activityCarriageTimeline: ActivityCarriageTimeline? = null, workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null, athleteWeightKg: Double? = null, showMmpDensityHeatmap: Boolean? = null, onShowMmpDensityHeatmapChange: ((Boolean) -&gt; Unit)? = null, defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null, onExcludedFromPrsChange: ((Boolean) -&gt; Unit)? = null, lowerContentScope: MapDetailLowerContentScope? = null, onSectionPositioned: ((WorkoutDetailSectionType, Float) -&gt; Unit)? = null )</ID>
     <ID>CyclomaticComplexMethod:WorkoutDetailTabbedContent.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutDetailTabbedContent( workoutData: WorkoutData, tabs: List&lt;WorkoutDetailTabConfig&gt;, availability: WorkoutDetailSectionAvailability, detailPreferences: WorkoutDetailPreferences, tuningConfig: TuningConfig, activeScrubPath: List&lt;PathPoint&gt;?, hasAltitudeData: Boolean, splitChartData: LapSplitChartData?, selectedLapNr: Long?, onSelectLapNr: (Long?) -&gt; Unit, hrZoneDistribution: ZoneDistributionData?, powerZoneDistribution: ZoneDistributionData?, gradeZoneDistribution: ZoneDistributionData? = null, effectiveHrZoneDisplayMode: ZoneCardDisplayMode, effectivePowerZoneDisplayMode: ZoneCardDisplayMode, effectiveGradeZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, onHrZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onPowerZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onGradeZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit = {}, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, configuredFtp: Int? = null, configuredHrMax: Int? = null, recentSessions: List&lt;HrvSessionThreshold&gt; = emptyList(), isSmoothedStream: Boolean = false, onUpdateFtp: ((Int) -&gt; Unit)? = null, onUpdatePowerThresholds: ((Int, Int?) -&gt; Unit)? = null, onUpdateHrZones: ((Int, Int) -&gt; Unit)? = null, onCalibrateMader: ((Int?, Int?) -&gt; Unit)? = null, useStatusBarsPadding: Boolean, onClusterClick: ((Long) -&gt; Unit)?, onEditWorkout: ((Long) -&gt; Unit)?, onChangeCluster: (() -&gt; Unit)? = null, headerActions: @Composable RowScope.() -&gt; Unit, onOpenTabsConfig: () -&gt; Unit, onOpenTabsConfigForTab: ((activeTabId: String) -&gt; Unit)? = null, mapContent: MapContentScope.() -&gt; Unit, mapOverlay: @Composable BoxScope.() -&gt; Unit, mapTopEndActions: (@Composable ColumnScope.() -&gt; Unit)? = null, onMapClick: ((com.google.android.gms.maps.model.LatLng) -&gt; Unit)? = null, onSplitLapClick: (() -&gt; Unit)? = null, onCreateLapClick: ((Double) -&gt; Unit)? = null, onMoveBoundaryClick: ((boundaryLapNr: Long) -&gt; Unit)? = null, onLapClick: ((LapData) -&gt; Unit)? = null, initialAutoShareSnapshot: Boolean = false, onSnapshotComplete: (() -&gt; Unit)? = null, multiSensorOverlays: Map&lt;TelemetryMetricType, List&lt;TelemetrySourceSeries&gt;&gt; = emptyMap(), hiddenCharts: Set&lt;TelemetryChartKind&gt; = emptySet(), onToggleChartVisibility: ((TelemetryChartKind) -&gt; Unit)? = null, chartOrder: List&lt;TelemetryChartKind&gt; = DEFAULT_TELEMETRY_CHART_ORDER, onChartOrderChange: ((List&lt;TelemetryChartKind&gt;) -&gt; Unit)? = null, onResetChartOrder: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, activityCarriageTimeline: ActivityCarriageTimeline? = null, initialSection: WorkoutDetailSectionType? = null, isTabsConfigReady: Boolean = true, isSectionDataLoading: Boolean = false, externalScrubDistance: Double? = null, onScrubDistanceChange: ((Double?) -&gt; Unit)? = null, raceResultOverride: RaceResult? = null, workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null, athleteWeightKg: Double? = null, showMmpDensityHeatmap: Boolean? = null, onShowMmpDensityHeatmapChange: ((Boolean) -&gt; Unit)? = null, defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null, onExcludedFromPrsChange: ((Boolean) -&gt; Unit)? = null )</ID>
@@ -439,26 +419,6 @@
     <ID>CyclomaticComplexMethod:WorkoutPhotoStrip.kt$@Composable fun WorkoutPhotoStrip( photos: List&lt;WorkoutPhotoEntry&gt;, onPhotoClick: (WorkoutPhotoEntry) -&gt; Unit, onAddPhotos: (List&lt;android.net.Uri&gt;) -&gt; Unit, modifier: Modifier = Modifier, showAddButton: Boolean = true, thumbnailSize: PhotoThumbnailSize = PhotoThumbnailSize.MEDIUM, startTimeMs: Long = 0L, endTimeMs: Long = 0L )</ID>
     <ID>CyclomaticComplexMethod:WorkoutPostProcessingCoordinator.kt$WorkoutPostProcessingCoordinator$private suspend fun processRequest( appContext: Context, request: PostProcessingRequest ): Boolean</ID>
     <ID>CyclomaticComplexMethod:WorkoutPostProcessingService.kt$WorkoutPostProcessingService$override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$@JvmOverloads fun handleMissingColumns( samplesDb: android.database.sqlite.SQLiteDatabase, tableName: String, values: ContentValues, name2Type: Map&lt;String, SensorValueType&gt;?, insertException: android.database.SQLException?, baseFileName: String, onSampleFailure: LiveSampleFailureCallback? = null ): Boolean</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$fun computeRadarTrafficSummaryFromSamples( fileBaseName: String, totalDistanceM: Double, activeTimeSec: Long, closePassThresholdM: Float = 1.5f ): RadarTrafficSummary?</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$fun getWorkoutDuplicateCheckMetadata(fileBaseName: String): WorkoutDuplicateMetadata</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$fun getWorkoutExportHeader(fileBaseName: String): WorkoutExportHeader?</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$fun getWorkoutSummaryUpdateData(fileBaseName: String): WorkoutSummaryUpdateData?</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$fun saveWorkoutWithRaceResult( userEditedWorkout: WorkoutData?, raceResultToUpsert: RaceResult? = null, deleteRaceResult: Boolean = false )</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$fun streamSamples(fileBaseName: String, consumer: SampleConsumer)</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$fun updateImportedWorkoutStats( workoutId: Long, totalDistance: Double, activeTime: Int, totalTime: Int, avgSpeed: Double, calories: Int?, workoutNotes: String?, workoutName: String?, bSportType: BSportType, lapCount: Int, gcData: String, ascending: Int?, descending: Int?, polyline: String, altitudeStream: String?, distanceStream: String?, minLat: Double?, minLng: Double?, maxLat: Double?, maxLng: Double? ): Int</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$private suspend fun reloadWorkoutDataInternal(workoutId: Long, notifyInitialLoaded: Boolean)</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun backfillHistoricalClimbs(): Int</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun cleanupCorruptedWorkoutClimbs(): Int</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun cropWorkout( workoutId: Long, startIndex: Int, endIndex: Int, triggerExport: Boolean = true ): Result&lt;Unit&gt;</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun getCropSamplePoints(workoutId: Long): List&lt;com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint&gt;</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun getHeartRateZoneDistribution( workoutId: Long, bSportType: BSportType? ): ZoneDistributionData?</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun getOrComputeCardioPowerDynamics(workoutId: Long): CardioPowerDynamicsRecord?</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun getRecentHrvSessionThresholds( currentWorkoutId: Long, referenceTimestampMs: Long = System.currentTimeMillis(), windowDays: Int = 30 ): List&lt;HrvSessionThreshold&gt;</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun getWorkoutMarkers(workoutData: WorkoutData): List&lt;LocationMarker&gt;</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun getWorkoutTrackPoints( workoutId: Long, trackType: TrackType ): List&lt;PathPoint&gt;</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun loadAllWorkouts()</ID>
-    <ID>CyclomaticComplexMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun loadWorkoutDetailTelemetry( workoutId: Long, bSportType: BSportType? ): WorkoutDetailTelemetry</ID>
     <ID>CyclomaticComplexMethod:WorkoutRpeFeelSection.kt$@Composable fun WorkoutRpeFeelSection( rpe: Int?, feel: Int?, activeTimeSec: Long, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:WorkoutRpeFeelSection.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun RpeFeelEditorControls( rpe: Int?, feel: Int?, onRpeChange: (Int?) -&gt; Unit, onFeelChange: (Int?) -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:WorkoutSamplesRepository.kt$WorkoutSamplesRepository$open suspend fun getSamples(fileBaseName: String): List&lt;WorkoutTelemetrySample&gt;</ID>
@@ -493,10 +453,8 @@
     <ID>ForbiddenComment:StravaUploader.kt$StravaUploader$// TODO: Verify???</ID>
     <ID>ForbiddenComment:TrackingViewModel.kt$TrackingViewModel$// TODO: also filter for activity type.</ID>
     <ID>ForbiddenComment:WorkoutData.kt$// TODO: move the methods to update redundant data to here???</ID>
-    <ID>FunctionParameterNaming:WorkoutRepository.kt$WorkoutRepository$timeTotal_s: Int</ID>
     <ID>InstanceOfCheckForException:ImportEngine.kt$ImportEngine$e is InterruptedException</ID>
     <ID>InstanceOfCheckForException:SegmentListViewModel.kt$SegmentListViewModel$e is CancellationException</ID>
-    <ID>InstanceOfCheckForException:WorkoutRepository.kt$WorkoutRepository$e is java.util.concurrent.CancellationException</ID>
     <ID>LargeClass:BANALServiceRepository.kt$BANALServiceRepository</ID>
     <ID>LargeClass:BackupRestoreViewModel.kt$BackupRestoreViewModel : AndroidViewModel</ID>
     <ID>LargeClass:ExtendedRtsOdometrySmoother.kt$ExtendedRtsOdometrySmoother</ID>
@@ -512,7 +470,6 @@
     <ID>LargeClass:TrackingViewModel.kt$TrackingViewModel : ViewModel</ID>
     <ID>LargeClass:TuningPreferencesDataStore.kt$TuningPreferencesDataStore</ID>
     <ID>LargeClass:WorkoutClusterEngine.kt$WorkoutClusterEngine</ID>
-    <ID>LargeClass:WorkoutRepository.kt$WorkoutRepository : CoroutineScopeBatchedClusterWorkoutDataPortHrvPostWorkoutRepositoryPort</ID>
     <ID>LongMethod:ANTBikeRadarDevice.kt$ANTBikeRadarDevice$private fun parseTargetsPage(payload: ByteArray, baseId: Int)</ID>
     <ID>LongMethod:ActiveClusterFilterChipsRow.kt$@Composable fun ActiveClusterFilterChipsRow( criteria: ClusterFilterCriteria, onRemoveQuery: () -&gt; Unit, onRemoveEquipment: () -&gt; Unit, onRemoveDistanceRange: () -&gt; Unit = {}, onRemoveElevationRange: () -&gt; Unit = {}, onRemoveMinHitCount: () -&gt; Unit, onRemoveStartLocation: () -&gt; Unit = {}, onClearAll: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:ActiveFilterChipsRow.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ActiveFilterChipsRow( criteria: WorkoutFilterCriteria, onRemoveQuery: () -&gt; Unit, onRemoveYear: () -&gt; Unit, onRemoveMonth: () -&gt; Unit, onRemoveDateRange: () -&gt; Unit, onRemoveBSportType: () -&gt; Unit = {}, onRemoveSport: () -&gt; Unit, onRemoveEquipment: () -&gt; Unit, onRemoveCommute: () -&gt; Unit, onRemoveTrainer: () -&gt; Unit, onRemoveRace: () -&gt; Unit = {}, onRemoveEpic: () -&gt; Unit = {}, onRemoveSource: () -&gt; Unit = {}, onRemoveGpsTrack: () -&gt; Unit, onRemoveDistanceRange: () -&gt; Unit = {}, onRemoveDurationRange: () -&gt; Unit = {}, onRemoveElevationRange: () -&gt; Unit = {}, onRemoveStartLocation: () -&gt; Unit = {}, onRemoveCluster: () -&gt; Unit = {}, onClearAll: () -&gt; Unit, sportName: String? = null, equipmentName: String? = null, modifier: Modifier = Modifier )</ID>
@@ -694,8 +651,6 @@
     <ID>LongMethod:PeriodSummaryCard.kt$@Composable fun PeriodSummaryCard( summary: PeriodSummary, isPlayServiceAvailable: Boolean, onHeaderClick: (PeriodSummary) -&gt; Unit, onMapClick: (PeriodSummary, String?) -&gt; Unit, onSportClick: (PeriodSummary, BSportType) -&gt; Unit, onLongestWorkoutClick: (PeriodSummary, BSportType, Long) -&gt; Unit, modifier: Modifier = Modifier, activeMetric: PeriodBarMetric = PeriodBarMetric.DURATION, onDayCellClick: ((PeriodSummary, BSportType, java.time.LocalDate, DailySportActivity?) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:PeriodSummaryCard.kt$@Composable fun SportStatsRow( bSportType: BSportType, stats: SportStats, tf: TimeFormatter, df: DistanceFormatter, af: AltitudeFormatter, showDetails: Boolean = false, yearlyContribution: YearlySportContribution? = null, dailyContribution: DailySportContribution? = null, periodType: PeriodType = PeriodType.YEAR, startDate: LocalDate = LocalDate.now(), endDate: LocalDate = LocalDate.now(), activeMetric: PeriodBarMetric = PeriodBarMetric.DURATION, onDayCellClick: ((LocalDate, DailySportActivity?) -&gt; Unit)? = null, onClick: () -&gt; Unit, onLongestWorkoutClick: (Long) -&gt; Unit )</ID>
     <ID>LongMethod:PeriodSummaryCard.kt$@Composable private fun PeriodMultiWorkoutMap( summary: PeriodSummary, paths: List&lt;List&lt;LatLng&gt;&gt; = emptyList(), onMapClick: () -&gt; Unit, bounds: LatLngBounds? = null, precomputedVisuals: PeriodMapVisuals? = null, renderVectorPolylines: Boolean = true )</ID>
-    <ID>LongMethod:PeriodsRepository.kt$PeriodsRepository$internal fun enrich( summary: PeriodSummary, groupWorkouts: List&lt;WorkoutData&gt;, zone: ZoneId = zoneProvider() ): PeriodSummary</ID>
-    <ID>LongMethod:PeriodsRepository.kt$PeriodsRepository$private fun aggregateWorkoutsToPeriod( workouts: List&lt;WorkoutData&gt;, type: PeriodType, sortKey: String, zone: ZoneId, locale: Locale, dayFormatter: DateTimeFormatter, monthFormatter: DateTimeFormatter, yearFormatter: DateTimeFormatter ): PeriodSummary</ID>
     <ID>LongMethod:PeriodsScreen.kt$@Composable fun PeriodsScreen( viewModel: PeriodsViewModel = viewModel(), onStartWorkoutList: ((PeriodSummary, BSportType?, Long?) -&gt; Unit)? = null, onMenuClick: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel() )</ID>
     <ID>LongMethod:PeriodsTabsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun PeriodsTabsScreen( groupedPeriods: List&lt;List&lt;PeriodSummary&gt;&gt;, tabs: List&lt;String&gt;, pagerState: PagerState, listStates: List&lt;LazyListState&gt;, isPlayServiceAvailable: Boolean, onHeaderClick: (PeriodSummary) -&gt; Unit, onMapClick: (PeriodSummary, String?) -&gt; Unit, onSportClick: (PeriodSummary, BSportType) -&gt; Unit, onLongestWorkoutClick: (PeriodSummary, BSportType, Long) -&gt; Unit, migrationStatus: MigrationStatus? = null, selectedSports: Set&lt;BSportType&gt; = setOf(BSportType.BIKE, BSportType.RUN), onToggleSportFilter: (BSportType) -&gt; Unit = {}, selectedMetric: PeriodBarMetric = PeriodBarMetric.DURATION, onSelectMetric: (PeriodBarMetric) -&gt; Unit = {}, onDayCellClick: ((PeriodSummary, BSportType, java.time.LocalDate, DailySportActivity?) -&gt; Unit)? = null, onMenuClick: (() -&gt; Unit)? = null )</ID>
     <ID>LongMethod:PeriodsViewModel.kt$PeriodsViewModel$fun filterPeriodSummary(summary: PeriodSummary, sports: Set&lt;BSportType&gt;): PeriodSummary?</ID>
@@ -845,10 +800,6 @@
     <ID>LongMethod:WorkoutClusterSplitSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutClusterSplitSheet( cluster: WorkoutCluster, viewModel: WorkoutClustersViewModel, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$fun buildTrendSeries( workouts: List&lt;WorkoutData&gt;, clusterSportType: BSportType, metricMode: ClusterTrendMetricMode, timeFormatter: TimeFormatter = TimeFormatter(), speedFormatter: SpeedFormatter = SpeedFormatter(), paceFormatter: PaceFormatter = PaceFormatter() ): ClusterTrendSeries</ID>
     <ID>LongMethod:WorkoutClustersScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutClustersScreen( viewModel: WorkoutClustersViewModel = viewModel(), summariesViewModel: WorkoutSummariesViewModel = viewModel(), trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(), initialClusterId: Long? = null, isPushed: Boolean = false, onMenuClick: (() -&gt; Unit)? = null, onBackClick: (() -&gt; Unit)? = null, onBackToNav: (() -&gt; Unit)? = null, onNavigateToAdvancedSettings: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:WorkoutDataMapper.kt$WorkoutDataMapper$fun fromSnapshot( snapshot: RawCursorSnapshot, batch: BatchMetadata, reconcile: Boolean = false ): WorkoutData</ID>
-    <ID>LongMethod:WorkoutDataMapper.kt$WorkoutDataMapper$fun readCursorSnapshot(cursor: Cursor): RawCursorSnapshot</ID>
-    <ID>LongMethod:WorkoutDataMapper.kt$WorkoutDataMapper$fun reconcileAltitudeExtrema( workoutId: Long, encodedAltitudes: String, recordedMin: Double?, recordedMax: Double? ): Pair&lt;Double?, Double?&gt;</ID>
-    <ID>LongMethod:WorkoutDataMapper.kt$WorkoutDataMapper$internal fun resolvePowerTrainingSummary( npEnd: Double?, npAvg: Double?, ifEnd: Double?, ifAvg: Double?, tssEnd: Double?, tssAvg: Double?, tssMax: Double?, workEnd: Double?, workAvg: Double?, workMax: Double?, ptwAvg: Double?, ptwMax: Double?, avgPowerWatts: Double?, maxPowerWatts: Double?, activeTimeSec: Long, startTimeS: Long, effectiveFtpWatts: Double = try { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.resolveEffectiveFtpAt( context, startTimeS * 1000L )?.toDouble() ?: 0.0 } catch (_: Throwable) { 0.0 }, effectiveWeightKg: Double = try { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.resolveEffectiveWeightKgAt( context, startTimeS * 1000L )?.toDouble() ?: 0.0 } catch (_: Throwable) { 0.0 } ): PowerTrainingSummary</ID>
     <ID>LongMethod:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$fun deserializeTabs(raw: String?): List&lt;WorkoutDetailTabConfig&gt;</ID>
     <ID>LongMethod:WorkoutDetailTabbedContent.kt$@Composable private fun RenderWorkoutDetailCardSections( sections: List&lt;WorkoutDetailSectionType&gt;, workoutData: WorkoutData, raceResult: RaceResult? = null, tuningConfig: TuningConfig, detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences(), splitChartData: LapSplitChartData?, selectedLapNr: Long?, onSelectLapNr: (Long?) -&gt; Unit, hrZoneDistribution: ZoneDistributionData?, powerZoneDistribution: ZoneDistributionData?, gradeZoneDistribution: ZoneDistributionData? = null, effectiveHrZoneDisplayMode: ZoneCardDisplayMode, effectivePowerZoneDisplayMode: ZoneCardDisplayMode, effectiveGradeZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, onHrZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onPowerZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onGradeZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit = {}, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, configuredFtp: Int? = null, configuredHrMax: Int? = null, recentSessions: List&lt;HrvSessionThreshold&gt; = emptyList(), isSmoothedStream: Boolean = false, onUpdateFtp: ((Int) -&gt; Unit)? = null, onUpdatePowerThresholds: ((Int, Int?) -&gt; Unit)? = null, onUpdateHrZones: ((Int, Int) -&gt; Unit)? = null, onCalibrateMader: ((Int?, Int?) -&gt; Unit)? = null, activeScrubPath: List&lt;com.atrainingtracker.trainingtracker.ui.map.PathPoint&gt;? = null, photos: List&lt;WorkoutPhotoEntry&gt; = emptyList(), onPhotoClick: ((WorkoutPhotoEntry) -&gt; Unit)? = null, onAddPhotos: ((List&lt;android.net.Uri&gt;) -&gt; Unit)? = null, onSplitLapClick: (() -&gt; Unit)? = null, onMoveBoundaryClick: ((boundaryLapNr: Long) -&gt; Unit)? = null, onLapClick: ((LapData) -&gt; Unit)? = null, activityCarriageTimeline: ActivityCarriageTimeline? = null, workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null, athleteWeightKg: Double? = null, showMmpDensityHeatmap: Boolean? = null, onShowMmpDensityHeatmapChange: ((Boolean) -&gt; Unit)? = null, defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null, onExcludedFromPrsChange: ((Boolean) -&gt; Unit)? = null, lowerContentScope: MapDetailLowerContentScope? = null, onSectionPositioned: ((WorkoutDetailSectionType, Float) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:WorkoutDetailTabbedContent.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutDetailTabbedContent( workoutData: WorkoutData, tabs: List&lt;WorkoutDetailTabConfig&gt;, availability: WorkoutDetailSectionAvailability, detailPreferences: WorkoutDetailPreferences, tuningConfig: TuningConfig, activeScrubPath: List&lt;PathPoint&gt;?, hasAltitudeData: Boolean, splitChartData: LapSplitChartData?, selectedLapNr: Long?, onSelectLapNr: (Long?) -&gt; Unit, hrZoneDistribution: ZoneDistributionData?, powerZoneDistribution: ZoneDistributionData?, gradeZoneDistribution: ZoneDistributionData? = null, effectiveHrZoneDisplayMode: ZoneCardDisplayMode, effectivePowerZoneDisplayMode: ZoneCardDisplayMode, effectiveGradeZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, onHrZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onPowerZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onGradeZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit = {}, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, configuredFtp: Int? = null, configuredHrMax: Int? = null, recentSessions: List&lt;HrvSessionThreshold&gt; = emptyList(), isSmoothedStream: Boolean = false, onUpdateFtp: ((Int) -&gt; Unit)? = null, onUpdatePowerThresholds: ((Int, Int?) -&gt; Unit)? = null, onUpdateHrZones: ((Int, Int) -&gt; Unit)? = null, onCalibrateMader: ((Int?, Int?) -&gt; Unit)? = null, useStatusBarsPadding: Boolean, onClusterClick: ((Long) -&gt; Unit)?, onEditWorkout: ((Long) -&gt; Unit)?, onChangeCluster: (() -&gt; Unit)? = null, headerActions: @Composable RowScope.() -&gt; Unit, onOpenTabsConfig: () -&gt; Unit, onOpenTabsConfigForTab: ((activeTabId: String) -&gt; Unit)? = null, mapContent: MapContentScope.() -&gt; Unit, mapOverlay: @Composable BoxScope.() -&gt; Unit, mapTopEndActions: (@Composable ColumnScope.() -&gt; Unit)? = null, onMapClick: ((com.google.android.gms.maps.model.LatLng) -&gt; Unit)? = null, onSplitLapClick: (() -&gt; Unit)? = null, onCreateLapClick: ((Double) -&gt; Unit)? = null, onMoveBoundaryClick: ((boundaryLapNr: Long) -&gt; Unit)? = null, onLapClick: ((LapData) -&gt; Unit)? = null, initialAutoShareSnapshot: Boolean = false, onSnapshotComplete: (() -&gt; Unit)? = null, multiSensorOverlays: Map&lt;TelemetryMetricType, List&lt;TelemetrySourceSeries&gt;&gt; = emptyMap(), hiddenCharts: Set&lt;TelemetryChartKind&gt; = emptySet(), onToggleChartVisibility: ((TelemetryChartKind) -&gt; Unit)? = null, chartOrder: List&lt;TelemetryChartKind&gt; = DEFAULT_TELEMETRY_CHART_ORDER, onChartOrderChange: ((List&lt;TelemetryChartKind&gt;) -&gt; Unit)? = null, onResetChartOrder: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, activityCarriageTimeline: ActivityCarriageTimeline? = null, initialSection: WorkoutDetailSectionType? = null, isTabsConfigReady: Boolean = true, isSectionDataLoading: Boolean = false, externalScrubDistance: Double? = null, onScrubDistanceChange: ((Double?) -&gt; Unit)? = null, raceResultOverride: RaceResult? = null, workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null, athleteWeightKg: Double? = null, showMmpDensityHeatmap: Boolean? = null, onShowMmpDensityHeatmapChange: ((Boolean) -&gt; Unit)? = null, defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null, onExcludedFromPrsChange: ((Boolean) -&gt; Unit)? = null )</ID>
@@ -869,22 +820,6 @@
     <ID>LongMethod:WorkoutPhotoPreviewBottomSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutPhotoPreviewBottomSheet( photo: WorkoutPhotoEntry, onDismissRequest: () -&gt; Unit, onDeletePhoto: (WorkoutPhotoEntry) -&gt; Unit, onShareOverlay: (WorkoutPhotoEntry) -&gt; Unit )</ID>
     <ID>LongMethod:WorkoutPhotoStrip.kt$@Composable fun WorkoutPhotoStrip( photos: List&lt;WorkoutPhotoEntry&gt;, onPhotoClick: (WorkoutPhotoEntry) -&gt; Unit, onAddPhotos: (List&lt;android.net.Uri&gt;) -&gt; Unit, modifier: Modifier = Modifier, showAddButton: Boolean = true, thumbnailSize: PhotoThumbnailSize = PhotoThumbnailSize.MEDIUM, startTimeMs: Long = 0L, endTimeMs: Long = 0L )</ID>
     <ID>LongMethod:WorkoutPostProcessingCoordinator.kt$WorkoutPostProcessingCoordinator$private suspend fun processRequest( appContext: Context, request: PostProcessingRequest ): Boolean</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$fun computeRadarTrafficSummaryFromSamples( fileBaseName: String, totalDistanceM: Double, activeTimeSec: Long, closePassThresholdM: Float = 1.5f ): RadarTrafficSummary?</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$fun getResumedWorkoutState(): TrackerService.ResumedWorkoutState?</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$fun getWorkoutExportHeader(fileBaseName: String): WorkoutExportHeader?</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$fun saveWorkoutWithRaceResult( userEditedWorkout: WorkoutData?, raceResultToUpsert: RaceResult? = null, deleteRaceResult: Boolean = false )</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$fun streamSamples(fileBaseName: String, consumer: SampleConsumer)</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$private fun readTracklessTelemetryRows( cursor: android.database.Cursor, overlayAccumulators: List&lt;WorkoutMultiSourceSampleDiscovery.OverlaySeriesAccumulator&gt;, points: MutableList&lt;PathPoint&gt; )</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$private suspend fun reloadWorkoutDataInternal(workoutId: Long, notifyInitialLoaded: Boolean)</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun backfillHistoricalClimbs(): Int</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun cleanupCorruptedWorkoutClimbs(): Int</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun cropWorkout( workoutId: Long, startIndex: Int, endIndex: Int, triggerExport: Boolean = true ): Result&lt;Unit&gt;</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun getOrComputeCardioPowerDynamics(workoutId: Long): CardioPowerDynamicsRecord?</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun getWorkoutMarkers(workoutData: WorkoutData): List&lt;LocationMarker&gt;</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun getWorkoutTrackPoints( workoutId: Long, trackType: TrackType ): List&lt;PathPoint&gt;</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun loadAllWorkouts()</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun loadWorkoutDetailTelemetry( workoutId: Long, bSportType: BSportType? ): WorkoutDetailTelemetry</ID>
-    <ID>LongMethod:WorkoutRepository.kt$WorkoutRepository$suspend fun moveLapBoundary( workoutId: Long, boundaryLapNr: Long, newBoundarySampleIndex: Int ): Result&lt;List&lt;LapData&gt;&gt;</ID>
     <ID>LongMethod:WorkoutRpeFeelSection.kt$@Composable fun WorkoutRpeFeelSection( rpe: Int?, feel: Int?, activeTimeSec: Long, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:WorkoutRpeFeelSection.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun RpeFeelEditorControls( rpe: Int?, feel: Int?, onRpeChange: (Int?) -&gt; Unit, onFeelChange: (Int?) -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$fun alignIncomingSamples( existingTimeline: List&lt;ExistingSampleAnchor&gt;, incomingPoints: List&lt;IncomingSamplePoint&gt;, eligibleSensors: Set&lt;SensorType&gt;, toleranceMs: Long = DEFAULT_ALIGNMENT_TOLERANCE_MS ): List&lt;MergedRowUpdate&gt;</ID>
@@ -922,7 +857,6 @@
     <ID>LongParameterList:GpxTrackpointParser.kt$GpxStreamListener$( lapNr: Long, lat: Double, lng: Double, altitude: Double?, time: String?, speedMps: Double?, hr: Int?, cadence: Int?, temperature: Double?, power: Int? )</ID>
     <ID>LongParameterList:IndirectTpmsEstimator.kt$IndirectTpmsEstimator$( lat: Double, lon: Double, bearingDeg: Double, accuracyMeters: Double, speedMps: Double, elevationMeters: Double?, wheelDistanceMeters: Double, calibrationFactorMeters: Double, timestampMs: Long = System.currentTimeMillis() )</ID>
     <ID>LongParameterList:LiveWorkoutCardStateStore.kt$( rows: MutableList&lt;ExtremaDataRow&gt;, sensorType: SensorType, fallbackMatches: (ExtremaDataRow) -&gt; Boolean, sensorLabel: String, unitLabel: String, formattedAvg: String, iconResId: Int, boldMax: Boolean )</ID>
-    <ID>LongParameterList:PeriodsRepository.kt$PeriodsRepository$( workouts: List&lt;WorkoutData&gt;, type: PeriodType, sortKey: String, zone: ZoneId, locale: Locale, dayFormatter: DateTimeFormatter, monthFormatter: DateTimeFormatter, yearFormatter: DateTimeFormatter )</ID>
     <ID>LongParameterList:QuaternionGyroProjector.kt$QuaternionGyroProjector$( qx: Double, qy: Double, qz: Double, qw: Double, wx: Double, wy: Double, wz: Double, outEnu: DoubleArray )</ID>
     <ID>LongParameterList:RaceHistoryCharts.kt$( anchor: Offset, label: String, leftBound: Float, rightBound: Float, topBound: Float, containerColor: Color, borderColor: Color, textPaint: android.graphics.Paint )</ID>
     <ID>LongParameterList:RaceHistoryCharts.kt$( leftPad: Float, rightPad: Float, topPad: Float, plotH: Float, yTop: String, yMid: String, yBottom: String, xStart: String, xEnd: String, gridColor: Color, textPaint: android.graphics.Paint )</ID>
@@ -939,12 +873,8 @@
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( context: Context, workoutId: Long, start: LatLng, end: LatLng, apex: LatLng, distance: Double, sportId: Long, workoutName: String?, baseFileName: String, firstTime: String? = null, minLat: Double? = null, minLng: Double? = null, maxLat: Double? = null, maxLng: Double? = null, minAltPos: LatLng? = null, maxAltPos: LatLng? = null )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( context: Context, workoutId: Long, start: LatLng, end: LatLng, apex: LatLng, distance: Double, sportId: Long, workoutName: String?, minLat: Double?, minLng: Double?, maxLat: Double?, maxLng: Double?, minAltPos: LatLng?, maxAltPos: LatLng?, customName: String?, hasCounter: Boolean, customWorkoutName: String? )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( start: LatLng, end: LatLng, apex: LatLng, distance: Double, cluster: WorkoutCluster, workoutName: String?, candidateSportTypes: Set&lt;BSportType&gt;, minAltPos: LatLng?, maxAltPos: LatLng?, preSampledWorkoutStations: List&lt;LatLng&gt;?, minAltValue: Double? = null, maxAltValue: Double? = null )</ID>
-    <ID>LongParameterList:WorkoutDataMapper.kt$WorkoutDataMapper$( npEnd: Double?, npAvg: Double?, ifEnd: Double?, ifAvg: Double?, tssEnd: Double?, tssAvg: Double?, tssMax: Double?, workEnd: Double?, workAvg: Double?, workMax: Double?, ptwAvg: Double?, ptwMax: Double?, avgPowerWatts: Double?, maxPowerWatts: Double?, activeTimeSec: Long, startTimeS: Long, effectiveFtpWatts: Double = try { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.resolveEffectiveFtpAt( context, startTimeS * 1000L )?.toDouble() ?: 0.0 } catch (_: Throwable) { 0.0 }, effectiveWeightKg: Double = try { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.resolveEffectiveWeightKgAt( context, startTimeS * 1000L )?.toDouble() ?: 0.0 } catch (_: Throwable) { 0.0 } )</ID>
-    <ID>LongParameterList:WorkoutDataMapper.kt$WorkoutDataMapper$( powerEf: Double?, powerDecouplingPct: Double?, speedEf: Double?, speedDecouplingPct: Double?, avgHrBpm: Double?, avgPowerWatts: Double?, avgSpeedMps: Double?, bSportType: BSportType )</ID>
     <ID>LongParameterList:WorkoutDetailTabConfig.kt$WorkoutDetailSectionAvailability.Companion$( workoutData: WorkoutData, showMap: Boolean, hasGpsTrack: Boolean, hasTracklessAltitude: Boolean, hasAltitudeData: Boolean, hasTelemetrySeries: Boolean, hasZonesData: Boolean, hasLapsData: Boolean, hasPhotos: Boolean = true, hasGradeDistribution: Boolean = false, hasPowerCurve: Boolean = false, hasHrvData: Boolean = false, hasActivityCarriageBar: Boolean = false )</ID>
     <ID>LongParameterList:WorkoutMapLayerModels.kt$( tracks: List&lt;MapTrack&gt;, segments: List&lt;MapSegment&gt;, routes: List&lt;MapRoute&gt;, markers: List&lt;LocationMarker&gt;, lapSegment: List&lt;LatLng&gt;, lapStartMarkerTitle: String, lapEndMarkerTitle: String, enabledTrackTypes: Set&lt;TrackType&gt;, showTechnicalTracks: Boolean )</ID>
-    <ID>LongParameterList:WorkoutRepository.kt$WorkoutRepository$( fileBaseName: String, workoutName: String, timeStart: String, sportId: Long, bSportType: BSportType, equipmentId: Long, workoutNotes: String?, goal: String?, isCommute: Boolean, source: String, uploadToStrava: Boolean, rpe: Int? = null, feel: Int? = null, method: String? = null, isTrainer: Boolean = false, isRace: Boolean = false, isEpic: Boolean = false )</ID>
-    <ID>LongParameterList:WorkoutRepository.kt$WorkoutRepository$( workoutId: Long, totalDistance: Double, activeTime: Int, totalTime: Int, avgSpeed: Double, calories: Int?, workoutNotes: String?, workoutName: String?, bSportType: BSportType, lapCount: Int, gcData: String, ascending: Int?, descending: Int?, polyline: String, altitudeStream: String?, distanceStream: String?, minLat: Double?, minLng: Double?, maxLat: Double?, maxLng: Double? )</ID>
     <ID>LongParameterList:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$( context: Context, target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, parsedWorkout: ParsedWorkoutData, rrWritten: Boolean, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, mergeRepo: WorkoutSensorMergeRepository, workoutRepo: WorkoutRepository, @Suppress("UNUSED_PARAMETER") listener: LegacyImportEngine.ProgressListener? )</ID>
     <ID>LongParameterList:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$( context: Context, target: MatchedWorkoutTarget, start: LatLng, end: LatLng, apex: LatLng, points: List&lt;LatLng&gt;, totalDistance: Double, minAltPos: LatLng?, maxAltPos: LatLng?, minAltValue: Double?, maxAltValue: Double?, polyline: String?, mergeRepo: WorkoutSensorMergeRepository )</ID>
     <ID>LongParameterList:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$( target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, persistedStreams: PersistedMergedStreams, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, apex: LatLng?, maxDisp: Double? )</ID>
@@ -982,9 +912,7 @@
     <ID>LoopWithTooManyJumpStatements:WorkoutClusterEngine.kt$WorkoutClusterEngine$for</ID>
     <ID>LoopWithTooManyJumpStatements:WorkoutClusterRepository.kt$WorkoutClusterRepository$for</ID>
     <ID>LoopWithTooManyJumpStatements:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$while</ID>
-    <ID>LoopWithTooManyJumpStatements:WorkoutMultiSourceSampleDiscovery.kt$WorkoutMultiSourceSampleDiscovery$for</ID>
     <ID>LoopWithTooManyJumpStatements:WorkoutPhotoManager.kt$WorkoutPhotoManager$for</ID>
-    <ID>LoopWithTooManyJumpStatements:WorkoutRepository.kt$WorkoutRepository$for</ID>
     <ID>LoopWithTooManyJumpStatements:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$for</ID>
     <ID>MagicNumber:ANTBikeLightDevice.kt$ANTBikeLightDevice$0x03</ID>
     <ID>MagicNumber:ANTBikeLightDevice.kt$ANTBikeLightDevice$0x3F</ID>
@@ -1588,8 +1516,6 @@
     <ID>MagicNumber:PeriodSummaryCard.kt$70</ID>
     <ID>MagicNumber:PeriodSummaryCard.kt$7200</ID>
     <ID>MagicNumber:PeriodSummaryCard.kt$800</ID>
-    <ID>MagicNumber:PeriodsRepository.kt$PeriodsRepository$180.0</ID>
-    <ID>MagicNumber:PeriodsRepository.kt$PeriodsRepository$90.0</ID>
     <ID>MagicNumber:PhoneRawMetadata.kt$PhoneRawMetadata$160</ID>
     <ID>MagicNumber:PhoneRawMetadata.kt$PhoneRawMetadata.Companion$0x20</ID>
     <ID>MagicNumber:PhoneRawMetadata.kt$PhoneRawMetadata.Companion$8</ID>
@@ -2173,13 +2099,6 @@
     <ID>MagicNumber:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$1.5</ID>
     <ID>MagicNumber:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$4</ID>
     <ID>MagicNumber:WorkoutClustersScreen.kt$5</ID>
-    <ID>MagicNumber:WorkoutDataMapper.kt$WorkoutDataMapper$0.001</ID>
-    <ID>MagicNumber:WorkoutDataMapper.kt$WorkoutDataMapper$1000.0</ID>
-    <ID>MagicNumber:WorkoutDataMapper.kt$WorkoutDataMapper$1000L</ID>
-    <ID>MagicNumber:WorkoutDataMapper.kt$WorkoutDataMapper$15.0</ID>
-    <ID>MagicNumber:WorkoutDataMapper.kt$WorkoutDataMapper$25.0</ID>
-    <ID>MagicNumber:WorkoutDataMapper.kt$WorkoutDataMapper$25f</ID>
-    <ID>MagicNumber:WorkoutDataMapper.kt$WorkoutDataMapper$3600.0</ID>
     <ID>MagicNumber:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$0xFFFF</ID>
     <ID>MagicNumber:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$3</ID>
     <ID>MagicNumber:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$4</ID>
@@ -2273,36 +2192,6 @@
     <ID>MagicNumber:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector$250</ID>
     <ID>MagicNumber:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector$50</ID>
     <ID>MagicNumber:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector.Companion$200</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$0.20</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$1.5f</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$1.6</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$10</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$10.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$100.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$1000.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$1000L</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$1024</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$15.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$18.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$2.2</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$24L</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$25.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$3</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$35.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$3600.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$3600L</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$4</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$45.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$5</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$50</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$50.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$500L</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$5L</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$6</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$800</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository$800.0</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository.Companion$10</ID>
-    <ID>MagicNumber:WorkoutRepository.kt$WorkoutRepository.Companion$19</ID>
     <ID>MagicNumber:WorkoutRpeFeelSection.kt$10</ID>
     <ID>MagicNumber:WorkoutRpeFeelSection.kt$3</ID>
     <ID>MagicNumber:WorkoutRpeFeelSection.kt$4</ID>
@@ -2743,7 +2632,6 @@
     <ID>MaxLineLength:EquipmentAndSportTypeDiscoveryManager.kt$EquipmentAndSportTypeDiscoveryManager$val sportTypeEquipmentLinkHelper: SportTypeEquipmentLinkManager = SportTypeEquipmentLinkManager.getInstance(context)</ID>
     <ID>MaxLineLength:EquipmentAndSportTypeDiscoveryManager.kt$EquipmentAndSportTypeDiscoveryManager.Companion$val p50 = if (movingSummary.p50Mps.isFinite() &amp;&amp; movingSummary.p50Mps &gt; 0.0) movingSummary.p50Mps else mean</ID>
     <ID>MaxLineLength:EquipmentAndSportTypeDiscoveryManager.kt$EquipmentAndSportTypeDiscoveryManager.Companion$val p90 = if (movingSummary.p90Mps.isFinite() &amp;&amp; movingSummary.p90Mps &gt; 0.0) movingSummary.p90Mps else mean</ID>
-    <ID>MaxLineLength:EquipmentDataProvider.kt$EquipmentDataProvider$val equipmentName = if (equipmentKey.equipmentId &gt; 0) equipmentDbHelper.getEquipmentNameFromId(equipmentKey.equipmentId) else null</ID>
     <ID>MaxLineLength:EquipmentReconciliationHelper.kt$EquipmentReconciliationHelper$eDb.delete(EquipmentDbHelper.EQUIPMENT, "${EquipmentDbHelper.C_ID} = ?", arrayOf(dupId.toString()))</ID>
     <ID>MaxLineLength:EquipmentReconciliationHelper.kt$EquipmentReconciliationHelper$eDb.update(EquipmentDbHelper.EQUIPMENT, cv, "${EquipmentDbHelper.C_ID} = ?", arrayOf(canonicalId.toString()))</ID>
     <ID>MaxLineLength:EquipmentReconciliationHelper.kt$EquipmentReconciliationHelper$val names = group.flatMap { listOfNotNull(it.name?.trim()?.lowercase(), it.stravaName?.trim()?.lowercase()) }.toSet()</ID>
@@ -3135,15 +3023,6 @@
     <ID>MaxLineLength:PeriodSummaryCard.kt$Text(stringResource(R.string.period_no_gps_data), style = MaterialTheme.typography.labelSmall)</ID>
     <ID>MaxLineLength:PeriodSummaryCard.kt$if</ID>
     <ID>MaxLineLength:PeriodSummaryCard.kt$val</ID>
-    <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$val</ID>
-    <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$val anchorWorkouts = if (groupWorkouts.isNotEmpty()) groupWorkouts.filter { it.id in anchorIds } else emptyList()</ID>
-    <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$val regionPreviews = if (groupWorkouts.isNotEmpty()) buildRegionPreviews(groupWorkouts) else summary.regionSummaries</ID>
-    <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$val trueLongestId = if (groupWorkouts.isNotEmpty()) groupWorkouts.maxByOrNull { it.activeTimeSec }?.id else summary.longestId</ID>
-    <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$workout.endLatLng?.let { add(PeriodPeakMarker(workout.id, it, R.drawable.control_stop, "${workout.workoutName}: End", PeriodMarkerType.END)) }</ID>
-    <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$workout.maxAltitudeLatLng?.let { add(PeriodPeakMarker(workout.id, it, R.drawable.ic_altitude, "${workout.workoutName}: Max Altitude", PeriodMarkerType.ALTITUDE)) }</ID>
-    <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$workout.maxDisplacementLatLng?.let { add(PeriodPeakMarker(workout.id, it, R.drawable.ic_distance, "${workout.workoutName}: Apex", PeriodMarkerType.DISTANCE)) }</ID>
-    <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$workout.startLatLng?.let { add(PeriodPeakMarker(workout.id, it, R.drawable.control_start, "${workout.workoutName}: Start", PeriodMarkerType.START)) }</ID>
-    <ID>MaxLineLength:PeriodsRepository.kt$PeriodsRepository$workoutIdToSportMap = if (groupWorkouts.isNotEmpty()) groupWorkouts.associate { it.id to it.bSportType } else summary.workoutIdToSportMap</ID>
     <ID>MaxLineLength:PeriodsScreen.kt$val</ID>
     <ID>MaxLineLength:PeriodsTabsScreen.kt$border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)</ID>
     <ID>MaxLineLength:PeriodsTabsScreen.kt$color = if (phase.progress &gt;= 1.0f) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary</ID>
@@ -3956,40 +3835,6 @@
     <ID>MaxLineLength:WorkoutData.kt$WorkoutData$* Determines whether this workout represents a point-to-point (A-&gt;B) route rather than a closed loop (REQ-SET-097.5, ATT-7315).</ID>
     <ID>MaxLineLength:WorkoutData.kt$WorkoutData$// --- 2b. Anaerobic Battery (W'bal), Aerobic Efficiency &amp; Power Training Summary (REQ-UI-399.3, REQ-UI-400.3, REQ-UI-402.1) ---</ID>
     <ID>MaxLineLength:WorkoutData.kt$WorkoutData$com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(startLatLng, endLatLng) &gt;= 150f</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$*</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$?:</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$DateTimeResult(context.getString(R.string.invalid_date), "", 0L, java.time.LocalDateTime.ofInstant(java.time.Instant.EPOCH, java.time.ZoneId.systemDefault()))</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$batch.equipmentNames[snapshot.equipmentId] ?: equipmentDbHelper.getEquipmentNameFromId(snapshot.equipmentId)</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$boldAvg = sensorType == SensorType.HR || sensorType == SensorType.SPEED_mps || sensorType == SensorType.PACE_spm || sensorType == SensorType.CADENCE || sensorType == SensorType.POWER || sensorType == SensorType.VERTICAL_OSCILLATION || sensorType == SensorType.GROUND_CONTACT_TIME</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$boldMax = sensorType == SensorType.HR || sensorType == SensorType.POWER || sensorType == SensorType.ALTITUDE || sensorType == SensorType.TEMPERATURE</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(recordedApex, calculatedApex) &gt; 25f</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(startLatLng, recordedApex).toDouble()</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.calculateEfficiencyFactorPower(validPowerAvg, validHr)</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.calculateEfficiencyFactorSpeed(validSpeedAvg, validHr)</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$ef = com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.calculateEfficiencyFactorPower(validPowerAvg, validHr)</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$ef = com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.calculateEfficiencyFactorSpeed(validSpeedAvg, validHr)</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$effectiveWPrimeKj: Double = com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.getEffectiveWPrimeKj(context).toDouble()</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$fun getBatchPos(sensor: SensorType, type: ExtremaType)</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$fun getBatchVal(sensor: SensorType, type: ExtremaType)</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$if</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$private</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$resolveAuthoritativeApex(snapshot.workoutId, startLatLng, snapshot.mapPolyline, rawMaxDisplacement, rawMaxDispLatLng, endLatLng)</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val (minWPrimeBalKj, minWPrimeBalPct, isEmptyTankWarning) = resolveWPrimeBalSummary(rawMinWPrimeBal, hasPowerData = hasPowerData)</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val calculatedMax = com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(startLatLng, calculatedApex).toDouble()</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val hasPowerData = (avgPowerWattsBatch != null &amp;&amp; avgPowerWattsBatch &gt; 0.0) || (maxPowerWattsBatch != null &amp;&amp; maxPowerWattsBatch &gt; 0.0)</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val isEmptyTank = pct != null &amp;&amp; pct &lt; com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.EMPTY_TANK_WARNING_THRESHOLD_PCT</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val isHighDrift = dec != null &amp;&amp; dec &gt;= com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.AEROBIC_DECOUPLING_DRIFT_THRESHOLD_PCT</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val isMinRelevant = speedMax != null &amp;&amp; speedMax.isFinite() &amp;&amp; speedMax &gt; 0.001 &amp;&amp; paceAtMaxSpeed != null &amp;&amp; paceAtMaxSpeed != "~~"</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val maxLat = if (cursor.isNull(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LAT))) null else cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LAT))</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val maxLng = if (cursor.isNull(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LNG))) null else cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LNG))</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val minLat = if (cursor.isNull(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LAT))) null else cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LAT))</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val minLng = if (cursor.isNull(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LNG))) null else cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LNG))</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val paceAtAvgSpeed = if (speedAvg != null &amp;&amp; speedAvg &gt; 0.001) paceType.myFormatter.format(1.0 / speedAvg) else null</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val paceAtMaxSpeed = if (speedMax != null &amp;&amp; speedMax &gt; 0.001) paceType.myFormatter.format(1.0 / speedMax) else null</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val paceAtMinSpeed = if (speedMin != null &amp;&amp; speedMin &gt; 0.001) paceType.myFormatter.format(1.0 / speedMin) else null</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper$val race = cursor.getColumnIndex(WorkoutSummaries.RACE).takeIf { it &gt;= 0 }?.let { cursor.getInt(it) == 1 } ?: false</ID>
-    <ID>MaxLineLength:WorkoutDataMapper.kt$WorkoutDataMapper.AerobicEfficiencySummary$* Resolved Efficiency Factor ($\text{EF}$) and Aerobic Decoupling ($\text{Pw:Hr }\%$ or $\text{Pa:Hr }\%$) summary (`REQ-UI-400.3`).</ID>
     <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailSectionAvailability.Companion$* Computes [WorkoutDetailSectionAvailability] from workout domain data and computed telemetry flags (`REQ-UI-408.4`).</ID>
     <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailSectionType$*</ID>
     <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig$*</ID>
@@ -4059,135 +3904,6 @@
     <ID>MaxLineLength:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector.Companion$lines.take(MAX_STACK_TRACE_LINES).joinToString("\n") + "\n\t... (${lines.size - MAX_STACK_TRACE_LINES} more frames)"</ID>
     <ID>MaxLineLength:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector.Companion$sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n")</ID>
     <ID>MaxLineLength:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector.Companion$sb.append("App Version: ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(")\n")</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$"(${WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT} = ? AND ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} IS NOT NULL AND ABS(strftime('%s', ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START}) - strftime('%s', ?)) &lt;= 180)"</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$"(${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} IS NOT NULL AND ABS(strftime('%s', ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START}) - strftime('%s', ?)) &lt;= 180)"</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$"(${WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER} IS NULL OR ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER} = 0) AND "</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$(w.bSportType == BSportType.BIKE || w.bSportType == BSportType.RUN || w.bSportType == BSportType.UNKNOWN)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$*</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$* Creates a new cluster from the workout's spatial fingerprint and assigns the workout to it (REQ-SET-059, REQ-SET-072).</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$.</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$/** Returns true if at least one finished workout exists for [localDate] in the local timezone (`REQ-UI-525.3`, `ATT-9798`). */</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$// 1. Gather raw snapshots for the next chunk in a single forward-only pass (ATT-2309 / REQ-STB-013)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$// 1. Transactional update in WorkoutSamples.db: Decrement LAP_NR for all rows where LAP_NR &gt; removedBoundaryLapNr</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$// After deleting, reload workouts and resynchronize downstream analytical caches (REQ-DAT-011, REQ-UI-427.4).</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$// Defensive guard for non-Robolectric local unit tests where Android IntentFilter/BroadcastManager is unmocked</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$// Only update cluster learning (centroids / sport) if the workout is already assigned to a cluster (clusterId &gt; 0).</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$// Shifted backward: samples in [targetBoundaryIndex, currentBoundaryIndex - 1] move from lap k to lap k+1</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$// Shifted forward: samples in [currentBoundaryIndex, targetBoundaryIndex - 1] move from lap k+1 to lap k</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$// Unclustered workouts ('Offen', clusterId &lt;= 0) strictly remain unclustered regardless of custom workout name edits.</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$?:</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$ContextCompat.registerReceiver(application, exportStatusUpdateReceiver, exportFilter, ContextCompat.RECEIVER_NOT_EXPORTED)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$Log.d(TAG, "updateWorkoutInList: workoutId=$workoutId (${updatedWorkout.fileBaseName}), hasPolyline=$hasRoute, extremaRows: ${updatedWorkout.extremaRows}, exportStatuses: ${updatedWorkout.exportStatuses}")</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$Log.e(TAG, "Failed to move lap boundary for lap $boundaryLapNr at index $newBoundarySampleIndex for workout $workoutId", e)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$Log.e(TAG, "loadAllWorkouts: error mapping snapshot for workout ${snapshot.workoutId}, skipping", e)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$Log.e(TAG, "reconcilePendingCropRecovery: Failed to verify/recover for ${file.name}. Preserving backup file.", ex)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$Log.i(TAG, "reconcilePendingCropRecovery: Verifying integrity and reloading workoutId=$workoutId")</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$Log.w("WorkoutRepository", "Failed to compute active lap metrics from laps table for workout $workoutId", t)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$Log.w(TAG, "loadAllWorkouts: error creating export status group data for type $type", e)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$SensorType.ALTITUDE -&gt; if (type == ExtremaType.MAX) { R.drawable.ic_altitude_max} else { R.drawable.ic_altitude_min }</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$SensorType.LINE_DISTANCE_m -&gt; if (extremaType == ExtremaType.MAX) updated = updated.copy(maxDisplacement = value)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$WorkoutClusterEngine.getInstance(application).onWorkoutFinished(application, freshWorkoutData.toClusterWorkoutSnapshot())</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$WorkoutClusterEngine.getInstance(application).onWorkoutSportChanged(userEditedWorkout.toClusterWorkoutSnapshot(), old.toClusterWorkoutSnapshot())</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$WorkoutClusterRepository.getInstance(application).refreshClusters(forceShowProgress = false, forceCheckIntegrity = true)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$backupFile.writeText("{\"workoutId\":$workoutId,\"fileBaseName\":\"$baseFileName\",\"startIndex\":$startIndex,\"endIndex\":$endIndex}")</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries.queryBenchmarks(summariesManager.database, window, nowMs)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$com.atrainingtracker.trainingtracker.database.EquipmentDbHelper.getInstance(application).getEquipmentNameFromId(eqId)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer.STALE_DERIVED_POWER_SENSORS</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$encodedAltitudes = if (loaded.encodedAltitudes.isEmpty()) existing.encodedAltitudes else loaded.encodedAltitudes</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$encodedAltitudes = if (workout.encodedAltitudes.isEmpty()) existing.encodedAltitudes else workout.encodedAltitudes</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$encodedDistances = if (loaded.encodedDistances.isEmpty()) existing.encodedDistances else loaded.encodedDistances</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$encodedDistances = if (workout.encodedDistances.isEmpty()) existing.encodedDistances else workout.encodedDistances</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$exportStatuses = if (loaded.exportStatuses.isEmpty()) existing.exportStatuses else loaded.exportStatuses</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$exportStatuses = if (workout.exportStatuses.isEmpty()) existing.exportStatuses else workout.exportStatuses</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$extremaRows = if (loaded.extremaRows.isEmpty()) existing.extremaRows else loaded.extremaRows</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.ALTITUDE, ExtremaType.AVG, avgAlt, null))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.ALTITUDE, ExtremaType.MAX, maxAlt, maxAltPt))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.ALTITUDE, ExtremaType.MIN, minAlt, minAltPt))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LATITUDE, ExtremaType.END, newEndLatLng.latitude, newEndLatLng))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LATITUDE, ExtremaType.START, newStartLatLng.latitude, newStartLatLng))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LINE_DISTANCE_m, ExtremaType.MAX, maxDisp, apex))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LONGITUDE, ExtremaType.END, newEndLatLng.longitude, newEndLatLng))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LONGITUDE, ExtremaType.START, newStartLatLng.longitude, newStartLatLng))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.SPEED_mps, ExtremaType.AVG, newSpeedAverageMps, null))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$fun</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$fun getAthleteMmpDensityGrid(window: com.atrainingtracker.trainingtracker.database.MmpTimeWindow, nowMs: Long = System.currentTimeMillis()): com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$if</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$if (DEBUG) Log.d(TAG, "reloadWorkoutData: workoutId=$workoutId already reloading, marked dirty for sequential pass")</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$if (DEBUG) Log.i(TAG, "reloadWorkoutData: executing pass for workoutId=$workoutId (notifyInitialLoaded=$notifyThisPass)")</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$if (fullRadar != null) rawWorkoutData.copy(radarTrafficSummary = fullRadar) else rawWorkoutData</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$indoorTrainerSession = trainerIdx &gt;= 0 &amp;&amp; !cursor.isNull(trainerIdx) &amp;&amp; cursor.getInt(trainerIdx) &gt; 0</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$isArtifact = interval.artifactFlag != com.atrainingtracker.banalservice.devices.RrBeatEvent.ARTIFACT_NORMAL</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$mapPolyline = if (loaded.mapPolyline.isEmpty()) existing.mapPolyline else loaded.mapPolyline</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$mapPolyline = if (workout.mapPolyline.isEmpty()) existing.mapPolyline else workout.mapPolyline</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$maxLatLng = if (rowFromDb.maxLatLng == null) existingRow.maxLatLng else rowFromDb.maxLatLng</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$minLatLng = if (rowFromDb.minLatLng == null) existingRow.minLatLng else rowFromDb.minLatLng</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$onSampleFailure?.onFailure("Unrecoverable SQLite error inserting sample into table $currentTable", insertException)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$onSampleFailure?.onFailure("Unrecoverable SQLite error: sample table $currentTable does not exist and baseFileName ($baseFileName) is invalid", insertException)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$override</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$override fun reassignClusterWorkouts(sourceId: Long, targetId: Long)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$put(WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID, if (equipmentId &gt; 0) equipmentId else -1L)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$put(WorkoutSummariesDatabaseManager.WorkoutSummaries.GC_DATA, com.atrainingtracker.banalservice.sensor.MySensorManager.EMPTY_GC_DATA)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$quality.status == com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus.QUANTIZED_SYNTHETIC</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return summariesManager.database.insert(WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, null, summaryValues)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return@withContext Result.failure(IllegalArgumentException("Crop invalid: duration=$durationSec, retained=${endIndex - startIndex + 1}"))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return@withContext Result.failure(IllegalArgumentException("Invalid boundary lap number $removedBoundaryLapNr for ${existingLaps.size} laps"))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return@withContext Result.failure(IllegalArgumentException("Invalid crop indices: start=$startIndex, end=$endIndex, total=$totalRows"))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return@withContext Result.failure(IllegalArgumentException(validation.errorMessage ?: "Invalid boundary position"))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return@withContext Result.failure(IllegalArgumentException(validation.errorMessage ?: "Invalid split point"))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return@withContext Result.failure(IllegalStateException("Cannot delete lap: workout must have at least 2 laps"))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return@withContext Result.failure(IllegalStateException("Lap ${boundaryLapNr + 1} not found in samples"))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return@withContext Result.failure(IllegalStateException("Samples table does not exist for $baseFileName"))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return@withContext Result.failure(IndexOutOfBoundsException("Split index $splitSampleIndex out of bounds [0, ${samples.size})"))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$return@withContext Result.failure(com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropStorageException())</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$sampleInserted = handleMissingColumns(samplesDb, tableName, samplingValues, name2Type, e, baseFileName, onSampleFailure)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$samplesManager.pruneAndShiftSamples(baseFileName, startRowId, endRowId, expectedRetainedRows, lapOffset, newStartLatLng)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$sportTypeId = if (sportIdx &gt;= 0 &amp;&amp; !cursor.isNull(sportIdx)) cursor.getLong(sportIdx) else DatabaseConstants.INVALID_ID</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$summariesDb.update(WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, summaryValues, "${WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID}=?", arrayOf(workoutId.toString()))</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$summariesManager.appendToMapAndStreams(workoutId, streamIncrement.polylineIncrement, streamIncrement.altitudeIncrement, streamIncrement.distanceIncrement)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$summariesManager.updateCroppedWorkoutSummary(workoutId, summaryValues, extremaUpdates, staleSensorsToClear)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$summariesManager.updateExtremaValue(summariesDb, workoutId, update.type, update.extrema, update.value, update.pos)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$summariesManager.updateExtremaValue(summariesDb, workoutId, update.type, update.extrema, update.value, update.pos, update.count)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$suspend</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val activeTime = if (activeIdx &gt;= 0 &amp;&amp; !cursor.isNull(activeIdx)) cursor.getLong(activeIdx) else null</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val activeTimeSec = summariesManager.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s) ?: 0L</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val bSportName = summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT) ?: BSportType.UNKNOWN.name</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val bSportStr = if (bSportIdx &gt;= 0 &amp;&amp; !cursor.isNull(bSportIdx)) cursor.getString(bSportIdx) else null</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val backupFile = java.io.File(application.cacheDir, "crop_backup_${workoutId}_${System.currentTimeMillis()}.json")</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val baseFileNameCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val bounds = SettingsDataStoreJavaHelper.getEffectiveZoneBoundaries(application, zoneType, workoutStartTimeMs)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val caloriesCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.CALORIES)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val carriageModeIdx = if (hasCarriageMode) cursor.getColumnIndex(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name) else -1</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val demAvgGrade = if (climb.distanceMeters &gt; 0) (demGain / climb.distanceMeters) * 100.0 else 0.0</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val distanceCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val engine = com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.getInstance(application)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val extremaCount = summariesManager.getExtremaValue(workoutId, SensorType.RADAR_VEHICLE_COUNT, ExtremaType.MAX)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val freshName = summariesManager.getString(current.id, WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val groupData = exportStatusDataProvider.createGroupDataFromEntries(type, preloadedRows)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val hrvArtifactRate = if (hrvArtifactIdx != -1 &amp;&amp; !cursor.isNull(hrvArtifactIdx)) cursor.getDouble(hrvArtifactIdx) else null</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val hrvRmssd = if (hrvRmssdIdx != -1 &amp;&amp; !cursor.isNull(hrvRmssdIdx)) cursor.getDouble(hrvRmssdIdx) else null</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val ifVal = if (wId &gt; 0) getExtremaValue(wId, SensorType.INTENSITY_FACTOR, ExtremaType.END) ?: getExtremaValue(wId, SensorType.INTENSITY_FACTOR, ExtremaType.AVG) else null</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val isLiveSessionFinish = (existing != null &amp;&amp; !existing.finished) &amp;&amp; freshWorkoutData.finished</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val isNewImportOrFinish = (existing == null || !existing.finished) &amp;&amp; freshWorkoutData.finished</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val lapAvgSpeed = com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath.calculateAverageSpeed(lapDistanceM, lapDurationS)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val lapEndMs = if (i == safeLengthCount - 1) (startTimeMs + totalDurationMs) else (startTimeMs + (i + 1) * intervalDurMs)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val laps = cursor.getInt(lapsCol).coerceAtLeast(com.atrainingtracker.banalservice.BANALService.INIT_LAP_NR)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val newSpeedAverageMps = com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath.calculateAverageSpeed(newDistanceTotalM, newTimeActiveS.toInt())</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val np = if (wId &gt; 0) getExtremaValue(wId, SensorType.NORMALIZED_POWER, ExtremaType.END) ?: getExtremaValue(wId, SensorType.NORMALIZED_POWER, ExtremaType.AVG) else null</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val quality = com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer.analyzeSignalQuality(beats)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val sportId = if (sportIdx &gt;= 0 &amp;&amp; !cursor.isNull(sportIdx)) cursor.getLong(sportIdx) else DatabaseConstants.INVALID_ID</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val sportId = summariesManager.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID) ?: 0L</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val startTimeStr = summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val timeActive = if (timeActiveIdx != -1 &amp;&amp; !cursor.isNull(timeActiveIdx)) cursor.getLong(timeActiveIdx) else 0L</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val timeActiveCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val timeStartStr = if (startIdx &gt;= 0 &amp;&amp; !cursor.isNull(startIdx)) cursor.getString(startIdx) else null</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val timeTotal = if (timeTotalIdx != -1 &amp;&amp; !cursor.isNull(timeTotalIdx)) cursor.getLong(timeTotalIdx) else 0L</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val timeTotalCol = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s)</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val tss = if (wId &gt; 0) getExtremaValue(wId, SensorType.TSS, ExtremaType.END) ?: getExtremaValue(wId, SensorType.TSS, ExtremaType.AVG) ?: getExtremaValue(wId, SensorType.TSS, ExtremaType.MAX) else null</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val wId = if (idIdx &gt;= 0 &amp;&amp; !cursor.isNull(idIdx)) cursor.getLong(idIdx) else DatabaseConstants.INVALID_ID</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val work = if (wId &gt; 0) getExtremaValue(wId, SensorType.WORK_KJ, ExtremaType.END) ?: getExtremaValue(wId, SensorType.WORK_KJ, ExtremaType.AVG) ?: getExtremaValue(wId, SensorType.WORK_KJ, ExtremaType.MAX) else null</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository$val zoneType = if (bSportType == BSportType.BIKE) SettingsDataStore.ZoneType.HR_BIKE else SettingsDataStore.ZoneType.HR_RUN</ID>
-    <ID>MaxLineLength:WorkoutRepository.kt$WorkoutRepository.Companion$*</ID>
     <ID>MaxLineLength:WorkoutRpeFeelSection.kt$*</ID>
     <ID>MaxLineLength:WorkoutRpeFeelSection.kt$border = if (isZone7) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else BorderStroke(1.dp, rpeColor.copy(alpha = 0.6f))</ID>
     <ID>MaxLineLength:WorkoutRpeFeelSection.kt$color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant</ID>
@@ -4343,8 +4059,6 @@
     <ID>NestedBlockDepth:MultisportLapCoordinator.kt$MultisportLapCoordinator$private fun applyTransitionWindowsToTable( db: SQLiteDatabase, table: String, windows: List&lt;CommittedTransitionWindow&gt; )</ID>
     <ID>NestedBlockDepth:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$internal fun executeDownloadCoreWithRange( url: String, rawFileName: String, expectedBytes: Long, mapsDir: File, availableBytesProvider: (File) -&gt; Long = OfflineMapStorage::getAvailableBytes, streamOpener: (OfflineMapDownloadRequest) -&gt; OfflineMapDownloadStream, onProgress: (bytesDownloaded: Long, totalBytes: Long) -&gt; Unit = { _, _ -&gt; }, isExplicitlyCancelled: () -&gt; Boolean = { false }, isStopped: () -&gt; Boolean = { false }, onAtomicInstall: (partFile: File, targetFile: File) -&gt; Boolean = OfflineMapRepository::atomicReplaceFile ): OfflineMapDownloadOutcome</ID>
     <ID>NestedBlockDepth:PeriodBarGraph.kt$fun formatMetricValue( value: Double, metric: PeriodBarMetric, periodType: PeriodType, unit: MyUnits = TrainingApplication.getUnit(), locale: Locale = Locale.getDefault() ): String</ID>
-    <ID>NestedBlockDepth:PeriodsRepository.kt$PeriodsRepository$private fun calculateWorkoutsBounds(workouts: List&lt;WorkoutData&gt;): LatLngBounds?</ID>
-    <ID>NestedBlockDepth:PeriodsRepository.kt$PeriodsRepository.Companion$@JvmStatic @JvmOverloads fun cleanupObsoletePeriodDatabases(context: Context, force: Boolean = false): Int</ID>
     <ID>NestedBlockDepth:PhoneCarriageClassifier.kt$PhoneCarriageClassifier$private fun estimateDominantOscillationHz(o: OrientationStats?, rawGyroRms: Double?): Double?</ID>
     <ID>NestedBlockDepth:PhoneRawSidecarRecovery.kt$PhoneRawSidecarRecovery$@JvmStatic fun salvageIntoWriter( salvageFile: File?, targetWriter: BufferedWriter, fallbackMetadata: PhoneRawMetadata ): SalvageResult</ID>
     <ID>NestedBlockDepth:PhoneRawTelemetryReader.kt$PhoneRawTelemetryReader$@JvmStatic fun streamRows( inputStream: InputStream, onMetadata: (PhoneRawMetadata) -&gt; Unit = {}, onRow: (PhoneRawTelemetryRow) -&gt; Unit ): StreamStats</ID>
@@ -4388,21 +4102,12 @@
     <ID>NestedBlockDepth:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$@Suppress("DEPRECATION") @VisibleForTesting internal fun migrateLegacyRadarLightPreferences(prefs: MutablePreferences)</ID>
     <ID>NestedBlockDepth:WorkoutClusterCorridorDetector.kt$ClusterPreviewStationCache$fun getOrCompute(clusterId: Long, previewPaths: List&lt;String&gt;): List&lt;List&lt;LatLng&gt;&gt;</ID>
     <ID>NestedBlockDepth:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$@JvmStatic fun backfillAltitudeExtrema(context: Context, db: SQLiteDatabase)</ID>
-    <ID>NestedBlockDepth:WorkoutDataMapper.kt$WorkoutDataMapper$fun reconcileAltitudeExtrema( workoutId: Long, encodedAltitudes: String, recordedMin: Double?, recordedMax: Double? ): Pair&lt;Double?, Double?&gt;</ID>
     <ID>NestedBlockDepth:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$private fun executeBenchmarkQuery( db: SQLiteDatabase, sql: String, selectionArgs: Array&lt;String&gt;?, enforceDurationCeilings: Boolean ): Map&lt;Int, Double&gt;</ID>
     <ID>NestedBlockDepth:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$private fun loadWorkoutPowerSamples( summariesDb: SQLiteDatabase, samplesDb: SQLiteDatabase?, workoutId: Long ): LoadedPowerSamples?</ID>
     <ID>NestedBlockDepth:WorkoutPhotoManager.kt$WorkoutPhotoManager$fun importStravaPhotos( context: Context, workoutId: Long, photos: List&lt;StravaActivityPhoto&gt;, httpClient: OkHttpClient ): Int</ID>
     <ID>NestedBlockDepth:WorkoutPhotoManager.kt$WorkoutPhotoManager$fun queryWorkoutTimePhotos( context: Context, startTimeMs: Long, endTimeMs: Long, toleranceMs: Long = 300_000L ): List&lt;TimeFilteredPhoto&gt;</ID>
     <ID>NestedBlockDepth:WorkoutPhotoManager.kt$WorkoutPhotoManager$internal fun registerPhotoFile( context: Context, workoutId: Long, photoFile: File, fallbackTakenAtMs: Long? = null, fallbackLatitude: Double? = null, fallbackLongitude: Double? = null, caption: String? = null, preExtractedExif: ExifMetadata? = null ): WorkoutPhotoEntry?</ID>
     <ID>NestedBlockDepth:WorkoutPhotoManager.kt$WorkoutPhotoManager$private fun computeSha256Hex(file: File): String?</ID>
-    <ID>NestedBlockDepth:WorkoutRepository.kt$WorkoutRepository$@JvmOverloads fun handleMissingColumns( samplesDb: android.database.sqlite.SQLiteDatabase, tableName: String, values: ContentValues, name2Type: Map&lt;String, SensorValueType&gt;?, insertException: android.database.SQLException?, baseFileName: String, onSampleFailure: LiveSampleFailureCallback? = null ): Boolean</ID>
-    <ID>NestedBlockDepth:WorkoutRepository.kt$WorkoutRepository$@JvmOverloads fun recordLiveSample( baseFileName: String, workoutId: Long, samplingValues: ContentValues, summaryValues: ContentValues, extremaUpdates: List&lt;TrackerService.ExtremaUpdate&gt;, streamIncrement: LiveWorkoutSession.StreamIncrement?, name2Type: Map&lt;String, SensorValueType&gt;?, onSampleFailure: LiveSampleFailureCallback? = null ): Boolean</ID>
-    <ID>NestedBlockDepth:WorkoutRepository.kt$WorkoutRepository$fun calculateAndSaveExtrema( workoutId: Long, baseFileName: String, minAltPos: LatLng? = null, maxAltPos: LatLng? = null )</ID>
-    <ID>NestedBlockDepth:WorkoutRepository.kt$WorkoutRepository$fun getPowerSpeedHrSamples(baseFileName: String): PowerSpeedHrSamples</ID>
-    <ID>NestedBlockDepth:WorkoutRepository.kt$WorkoutRepository$fun getResumedWorkoutState(): TrackerService.ResumedWorkoutState?</ID>
-    <ID>NestedBlockDepth:WorkoutRepository.kt$WorkoutRepository$fun getWorkoutDuplicateCheckMetadata(fileBaseName: String): WorkoutDuplicateMetadata</ID>
-    <ID>NestedBlockDepth:WorkoutRepository.kt$WorkoutRepository$fun getWorkoutExportHeader(fileBaseName: String): WorkoutExportHeader?</ID>
-    <ID>NestedBlockDepth:WorkoutRepository.kt$WorkoutRepository$fun streamSamples(fileBaseName: String, consumer: SampleConsumer)</ID>
     <ID>NestedBlockDepth:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$fun extractIncomingSamplePoints( bufferedSamples: List&lt;ContentValues&gt;, allowedSensors: Set&lt;SensorType&gt; = ELIGIBLE_MERGE_SENSORS ): List&lt;IncomingSamplePoint&gt;</ID>
     <ID>NestedBlockDepth:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$internal fun coalesceIncomingPoints( incomingPoints: List&lt;IncomingSamplePoint&gt; ): List&lt;IncomingSamplePoint&gt;</ID>
     <ID>NestedBlockDepth:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$private fun assignOrCreateClusterPreservingMetadata( context: Context, target: MatchedWorkoutTarget, start: LatLng, end: LatLng, apex: LatLng, points: List&lt;LatLng&gt;, totalDistance: Double, minAltPos: LatLng?, maxAltPos: LatLng?, minAltValue: Double?, maxAltValue: Double?, polyline: String?, mergeRepo: WorkoutSensorMergeRepository )</ID>
@@ -4423,7 +4128,6 @@
     <ID>NewLineAtEndOfFile:EditSensorFieldDialog.kt$com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldDialog.kt</ID>
     <ID>NewLineAtEndOfFile:EditSportTypeDialog.kt$com.atrainingtracker.banalservice.ui.sporttype.EditSportTypeDialog.kt</ID>
     <ID>NewLineAtEndOfFile:EquipmentData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.EquipmentData.kt</ID>
-    <ID>NewLineAtEndOfFile:EquipmentDataProvider.kt$com.atrainingtracker.trainingtracker.ui.aftermath.EquipmentDataProvider.kt</ID>
     <ID>NewLineAtEndOfFile:EquipmentRepository.kt$com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.kt</ID>
     <ID>NewLineAtEndOfFile:ExportInfo.kt$com.atrainingtracker.trainingtracker.exporter.ExportInfo.kt</ID>
     <ID>NewLineAtEndOfFile:FilterType.kt$com.atrainingtracker.banalservice.filters.FilterType.kt</ID>
@@ -4443,7 +4147,6 @@
     <ID>NewLineAtEndOfFile:SettingsDataStoreJavaHelper.kt$com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.kt</ID>
     <ID>NewLineAtEndOfFile:SimpleSensorData.kt$com.atrainingtracker.banalservice.devices.SimpleSensorData.kt</ID>
     <ID>NewLineAtEndOfFile:SportData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.SportData.kt</ID>
-    <ID>NewLineAtEndOfFile:SportDataProvider.kt$com.atrainingtracker.trainingtracker.ui.aftermath.SportDataProvider.kt</ID>
     <ID>NewLineAtEndOfFile:SportTypeSelector.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SportTypeSelector.kt</ID>
     <ID>NewLineAtEndOfFile:SportTypeViewModel.kt$com.atrainingtracker.banalservice.ui.sporttype.SportTypeViewModel.kt</ID>
     <ID>NewLineAtEndOfFile:SportTypesRepository.kt$com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.kt</ID>
@@ -4455,7 +4158,6 @@
     <ID>NewLineAtEndOfFile:TrackingViewModel.kt$com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModel.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingViewsRepository.kt$com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData.kt</ID>
-    <ID>NewLineAtEndOfFile:WorkoutDataMapper.kt$com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutDiff.kt$com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDiff.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutSummariesViewModel.kt$com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutSummary.kt$com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummary.kt</ID>
@@ -4877,11 +4579,6 @@
     <ID>ReturnCount:WorkoutClusterRepository.kt$WorkoutClusterRepository$private suspend fun healUntrimmedClusterNames( clusters: List&lt;WorkoutCluster&gt;, shouldAbortWrite: () -&gt; Boolean = { false } ): List&lt;WorkoutCluster&gt;</ID>
     <ID>ReturnCount:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$internal fun computeScalingBounds(sortedValues: List&lt;Double&gt;): Triple&lt;Double, Double, Boolean&gt;</ID>
     <ID>ReturnCount:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$internal fun percentile(sortedValues: List&lt;Double&gt;, p: Double): Double</ID>
-    <ID>ReturnCount:WorkoutDataMapper.kt$WorkoutDataMapper$fun reconcileAltitudeExtrema( workoutId: Long, encodedAltitudes: String, recordedMin: Double?, recordedMax: Double? ): Pair&lt;Double?, Double?&gt;</ID>
-    <ID>ReturnCount:WorkoutDataMapper.kt$WorkoutDataMapper$internal fun resolveAuthoritativeApex( workoutId: Long, startLatLng: LatLng?, mapPolyline: String, recordedMaxDisp: Double?, recordedApex: LatLng?, endLatLng: LatLng? = null ): Pair&lt;Double?, LatLng?&gt;</ID>
-    <ID>ReturnCount:WorkoutDataMapper.kt$WorkoutDataMapper$internal fun resolveRadarTrafficSummary( totalVehiclesVal: Double?, maxApproachSpeedVal: Double?, maxVehicleSpeedVal: Double?, highThreatPassVal: Double?, totalDistanceM: Double, activeTimeSec: Long, riderMaxSpeedMps: Double? = null, minPassingDistanceVal: Double? = null, closePassCountVal: Int = 0, heavyVehicleCountVal: Double? = null ): RadarTrafficSummary?</ID>
-    <ID>ReturnCount:WorkoutDataMapper.kt$WorkoutDataMapper$internal fun resolveWPrimeBalSummary( rawMinWPrimeBalKj: Double?, effectiveWPrimeKj: Double = com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.getEffectiveWPrimeKj(context).toDouble(), hasPowerData: Boolean = false ): Triple&lt;Double?, Double?, Boolean&gt;</ID>
-    <ID>ReturnCount:WorkoutDataMapper.kt$WorkoutDataMapper$private fun resolveLocationName(latLng: LatLng?): String?</ID>
     <ID>ReturnCount:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig$fun requiresHorizontalGestureIsolation( availability: WorkoutDetailSectionAvailability, detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences(), isTouchingInteractiveCanvas: Boolean = true, touchXDp: Float? = null, screenWidthDp: Float? = null, edgeSwipeGutterDp: Float = 32f ): Boolean</ID>
     <ID>ReturnCount:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$fun deserializeTabs(raw: String?): List&lt;WorkoutDetailTabConfig&gt;</ID>
     <ID>ReturnCount:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$fun moveSectionInTab( tabs: List&lt;WorkoutDetailTabConfig&gt;, tabIndex: Int, fromSectionIndex: Int, toSectionIndex: Int ): List&lt;WorkoutDetailTabConfig&gt;</ID>
@@ -4891,7 +4588,6 @@
     <ID>ReturnCount:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$private fun loadWorkoutPowerSamples( summariesDb: SQLiteDatabase, samplesDb: SQLiteDatabase?, workoutId: Long ): LoadedPowerSamples?</ID>
     <ID>ReturnCount:WorkoutMmpCurveModels.kt$WorkoutMmpCurveMath$fun buildUiModel( snapshot: WorkoutMmpBenchmarkQueries.Snapshot?, referenceMode: MmpReferenceMode = MmpReferenceMode.ALL_TIME, athleteWeightKg: Double? = null ): WorkoutMmpCurveUiModel?</ID>
     <ID>ReturnCount:WorkoutMmpCurveModels.kt$WorkoutMmpCurveMath$fun resolveScrubReadout( uiModel: WorkoutMmpCurveUiModel, durationSec: Double, includeMedian: Boolean ): WorkoutMmpScrubReadout?</ID>
-    <ID>ReturnCount:WorkoutMultiSourceSampleDiscovery.kt$WorkoutMultiSourceSampleDiscovery$fun resolveTrackColumns( existingColumns: Collection&lt;String&gt;, trackType: TrackType ): Pair&lt;String, String&gt;?</ID>
     <ID>ReturnCount:WorkoutParser.kt$WorkoutParser.Companion$@JvmStatic fun forFormat(formatOrFileName: String?): WorkoutParser?</ID>
     <ID>ReturnCount:WorkoutPhotoManager.kt$WorkoutPhotoManager$fun interpolateCoordinatesAtTimestamp( samplesDb: SQLiteDatabase, baseFileName: String, targetTimestampMs: Long ): LatLng?</ID>
     <ID>ReturnCount:WorkoutPhotoManager.kt$WorkoutPhotoManager$fun interpolateCoordinatesFromPoints( points: List&lt;PathPoint&gt;, targetTimestampSec: Long ): LatLng?</ID>
@@ -4899,13 +4595,6 @@
     <ID>ReturnCount:WorkoutPhotoManager.kt$WorkoutPhotoManager$private fun isSafePhotoIdentifier(uniqueId: String): Boolean</ID>
     <ID>ReturnCount:WorkoutPostProcessingService.kt$WorkoutPostProcessingService$override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int</ID>
     <ID>ReturnCount:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector.Companion$@JvmStatic fun resolvePrimaryCauseCategory(entries: List&lt;DiagnosticErrorEntry&gt;): DiagnosticCategory</ID>
-    <ID>ReturnCount:WorkoutRepository.kt$WorkoutRepository$@JvmOverloads fun handleMissingColumns( samplesDb: android.database.sqlite.SQLiteDatabase, tableName: String, values: ContentValues, name2Type: Map&lt;String, SensorValueType&gt;?, insertException: android.database.SQLException?, baseFileName: String, onSampleFailure: LiveSampleFailureCallback? = null ): Boolean</ID>
-    <ID>ReturnCount:WorkoutRepository.kt$WorkoutRepository$@JvmOverloads fun recordLiveSample( baseFileName: String, workoutId: Long, samplingValues: ContentValues, summaryValues: ContentValues, extremaUpdates: List&lt;TrackerService.ExtremaUpdate&gt;, streamIncrement: LiveWorkoutSession.StreamIncrement?, name2Type: Map&lt;String, SensorValueType&gt;?, onSampleFailure: LiveSampleFailureCallback? = null ): Boolean</ID>
-    <ID>ReturnCount:WorkoutRepository.kt$WorkoutRepository$fun computeRadarTrafficSummaryFromSamples( fileBaseName: String, totalDistanceM: Double, activeTimeSec: Long, closePassThresholdM: Float = 1.5f ): RadarTrafficSummary?</ID>
-    <ID>ReturnCount:WorkoutRepository.kt$WorkoutRepository$fun getWorkoutExportHeader(fileBaseName: String): WorkoutExportHeader?</ID>
-    <ID>ReturnCount:WorkoutRepository.kt$WorkoutRepository$fun getWorkoutSummaryUpdateData(fileBaseName: String): WorkoutSummaryUpdateData?</ID>
-    <ID>ReturnCount:WorkoutRepository.kt$WorkoutRepository$private fun enrichPointsWithWPrimeBal(points: List&lt;PathPoint&gt;): List&lt;PathPoint&gt;</ID>
-    <ID>ReturnCount:WorkoutRepository.kt$WorkoutRepository$private fun queryLastFiniteAltitude(baseFileName: String): Double</ID>
     <ID>ReturnCount:WorkoutSectionType.kt$WorkoutSectionType.Companion$fun fromSerializedString(serialized: String?): List&lt;WorkoutSectionType&gt;</ID>
     <ID>ReturnCount:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$fun alignIncomingSamples( existingTimeline: List&lt;ExistingSampleAnchor&gt;, incomingPoints: List&lt;IncomingSamplePoint&gt;, eligibleSensors: Set&lt;SensorType&gt;, toleranceMs: Long = DEFAULT_ALIGNMENT_TOLERANCE_MS ): List&lt;MergedRowUpdate&gt;</ID>
     <ID>ReturnCount:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$fun hasOverlappingRrBeats( rrIntervals: List&lt;WorkoutRrInterval&gt;, existingTimeline: List&lt;ExistingSampleAnchor&gt;, toleranceMs: Long = DEFAULT_ALIGNMENT_TOLERANCE_MS ): Boolean</ID>
@@ -4926,7 +4615,6 @@
     <ID>ReturnCount:ZoneValidator.kt$ZoneValidator$fun validatePowerThresholds( ftp: Int? = null, cp: Int? = null, wPrimeKj: Double? = null, lt1Power: Int? = null ): ValidationResult</ID>
     <ID>SerialVersionUIDInSerializableClass:ZoneDisplayOptions.kt$ZoneDisplayOptions : Serializable</ID>
     <ID>SerialVersionUIDInSerializableClass:ZoneProfileState.kt$ZoneProfileState : Serializable</ID>
-    <ID>SpreadOperator:WorkoutRepository.kt$WorkoutRepository$(*SensorType.values())</ID>
     <ID>SwallowedException:ANTBikePowerDeviceTest.kt$ANTBikePowerDeviceTest$e: NoSuchFieldException</ID>
     <ID>SwallowedException:AndroidViewModelReflectionContractTest.kt$AndroidViewModelReflectionContractTest$e: NoSuchMethodException</ID>
     <ID>SwallowedException:AntServicesStatusSheet.kt$anfe: ActivityNotFoundException</ID>
@@ -4985,9 +4673,6 @@
     <ID>SwallowedException:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$e: Exception</ID>
     <ID>SwallowedException:WorkoutPhotoManager.kt$WorkoutPhotoManager$e: Exception</ID>
     <ID>SwallowedException:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector.Companion$e: Exception</ID>
-    <ID>SwallowedException:WorkoutRepository.kt$WorkoutRepository$e: Exception</ID>
-    <ID>SwallowedException:WorkoutRepository.kt$WorkoutRepository$e: Throwable</ID>
-    <ID>SwallowedException:WorkoutRepository.kt$WorkoutRepository.Companion$e: Exception</ID>
     <ID>SwallowedException:WorkoutRepositoryCropTest.kt$WorkoutRepositoryCropTest$e: Exception</ID>
     <ID>SwallowedException:WorkoutRepositoryCropTest.kt$WorkoutRepositoryCropTest$e: java.sql.SQLException</ID>
     <ID>SwallowedException:WorkoutSummariesViewModel.kt$WorkoutSummariesViewModel$e: Exception</ID>
@@ -5086,8 +4771,6 @@
     <ID>TooGenericExceptionCaught:OfflineMapDownloadWorker.kt$OfflineMapDownloadWorker.Companion$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:PeriodMapUtils.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PeriodSummaryCard.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:PeriodsRepository.kt$PeriodsRepository$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:PeriodsRepository.kt$PeriodsRepository.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:PostWorkoutFinalizer.kt$PostWorkoutFinalizer$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:PostWorkoutPhysiologyRecomputer.kt$PostWorkoutPhysiologyRecomputer$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:ProFeatureManager.kt$ProFeatureManager$e: Exception</ID>
@@ -5145,7 +4828,6 @@
     <ID>TooGenericExceptionCaught:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterEngine.kt$WorkoutClusterEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterRepository.kt$WorkoutClusterRepository$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:WorkoutDataMapper.kt$WorkoutDataMapper$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutDeletionCoordinator.kt$WorkoutDeletionCoordinator$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$e: Exception</ID>
@@ -5157,12 +4839,6 @@
     <ID>TooGenericExceptionCaught:WorkoutPostProcessingService.kt$WorkoutPostProcessingService.Companion$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:WorkoutPostProcessingService.kt$WorkoutPostProcessingService.Companion$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector.Companion$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:WorkoutRepository.kt$WorkoutRepository$createEx: Exception</ID>
-    <ID>TooGenericExceptionCaught:WorkoutRepository.kt$WorkoutRepository$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:WorkoutRepository.kt$WorkoutRepository$e: Throwable</ID>
-    <ID>TooGenericExceptionCaught:WorkoutRepository.kt$WorkoutRepository$ex: Exception</ID>
-    <ID>TooGenericExceptionCaught:WorkoutRepository.kt$WorkoutRepository$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:WorkoutRepository.kt$WorkoutRepository.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutSamplesRepository.kt$WorkoutSamplesRepository$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$rollbackErr: Throwable</ID>
     <ID>TooGenericExceptionCaught:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$t: Throwable</ID>
@@ -5183,7 +4859,6 @@
     <ID>TooManyFunctions:WorkoutClusterEngine.kt$WorkoutClusterEngine</ID>
     <ID>TooManyFunctions:WorkoutClusterRepository.kt$WorkoutClusterRepository</ID>
     <ID>TooManyFunctions:WorkoutClustersViewModel.kt$WorkoutClustersViewModel : BaseMappableListViewModel</ID>
-    <ID>TooManyFunctions:WorkoutRepository.kt$WorkoutRepository : CoroutineScopeBatchedClusterWorkoutDataPortHrvPostWorkoutRepositoryPort</ID>
     <ID>UnusedParameter:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$context: Context? = null</ID>
     <ID>UnusedParameter:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$editPrefs: EditWorkoutFieldPreferences</ID>
     <ID>UnusedParameter:AdvancedTuningAccordion.kt$TuningSubtitleFormatter$useSportTypeForClustering: Boolean</ID>
@@ -5215,7 +4890,6 @@
     <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$prefs: Preferences</ID>
     <ID>UnusedParameter:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$context: Context</ID>
     <ID>UnusedParameter:WorkoutClustersScreen.kt$modifier: Modifier = Modifier</ID>
-    <ID>UnusedParameter:WorkoutDataMapper.kt$WorkoutDataMapper$forceSpeedLabel: Boolean = false</ID>
     <ID>UnusedParameter:WorkoutDetailTabbedContent.kt$splitChartData: LapSplitChartData?</ID>
     <ID>UnusedParameter:WorkoutTabsScreen.kt$availableClusters: List&lt;WorkoutCluster&gt; = emptyList()</ID>
     <ID>UnusedParameter:ZoneGaugeMath.kt$ZoneGaugeMath$ftp: Int? = null</ID>
@@ -5229,7 +4903,6 @@
     <ID>UnusedPrivateProperty:TrackingViewModel.kt$TrackingViewModel$private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default</ID>
     <ID>UnusedPrivateProperty:TrackingViewModel.kt$TrackingViewModel$private val sharedPreferences: SharedPreferences = PreferenceManager.getDefaultSharedPreferences(application)</ID>
     <ID>UnusedPrivateProperty:WorkoutClusterRepository.kt$WorkoutClusterRepository$private val databaseManager: WorkoutClusterDatabaseManager get() = clusterDb</ID>
-    <ID>UnusedPrivateProperty:WorkoutRepository.kt$WorkoutRepository$private val app get() = (context as? Application) ?: (context.applicationContext as? Application)</ID>
     <ID>UseCheckOrError:ErtsPostWorkoutRecomputer.kt$ErtsPostWorkoutRecomputer$throw IllegalStateException("Strict Column Invariant Violation: attempt to update non-canonical column $col")</ID>
     <ID>UseCheckOrError:TrackingTabGridContent.kt$throw IllegalStateException("Context must be a ComponentActivity")</ID>
     <ID>UseRequire:SportTypeReconciliationHelper.kt$SportTypeReconciliationHelper$throw IllegalArgumentException("A sport type with name '$trimmedName' already exists")</ID>

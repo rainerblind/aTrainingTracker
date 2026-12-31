@@ -353,10 +353,10 @@ class WorkoutRepositoryExtremaAndClusterTest {
         every {
             mockSummariesManager.queryWorkoutById(
                 eq(77L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } answers {
-            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             createCursorForWorkout(77L, "Commute #3", clusterId = 9L).use { c ->
                 if (c.moveToFirst()) mapper.map(c) else null
             }
@@ -374,14 +374,14 @@ class WorkoutRepositoryExtremaAndClusterTest {
             assertTrue("assignClusterToWorkout must notify initialWorkoutLoaded", firstLatch.await(5, TimeUnit.SECONDS))
             delay(150)
 
-            verify(exactly = 1) { mockSummariesManager.queryWorkoutById(eq(77L), any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()) }
+            verify(exactly = 1) { mockSummariesManager.queryWorkoutById(eq(77L), any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()) }
             assertEquals(1, received.size)
             assertEquals(9L, received[0].clusterId)
 
             val unassignJob = repository.unassignClusterFromWorkout(77L)
             unassignJob.join()
 
-            verify(exactly = 2) { mockSummariesManager.queryWorkoutById(eq(77L), any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()) }
+            verify(exactly = 2) { mockSummariesManager.queryWorkoutById(eq(77L), any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()) }
             assertEquals(2, received.size)
         } finally {
             repository.initialWorkoutLoaded.removeObserver(observer)
@@ -399,7 +399,7 @@ class WorkoutRepositoryExtremaAndClusterTest {
         every {
             mockSummariesManager.queryWorkoutById(
                 eq(88L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } answers {
             val call = readCount.incrementAndGet()
@@ -407,7 +407,7 @@ class WorkoutRepositoryExtremaAndClusterTest {
                 enteredFirstRead.countDown()
                 releaseFirstRead.await(5, TimeUnit.SECONDS)
             }
-            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             createCursorForWorkout(88L, "Pass $call", clusterId = if (call == 1) -1L else 42L).use { c ->
                 if (c.moveToFirst()) mapper.map(c) else null
             }
@@ -457,10 +457,10 @@ class WorkoutRepositoryExtremaAndClusterTest {
         every {
             mockSummariesManager.queryWorkoutById(
                 eq(99L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } answers {
-            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             createCursorForWorkout(99L, "Normal", clusterId = 5L).use { c ->
                 if (c.moveToFirst()) mapper.map(c) else null
             }
@@ -474,7 +474,7 @@ class WorkoutRepositoryExtremaAndClusterTest {
         every {
             mockSummariesManager.queryWorkoutById(
                 eq(99L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } throws IllegalStateException("Transient SQLite error")
         try {
@@ -490,10 +490,10 @@ class WorkoutRepositoryExtremaAndClusterTest {
         every {
             mockSummariesManager.queryWorkoutById(
                 eq(99L),
-                any<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+                any<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             )
         } answers {
-            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<WorkoutData>>()
+            val mapper = secondArg<WorkoutSummariesDatabaseManager.CursorRowMapper<Any?>>()
             createCursorForWorkout(99L, "Recovered", clusterId = 6L).use { c ->
                 if (c.moveToFirst()) mapper.map(c) else null
             }

@@ -388,14 +388,21 @@ class WorkoutDeletionCascadeIntegrationTest {
         val workoutId = seedFullWorkout("2026-11-23_120000", "2026-11-23 12:00:00", -1L)
         assertTrue(workoutRepo.deleteWorkoutCascade(workoutId))
 
-        // Reflectively verify pendingDeleteCascadeFlag ThreadLocal holds null on the calling thread
-        val field = WorkoutRepository::class.java.getDeclaredField("pendingDeleteCascadeFlag").apply {
+        // Verify legacy ThreadLocal pendingDeleteCascadeFlag has been retired (REQ-DAT-057.5)
+        // and activeCascadeTrackers leaves zero residue after direct cascade invocation.
+        val hasLegacyThreadLocal = WorkoutRepository::class.java.declaredFields
+            .any { it.name == "pendingDeleteCascadeFlag" }
+        assertFalse(
+            "Legacy pendingDeleteCascadeFlag ThreadLocal must be retired (REQ-DAT-057.5)",
+            hasLegacyThreadLocal
+        )
+        val trackersField = WorkoutRepository::class.java.getDeclaredField("activeCascadeTrackers").apply {
             isAccessible = true
         }
-        val threadLocal = field.get(workoutRepo) as ThreadLocal<*>
-        assertNull(
-            "Direct deleteWorkoutCascade caller must leave zero ThreadLocal residue on worker thread",
-            threadLocal.get()
+        val trackers = trackersField.get(workoutRepo) as Map<*, *>
+        assertTrue(
+            "Direct deleteWorkoutCascade caller must leave zero tracker residue",
+            trackers.isEmpty()
         )
     }
 

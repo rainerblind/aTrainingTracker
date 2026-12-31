@@ -69,7 +69,7 @@ class AdrCompletenessContractTest {
                     "com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager",
                     "com.atrainingtracker.trainingtracker.database.LapsDatabaseManager",
                     "com.atrainingtracker.banalservice.database.DevicesDatabaseManager",
-                    "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository",
+                    "com.atrainingtracker.trainingtracker.repositories.WorkoutRepository",
                     "com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository",
                     "com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository"
                 )
