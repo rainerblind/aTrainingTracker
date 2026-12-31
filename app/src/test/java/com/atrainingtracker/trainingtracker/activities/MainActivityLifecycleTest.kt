@@ -30,7 +30,7 @@ import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
+import com.atrainingtracker.trainingtracker.repositories.TrackingViewsRepository
 import com.google.android.gms.common.GooglePlayServicesUtil
 import com.google.android.gms.maps.MapsInitializer
 import io.mockk.every

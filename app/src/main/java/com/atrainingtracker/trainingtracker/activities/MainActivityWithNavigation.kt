@@ -83,7 +83,7 @@ import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliati
 import com.atrainingtracker.trainingtracker.monetization.evaluatePostWorkoutGarageNudgeIfUnpreempted
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconManager
-import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
+import com.atrainingtracker.trainingtracker.repositories.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.notifications.SensorBatteryNotificationManager
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository

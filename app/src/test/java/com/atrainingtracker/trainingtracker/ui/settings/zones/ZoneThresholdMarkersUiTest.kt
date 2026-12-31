@@ -251,7 +251,7 @@ class ZoneThresholdMarkersUiTest {
             )
         }
 
-        val trackingViewsRepo = io.mockk.mockk<com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository>(relaxed = true)
+        val trackingViewsRepo = io.mockk.mockk<com.atrainingtracker.trainingtracker.repositories.TrackingViewsRepository>(relaxed = true)
         val banalRepo = io.mockk.mockk<com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository>(relaxed = true)
         val segmentsRepo = io.mockk.mockk<com.atrainingtracker.trainingtracker.segments.LiveSegmentsRepository>(relaxed = true)
         val routesRepo = io.mockk.mockk<com.atrainingtracker.trainingtracker.repositories.RoutesRepository>(relaxed = true)

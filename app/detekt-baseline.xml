@@ -371,8 +371,6 @@
     <ID>CyclomaticComplexMethod:TrackingTabsScreen.kt$@Composable fun TrackingTabsScreen( trackingTabsViewModel: TrackingTabsViewModel, onNavigateToMorningHrv: () -&gt; Unit = {}, isExternalModalActive: Boolean = false )</ID>
     <ID>CyclomaticComplexMethod:TrackingViewModel.kt$TrackingViewModel$private fun applySensorData( currentFields: List&lt;SensorFieldState&gt;, allSensorData: List&lt;FilteredSensorData&lt;*&gt;&gt;, activityType: ActivityType ): List&lt;SensorFieldState&gt;</ID>
     <ID>CyclomaticComplexMethod:TrackingViewModel.kt$TrackingViewModel$private fun loadSensorFieldStates()</ID>
-    <ID>CyclomaticComplexMethod:TrackingViewsRepository.kt$TrackingViewsRepository$private fun fetchSensorFieldConfigs(tabViewId: Long): List&lt;SensorFieldConfig&gt;</ID>
-    <ID>CyclomaticComplexMethod:TrackingViewsRepository.kt$TrackingViewsRepository$private suspend fun fetchSingleSensorFieldConfig(sensorFieldId: Long): SensorFieldConfig?</ID>
     <ID>CyclomaticComplexMethod:TrackpointModels.kt$fun stripBomAndLeadingWhitespace(stream: java.io.InputStream): java.io.InputStream</ID>
     <ID>CyclomaticComplexMethod:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$@VisibleForTesting internal fun mapPreferencesToConfig(prefs: Preferences): TuningConfig</ID>
     <ID>CyclomaticComplexMethod:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun predict( dtSec: Double, gyroYawRateRadPerSec: Double, timestampMs: Long = currentTimestampMs, gyroNoiseScale: Double = 1.0, isStationary: Boolean = false )</ID>
@@ -767,8 +765,6 @@
     <ID>LongMethod:TrackingTabsScreen.kt$@Composable fun TrackingTabsScreen( trackingTabsViewModel: TrackingTabsViewModel, onNavigateToMorningHrv: () -&gt; Unit = {}, isExternalModalActive: Boolean = false )</ID>
     <ID>LongMethod:TrackingViewModel.kt$TrackingViewModel$private fun applySensorData( currentFields: List&lt;SensorFieldState&gt;, allSensorData: List&lt;FilteredSensorData&lt;*&gt;&gt;, activityType: ActivityType ): List&lt;SensorFieldState&gt;</ID>
     <ID>LongMethod:TrackingViewModel.kt$TrackingViewModel$private fun loadSensorFieldStates()</ID>
-    <ID>LongMethod:TrackingViewsRepository.kt$TrackingViewsRepository$private fun fetchSensorFieldConfigs(tabViewId: Long): List&lt;SensorFieldConfig&gt;</ID>
-    <ID>LongMethod:TrackingViewsRepository.kt$TrackingViewsRepository$private suspend fun fetchSingleSensorFieldConfig(sensorFieldId: Long): SensorFieldConfig?</ID>
     <ID>LongMethod:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$@VisibleForTesting internal fun mapPreferencesToConfig(prefs: Preferences): TuningConfig</ID>
     <ID>LongMethod:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$suspend fun saveTuningConfig(config: TuningConfig)</ID>
     <ID>LongMethod:TurnPromptBanner.kt$@Composable private fun TurnCueIconsGallery(modifier: Modifier = Modifier)</ID>
@@ -859,7 +855,6 @@
     <ID>LongParameterList:TelemetryChartCanvasHelpers.kt$( bins: List&lt;T&gt;, dataMin: Double, dataMax: Double, stripStartPx: Float, stripWidthPx: Float, noinline valueToY: (Double) -&gt; Float, rangeMinOf: (T) -&gt; Double, rangeMaxOf: (T) -&gt; Double, durationSecOf: (T) -&gt; Long, percentageOf: (T) -&gt; Float, colorOf: (T) -&gt; Color, cornerRadiusPx: Float = 0f, backgroundAlpha: Float = MARGINAL_HISTOGRAM_BG_ALPHA, foregroundAlpha: Float = 1f, minBarHeightPx: Float = 0f, onBinDrawn: (DrawScope.(bin: T, rectTop: Float, rectHeight: Float) -&gt; Unit) = { _, _, _ -&gt; } )</ID>
     <ID>LongParameterList:TelemetryChartCanvasHelpers.kt$( startValue: Double, visibleSpan: Double, step: Double, plotStartX: Float, plotWidth: Float, paint: Paint, labelY: Float, initialLastDrawnRightX: Float, formatLabel: (Double) -&gt; String, shouldRenderLabel: (labelLeft: Float, labelRight: Float, lastDrawnRightX: Float) -&gt; Boolean, onTickInBounds: (DrawScope.(tickX: Float) -&gt; Unit)? = null, onLabelRendered: DrawScope.(tickX: Float, label: String, labelLeft: Float, labelY: Float) -&gt; Unit )</ID>
     <ID>LongParameterList:TrackingSparklineResolver.kt$TrackingSparklineResolver$( sensorType: SensorType?, sportType: BSportType, graphColor: String?, tuningConfig: TuningConfig, signalQuality: HrvSignalQualityStatus?, totalWPrimeKj: Double, zoneTypeResolver: (SensorType, BSportType) -&gt; SettingsDataStore.ZoneType?, zoneCutoffsResolver: (SettingsDataStore.ZoneType) -&gt; List&lt;Int&gt; )</ID>
-    <ID>LongParameterList:TrackingViewsRepository.kt$TrackingViewsRepository$( tabViewId: Long, rowNr: Int, colNr: Int, newSensorType: SensorType, newViewSize: ViewSize, newSourceDeviceId: Long?, newSourceDeviceName: String?, newFilterType: FilterType, newFilterConstant: Double, showValue: Boolean = true, showBar: Boolean = false, colWeight: Float = 1.0f, showGraph: Boolean = false, graphHorizonSeconds: Int = 300, graphColor: String = "GLOBAL_DEFAULT" )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( context: Context, workoutId: Long, start: LatLng, end: LatLng, apex: LatLng, distance: Double, sportId: Long, workoutName: String?, baseFileName: String, firstTime: String? = null, minLat: Double? = null, minLng: Double? = null, maxLat: Double? = null, maxLng: Double? = null, minAltPos: LatLng? = null, maxAltPos: LatLng? = null )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( context: Context, workoutId: Long, start: LatLng, end: LatLng, apex: LatLng, distance: Double, sportId: Long, workoutName: String?, minLat: Double?, minLng: Double?, maxLat: Double?, maxLng: Double?, minAltPos: LatLng?, maxAltPos: LatLng?, customName: String?, hasCounter: Boolean, customWorkoutName: String? )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( start: LatLng, end: LatLng, apex: LatLng, distance: Double, cluster: WorkoutCluster, workoutName: String?, candidateSportTypes: Set&lt;BSportType&gt;, minAltPos: LatLng?, maxAltPos: LatLng?, preSampledWorkoutStations: List&lt;LatLng&gt;?, minAltValue: Double? = null, maxAltValue: Double? = null )</ID>
@@ -2007,9 +2002,6 @@
     <ID>MagicNumber:TrackingViewModel.kt$TrackingViewModel$324</ID>
     <ID>MagicNumber:TrackingViewModel.kt$TrackingViewModel$405</ID>
     <ID>MagicNumber:TrackingViewModel.kt$TrackingViewModel$5.0</ID>
-    <ID>MagicNumber:TrackingViewsRepository.kt$TrackingViewsRepository$300</ID>
-    <ID>MagicNumber:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$2000</ID>
-    <ID>MagicNumber:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$500</ID>
     <ID>MagicNumber:TrackpointModels.kt$1024</ID>
     <ID>MagicNumber:TrackpointModels.kt$3</ID>
     <ID>MagicNumber:TuningPaceCeilingFormatter.kt$TuningPaceCeilingFormatter$1000.0</ID>
@@ -3562,31 +3554,6 @@
     <ID>MaxLineLength:TrackingViewModel.kt$TrackingViewModel$val uniqueHash = Objects.hash(sensorData.sensorType, sensorData.filterType, sensorData.filterConstant, sensorData.deviceName)</ID>
     <ID>MaxLineLength:TrackingViewModel.kt$TrackingViewModel$wPrimeBatteryState = if (isWPrimeBal) fieldWPrimeBatteryState else fieldToUpdate.wPrimeBatteryState</ID>
     <ID>MaxLineLength:TrackingViewModel.kt$TrackingViewModelFactory$return TrackingViewModel(application, trackingViewsRepo, banalServiceRepo, liveSegmentsRepository, routesRepository, viewId) as T</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$"${TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROW_NR} ASC, ${TrackingViewsDatabaseManager.TrackingViewsDbHelper.COL_NR} ASC"</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$colNr = c.getInt(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.COL_NR))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$filterConstant = c.getDouble(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.FILTER_CONSTANT))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$rowNr = c.getInt(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROW_NR))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val deviceIdIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SOURCE_DEVICE_ID)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val filterConstantIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.FILTER_CONSTANT)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val filterTypeIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.FILTER_TYPE)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val filterTypeString = c.getString(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.FILTER_TYPE))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val graphColorIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_COLOR)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val graphHorizonIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_HORIZON_S)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val graphHorizonSeconds = if (graphHorizonIndex != -1 &amp;&amp; !c.isNull(graphHorizonIndex)) c.getInt(graphHorizonIndex) else 300</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val sensorFieldIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROW_ID)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val sensorTypeIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SENSOR_TYPE)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val sensorTypeString = c.getString(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SENSOR_TYPE))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val showGraph = if (showGraphIndex != -1 &amp;&amp; !c.isNull(showGraphIndex)) c.getInt(showGraphIndex) == 1 else false</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val showValue = if (showValueIndex != -1 &amp;&amp; !c.isNull(showValueIndex)) c.getInt(showValueIndex) == 1 else true</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val sizeString = c.getString(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEW_SIZE))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val sourceDeviceId = c.getLong(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SOURCE_DEVICE_ID))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val viewSizeIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEW_SIZE)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val lookaheadIdx = getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val rawName = getString(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME)) ?: ""</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val showElev = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE)) == 1</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val showLap = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LAP_BUTTON)) == 1</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val showLiveSeg = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS)) == 1</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val showMap = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MAP)) == 1</ID>
     <ID>MaxLineLength:TuningPreferencesDataStore.kt$RadarEdgeSide$*</ID>
     <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val mapFollowMeBearingSmoothingAlpha: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_BEARING_SMOOTHING_ALPHA</ID>
     <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val mapFollowMeLookaheadPaddingPercent: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_LOOKAHEAD_PADDING_PERCENT</ID>
@@ -4086,7 +4053,6 @@
     <ID>NestedBlockDepth:TcxParser.kt$TcxParser$fun parseStreaming(inputStream: InputStream, listener: TcxStreamListener): Result&lt;Unit&gt;</ID>
     <ID>NestedBlockDepth:TcxWorkoutParser.kt$TcxWorkoutParser$override fun parse(stream: InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
     <ID>NestedBlockDepth:TrackingViewModel.kt$TrackingViewModel$private fun applySensorData( currentFields: List&lt;SensorFieldState&gt;, allSensorData: List&lt;FilteredSensorData&lt;*&gt;&gt;, activityType: ActivityType ): List&lt;SensorFieldState&gt;</ID>
-    <ID>NestedBlockDepth:TrackingViewsRepository.kt$TrackingViewsRepository$private fun fetchSensorFieldConfigs(tabViewId: Long): List&lt;SensorFieldConfig&gt;</ID>
     <ID>NestedBlockDepth:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$@Suppress("DEPRECATION") @VisibleForTesting internal fun migrateLegacyRadarLightPreferences(prefs: MutablePreferences)</ID>
     <ID>NestedBlockDepth:WorkoutClusterCorridorDetector.kt$ClusterPreviewStationCache$fun getOrCompute(clusterId: Long, previewPaths: List&lt;String&gt;): List&lt;List&lt;LatLng&gt;&gt;</ID>
     <ID>NestedBlockDepth:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$@JvmStatic fun backfillAltitudeExtrema(context: Context, db: SQLiteDatabase)</ID>
@@ -4139,7 +4105,6 @@
     <ID>NewLineAtEndOfFile:TrackingTabConfigHeader.kt$com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabConfigHeader.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingTabGridContent.kt$com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabGridContent.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingViewModel.kt$com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModel.kt</ID>
-    <ID>NewLineAtEndOfFile:TrackingViewsRepository.kt$com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutDiff.kt$com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDiff.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutSummariesViewModel.kt$com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel.kt</ID>
@@ -4802,7 +4767,6 @@
     <ID>TooGenericExceptionCaught:TrackingTabsScreen.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:TrackingTabsScreen.kt$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:TrackingViewModel.kt$TrackingViewModel$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:TrackingViewsRepository.kt$TrackingViewsRepository$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterEngine.kt$WorkoutClusterEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterRepository.kt$WorkoutClusterRepository$t: Throwable</ID>
@@ -4832,7 +4796,6 @@
     <ID>TooManyFunctions:SettingsDataStore.kt$SettingsDataStore</ID>
     <ID>TooManyFunctions:TrackingTabsViewModel.kt$TrackingTabsViewModel : AndroidViewModel</ID>
     <ID>TooManyFunctions:TrackingViewModel.kt$TrackingViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:TrackingViewsRepository.kt$TrackingViewsRepository</ID>
     <ID>TooManyFunctions:TuningPreferencesDataStore.kt$TuningPreferencesDataStore</ID>
     <ID>TooManyFunctions:WorkoutClusterEngine.kt$WorkoutClusterEngine</ID>
     <ID>TooManyFunctions:WorkoutClusterRepository.kt$WorkoutClusterRepository</ID>
@@ -4859,8 +4822,6 @@
     <ID>UnusedParameter:SwimWorkoutAdjustCard.kt$workoutId: Long</ID>
     <ID>UnusedParameter:TrackOnMapScreen.kt$climbs: List&lt;Climb&gt; = emptyList()</ID>
     <ID>UnusedParameter:TrackOnMapScreen.kt$knownLocations: List&lt;KnownLocationItem&gt; = emptyList()</ID>
-    <ID>UnusedParameter:TrackingViewsRepository.kt$TrackingViewsRepository$newSourceDeviceName: String?</ID>
-    <ID>UnusedParameter:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$sportType: BSportType? = null</ID>
     <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$angle: Float</ID>
     <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enabled: Boolean</ID>
     <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$percent: Float</ID>

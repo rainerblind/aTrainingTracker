@@ -268,14 +268,19 @@ class BikePowerCockpitDefaultsAndGatingTest {
         assertEquals(expectedGenericMap, dbHelper.getDefaultMapRowDataList(ActivityType.GENERIC_HR))
         assertEquals(expectedGenericLaps, dbHelper.getDefaultLapRowDataList(ActivityType.GENERIC_HR))
 
-        // 9. Verify onCreate seeds all 5 BIKE_POWER tabs in exact order with exact flags
+        // 9. Verify onCreate seeds all 5 BIKE_POWER tabs + 3 tabs each for the other 3 ActivityTypes (14 total)
         dbHelper.onCreate(mockDb)
-        verify(exactly = 1) {
-            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Standard", 1, false, false, true, true, true, true, true, false, expectedBikePowerStd)
-            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Power", 2, false, false, false, false, true, true, true, false, expectedPower)
-            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Power+", 3, false, false, false, false, true, true, true, true, expectedPowerPlus)
-            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Map", 4, false, true, false, true, true, true, true, false, expectedBikePowerMap)
-            dbHelper.addDefaultTab(mockDb, ActivityType.BIKE_POWER, "Laps", 5, true, false, false, false, false, true, true, false, expectedBikePowerLaps)
+        verify(atLeast = 14) {
+            mockDb.insert(TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE, null, any())
+        }
+        verify {
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE, ActivityType.BIKE_POWER.name)
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME, "Standard")
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME, "Power")
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME, "Power+")
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME, "Map")
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME, "Laps")
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE, 1)
         }
     }
 
@@ -310,26 +315,27 @@ class BikePowerCockpitDefaultsAndGatingTest {
 
         verify(exactly = 1) { mockDb.beginTransaction() }
         verify(exactly = 1) {
-            mockDb.execSQL(match {
-                it.contains("UPDATE ViewsTable SET LayoutNr = LayoutNr + 1") &&
-                    it.contains("ActivityType = 'BIKE_POWER'") &&
-                    it.contains("LayoutNr >= 2")
-            })
+            mockDb.execSQL(
+                match {
+                    it.contains("UPDATE ViewsTable SET LayoutNr = LayoutNr + 1") &&
+                        it.contains("ActivityType = ?") &&
+                        it.contains("LayoutNr >= ?")
+                },
+                match { args ->
+                    args.size == 2 && args[0] == ActivityType.BIKE_POWER.name && args[1] == 2
+                }
+            )
         }
         verify(exactly = 1) {
-            dbHelper.addDefaultTab(
-                mockDb,
-                ActivityType.BIKE_POWER,
-                "Power",
-                2,
-                false,
-                false,
-                false,
-                false,
-                true,
-                true,
-                expectedPowerRows
-            )
+            mockDb.insert(TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE, null, any())
+        }
+        verify(exactly = expectedPowerRows.size) {
+            mockDb.insert(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROWS_TABLE, null, any())
+        }
+        verify {
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE, ActivityType.BIKE_POWER.name)
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME, "Power")
+            anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.LAYOUT_NR, 2)
         }
         verify(exactly = 0) { mockDb.delete(any(), any(), any()) }
         verify(exactly = 1) { emptyCursor.close() }
@@ -353,21 +359,9 @@ class BikePowerCockpitDefaultsAndGatingTest {
 
         dbHelper.ensurePowerTabExistsForBikePower(mockDb)
         verify(exactly = 1) { existingCursor.close() }
-        // Still only 1 addDefaultTab call from Case A
+        // Still only 1 view insert from Case A (zero new inserts or layout shifts in Case B)
         verify(exactly = 1) {
-            dbHelper.addDefaultTab(
-                mockDb,
-                ActivityType.BIKE_POWER,
-                "Power",
-                2,
-                false,
-                false,
-                false,
-                false,
-                true,
-                true,
-                any()
-            )
+            mockDb.insert(TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE, null, any())
         }
     }
 

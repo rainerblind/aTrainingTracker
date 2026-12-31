@@ -77,8 +77,8 @@ class ArchitectureConformanceContractTest {
 
         /**
          * Ratcheted baseline of remaining external files outside `/database/` calling `.getDatabase()`
-         * or `.database` directly (REQ-DAT-055.2, REQ-DAT-057.3, REQ-ARC-011.2, ATT-10139, ATT-10157, ATT-10145).
-         * Non-repository exporters/importers, `WorkoutRepository`, and `RoutesRepository` have been encapsulated (ceiling = 12).
+         * or `.database` directly (REQ-DAT-055.2, REQ-DAT-057.3, REQ-ARC-011.2, REQ-DAT-058.2, ATT-10139, ATT-10157, ATT-10145, ATT-10152).
+         * Non-repository exporters/importers, `WorkoutRepository`, `RoutesRepository`, and `TrackingViewsRepository` have been encapsulated (ceiling = 11).
          */
         val BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS: Set<String> = setOf(
             "com/atrainingtracker/trainingtracker/migration/ImportEngine.kt",
@@ -91,21 +91,19 @@ class ArchitectureConformanceContractTest {
             "com/atrainingtracker/trainingtracker/repositories/WorkoutClusterRepository.kt",
             "com/atrainingtracker/trainingtracker/repositories/WorkoutPauseRepository.kt",
             "com/atrainingtracker/trainingtracker/repositories/WorkoutPauseStore.kt",
-            "com/atrainingtracker/trainingtracker/repositories/WorkoutSensorMergeRepository.kt",
-            "com/atrainingtracker/trainingtracker/ui/tracking/TrackingViewsRepository.kt"
+            "com/atrainingtracker/trainingtracker/repositories/WorkoutSensorMergeRepository.kt"
         )
 
         /**
          * Ratcheted baseline of existing UI files referencing DatabaseManager / DbHelper
-         * (REQ-PRO-050.3, REQ-DAT-055.3, REQ-DAT-057.1).
-         * Enforces downward ratcheting: (baseline - detectedCallers).isEmpty() and size <= 5.
+         * (REQ-PRO-050.3, REQ-DAT-055.3, REQ-DAT-057.1, REQ-DAT-058.1).
+         * Enforces downward ratcheting: (baseline - detectedCallers).isEmpty() and size <= 4.
          */
         val BASELINE_ALLOWED_UI_DB_CALLERS: Set<String> = setOf(
             "com/atrainingtracker/banalservice/ui/devices/devicedata/DeviceDataRepository.kt",
             "com/atrainingtracker/banalservice/ui/devices/devicedata/RawDeviceDataProvider.kt",
             "com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusRepository.kt",
-            "com/atrainingtracker/trainingtracker/ui/map/MapInitialLocationResolver.kt",
-            "com/atrainingtracker/trainingtracker/ui/tracking/TrackingViewsRepository.kt"
+            "com/atrainingtracker/trainingtracker/ui/map/MapInitialLocationResolver.kt"
         )
 
         /**
@@ -382,7 +380,7 @@ class ArchitectureConformanceContractTest {
             auditName = "ArchitectureConformanceContractTest(UI->DB)",
             detected = detectedCallers,
             baseline = BASELINE_ALLOWED_UI_DB_CALLERS,
-            ceiling = 5,
+            ceiling = 4,
             baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_UI_DB_CALLERS",
             requirementRef = "REQ-PRO-050.3"
         )
@@ -577,7 +575,7 @@ class ArchitectureConformanceContractTest {
             auditName = "ArchitectureConformanceContractTest(External->getDatabase)",
             detected = detectedExternalCallers,
             baseline = BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS,
-            ceiling = 12,
+            ceiling = 11,
             baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS",
             requirementRef = "REQ-DAT-055.2"
         )
@@ -587,12 +585,12 @@ class ArchitectureConformanceContractTest {
     @Tst("TST-PRO-050.1", "TST-DAT-055.2")
     fun testBaseline_containsExpectedCount() {
         val current = BASELINE_ALLOWED_UI_DB_CALLERS.size
-        if (current < 5) {
-            println("INFO [ArchitectureConformanceContractTest] Positive ratchet: UI DB callers shrunk to $current <= 5; lower ceiling when ready.")
+        if (current < 4) {
+            println("INFO [ArchitectureConformanceContractTest] Positive ratchet: UI DB callers shrunk to $current <= 4; lower ceiling when ready.")
         }
         assertTrue(
-            "Recorded legacy UI database callers in ratcheting baseline must stay <= 5 (REQ-PRO-050.3, REQ-DAT-055.3, REQ-DAT-057.1, ATT-10157): current=$current",
-            current <= 5
+            "Recorded legacy UI database callers in ratcheting baseline must stay <= 4 (REQ-PRO-050.3, REQ-DAT-055.3, REQ-DAT-057.1, REQ-DAT-058.1, ATT-10152): current=$current",
+            current <= 4
         )
     }
 
