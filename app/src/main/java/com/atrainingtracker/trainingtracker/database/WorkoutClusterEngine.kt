@@ -60,8 +60,16 @@ class WorkoutClusterEngine private constructor(context: Context) {
             clusterRepo.deleteClusterSync(id)
             previewStationCache.invalidateCluster(id)
         }
+        fun deleteClusterRowInTransaction(id: Long) {
+            clusterRepo.deleteClusterRowInTransaction(id)
+            previewStationCache.invalidateCluster(id)
+        }
         fun deleteAllClusters() {
             clusterRepo.deleteAllClustersSync()
+            previewStationCache.invalidateAll()
+        }
+        fun deleteAllClustersInTransaction() {
+            clusterRepo.deleteAllClustersInTransaction()
             previewStationCache.invalidateAll()
         }
         fun isNameTaken(name: String, excludeId: Long = -1): Boolean = clusterRepo.isNameTaken(name, excludeId)
@@ -520,6 +528,7 @@ class WorkoutClusterEngine private constructor(context: Context) {
     internal fun insertClusterSync(cluster: WorkoutCluster): Long = dbManager.insertCluster(cluster)
     internal fun updateClusterSync(cluster: WorkoutCluster) = dbManager.updateCluster(cluster)
     internal fun deleteAllClustersSync() = dbManager.deleteAllClusters()
+    internal fun deleteAllClustersInTransaction() = dbManager.deleteAllClustersInTransaction()
     internal fun <T> runClusterTransaction(block: () -> T): T = clusterRepo.runInTransaction(block)
     internal fun getWorkoutExtremaValueSync(
         workoutId: Long,

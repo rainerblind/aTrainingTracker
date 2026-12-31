@@ -76,6 +76,20 @@ internal object WorkoutClusterMutationHelper {
         }
     }
 
+    private data class SplitWorkoutSnapshot(
+        val workoutId: Long,
+        val originalClusterId: Long,
+        val originalExportName: String?
+    )
+
+    private data class CreatedSplitVariant(
+        val clusterId: Long,
+        val uniqueName: String,
+        val hasCounter: Boolean,
+        val workouts: List<ClusterWorkoutSnapshot>
+    )
+
+    @Suppress("TooGenericExceptionCaught")
     fun mergeClusters(engine: WorkoutClusterEngine, context: Context, sourceId: Long, targetId: Long): Boolean {
         if (sourceId <= 0L || targetId <= 0L || sourceId == targetId) return false
         return synchronized(engine.clusterLock) {
@@ -86,26 +100,58 @@ internal object WorkoutClusterMutationHelper {
             } else {
                 val workoutPort = ClusterWorkoutDataPortRegistry.resolve(context)
                 val routesPort = ClusterPersistencePorts.resolveRoutesPort(context)
-                workoutPort.runInTransaction {
-                    routesPort.runInTransaction {
-                        engine.storagePort.runInTransaction {
-                            workoutPort.reassignClusterWorkouts(sourceId, targetId)
-                            routesPort.reassignClusterRoutes(sourceId, targetId)
+                val sourceWorkoutIds = workoutPort.getWorkoutIdsForCluster(sourceId)
+                val sourceRouteIds = routesPort.getRouteIdsForCluster(sourceId)
 
-                            val updatedCluster = synthesizeMergedCluster(
-                                context = context,
-                                workoutPort = workoutPort,
-                                sourceCluster = sourceCluster,
-                                targetCluster = targetCluster,
-                                targetId = targetId,
-                            )
-                            engine.dbGateway.updateCluster(updatedCluster)
-                            engine.dbGateway.deleteCluster(sourceId)
-                        }
+                // Phase 1 (Referencing DB #1): WorkoutSummaries.db standalone tx
+                workoutPort.runInTransaction { workoutPort.reassignClusterWorkouts(sourceId, targetId) }
+
+                // Phase 2 (Referencing DB #2): Routes.db standalone tx with Phase 1 compensation
+                try {
+                    routesPort.runInTransaction { routesPort.reassignClusterRoutes(sourceId, targetId) }
+                } catch (e: Exception) {
+                    rollbackWorkouts(e, workoutPort, sourceWorkoutIds, sourceId)
+                    throw e
+                }
+
+                // Phase 3 (Referenced DB FINAL COMMIT): RouteClusters.db standalone tx with Phase 2 & 1 compensation
+                try {
+                    val updatedCluster = synthesizeMergedCluster(
+                        context, workoutPort, sourceCluster, targetCluster, targetId,
+                    )
+                    engine.storagePort.runInTransaction {
+                        engine.dbGateway.updateCluster(updatedCluster)
+                        engine.dbGateway.deleteClusterRowInTransaction(sourceId)
                     }
+                } catch (e: Exception) {
+                    rollbackRoutes(e, routesPort, sourceRouteIds, sourceId)
+                    rollbackWorkouts(e, workoutPort, sourceWorkoutIds, sourceId)
+                    throw e
                 }
                 true
             }
+        }
+    }
+
+    private fun rollbackWorkouts(e: Exception, port: ClusterWorkoutDataPort, ids: List<Long>, clusterId: Long) {
+        if (ids.isNotEmpty()) compensate(e) { port.runInTransaction { port.reassignWorkoutsToCluster(ids, clusterId) } }
+    }
+
+    private fun rollbackRoutes(e: Exception, port: ClusterRoutesPort, ids: List<Long>, clusterId: Long) {
+        if (ids.isNotEmpty()) compensate(e) { port.runInTransaction { port.reassignRoutesToCluster(ids, clusterId) } }
+    }
+
+    private fun rollbackCreatedClusters(e: Exception, engine: WorkoutClusterEngine, ids: List<Long>) =
+        compensate(e) {
+            engine.storagePort.runInTransaction { ids.forEach(engine.dbGateway::deleteClusterRowInTransaction) }
+        }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun compensate(primary: Exception, action: () -> Unit) {
+        try {
+            action()
+        } catch (ce: Exception) {
+            primary.addSuppressed(ce)
         }
     }
 
@@ -155,6 +201,7 @@ internal object WorkoutClusterMutationHelper {
     private fun weightedBlend(a: Double?, b: Double?, weightA: Double, weightB: Double): Double? =
         if (a != null && b != null) a * weightA + b * weightB else a ?: b
 
+    @Suppress("TooGenericExceptionCaught")
     fun splitCluster(
         engine: WorkoutClusterEngine,
         context: Context,
@@ -163,82 +210,129 @@ internal object WorkoutClusterMutationHelper {
         renameWorkouts: Boolean,
     ): List<Long> = synchronized(engine.clusterLock) {
         val primaryCluster = engine.dbGateway.getClusterById(primaryClusterId)
-        if (primaryCluster == null || variantsToSplit.isEmpty()) {
+        val validVariants = variantsToSplit.mapNotNull { (rawName, workouts) ->
+            val cleanBase = WorkoutClusterEngine.stripHitCount(rawName).trim()
+            if (workouts.isEmpty() || cleanBase.isEmpty()) null else cleanBase to workouts
+        }
+        if (primaryCluster == null || validVariants.isEmpty()) {
             emptyList()
         } else {
             val workoutRepo = ClusterWorkoutDataPortRegistry.resolve(context)
-            val createdClusterIds = mutableListOf<Long>()
-            val allSplitWorkoutIds = mutableSetOf<Long>()
+            val originalSnapshots = captureSplitWorkoutSnapshots(workoutRepo, validVariants, renameWorkouts)
 
-            workoutRepo.runInTransaction {
-                engine.storagePort.runInTransaction {
-                    for ((rawName, workouts) in variantsToSplit) {
-                        val createdId = createSplitVariantCluster(
-                            engine = engine,
-                            context = context,
-                            workoutRepo = workoutRepo,
-                            primaryCluster = primaryCluster,
-                            rawName = rawName,
-                            workouts = workouts,
-                            renameWorkouts = renameWorkouts,
-                            allSplitWorkoutIds = allSplitWorkoutIds,
-                        )
-                        if (createdId != null) {
-                            createdClusterIds.add(createdId)
-                        }
-                    }
-
-                    engine.recomputeAndPersistCluster(
-                        context = context,
-                        workoutRepo = workoutRepo,
-                        clusterId = primaryClusterId,
-                        preserveLifetimeHitCount = false,
-                        removedCount = allSplitWorkoutIds.size,
-                    )
+            // Phase 1: Insert newly created split clusters in standalone RouteClusters.db tx
+            val createdVariants = mutableListOf<CreatedSplitVariant>()
+            engine.storagePort.runInTransaction {
+                for ((cleanBase, workouts) in validVariants) {
+                    val uniqueName = engine.findUniqueClusterName(cleanBase)
+                    val newCluster = buildSplitClusterModel(context, primaryCluster, uniqueName, workouts)
+                    val newId = engine.dbGateway.insertCluster(newCluster)
+                    check(newId > 0L) { "Failed to insert split cluster '$uniqueName'" }
+                    createdVariants.add(CreatedSplitVariant(newId, uniqueName, newCluster.hasCounter, workouts))
                 }
             }
-            createdClusterIds
+            val createdIds = createdVariants.map { it.clusterId }
+
+            // Phase 2: Reassign split workouts in standalone WorkoutSummaries.db tx (compensate Phase 1 on failure)
+            val allSplitWorkoutIds = mutableSetOf<Long>()
+            try {
+                workoutRepo.runInTransaction {
+                    applySplitWorkoutUpdates(context, workoutRepo, createdVariants, renameWorkouts, allSplitWorkoutIds)
+                }
+            } catch (e: Exception) {
+                rollbackCreatedClusters(e, engine, createdIds)
+                throw e
+            }
+
+            // Phase 3: Reconcile primary cluster from surviving members and persist in standalone RouteClusters.db tx
+            try {
+                val recomputedPrimary = WorkoutClusterReconciler.recomputeClusterFromMembers(
+                    context = context,
+                    workoutRepo = workoutRepo,
+                    cluster = primaryCluster,
+                    preserveLifetimeHitCount = false,
+                    removedCount = allSplitWorkoutIds.size,
+                )
+                engine.storagePort.runInTransaction { engine.dbGateway.updateCluster(recomputedPrimary.cluster) }
+            } catch (e: Exception) {
+                compensate(e) { restoreSplitWorkoutSnapshots(workoutRepo, originalSnapshots, renameWorkouts) }
+                rollbackCreatedClusters(e, engine, createdIds)
+                throw e
+            }
+            createdIds
         }
     }
 
-    @Suppress("LongParameterList")
-    private fun createSplitVariantCluster(
-        engine: WorkoutClusterEngine,
-        context: Context,
+    private fun captureSplitWorkoutSnapshots(
         workoutRepo: ClusterWorkoutDataPort,
-        primaryCluster: WorkoutCluster,
-        rawName: String,
-        workouts: List<ClusterWorkoutSnapshot>,
+        validVariants: List<Pair<String, List<ClusterWorkoutSnapshot>>>,
         renameWorkouts: Boolean,
-        allSplitWorkoutIds: MutableSet<Long>,
-    ): Long? {
-        val cleanBase = WorkoutClusterEngine.stripHitCount(rawName).trim()
-        if (workouts.isEmpty() || cleanBase.isEmpty()) return null
-
-        val uniqueName = engine.findUniqueClusterName(cleanBase)
-        val newCluster = buildSplitClusterModel(context, primaryCluster, uniqueName, workouts)
-        val newClusterId = engine.dbGateway.insertCluster(newCluster)
-        check(newClusterId > 0L) { "Failed to insert split cluster '$uniqueName'" }
-
-        workouts.sortedBy { it.startTimeS }.forEachIndexed { index, w ->
-            allSplitWorkoutIds.add(w.id)
-            val values = ContentValues().apply {
-                put("clusterId", newClusterId)
-                if (renameWorkouts) {
-                    put(
-                        "exportName",
-                        WorkoutClusterEngine.formatClusterWorkoutName(
-                            context,
-                            uniqueName,
-                            index + 1,
-                            newCluster.hasCounter,
-                        ),
+    ): List<SplitWorkoutSnapshot> {
+        val seen = HashSet<Long>()
+        val snapshots = mutableListOf<SplitWorkoutSnapshot>()
+        for ((_, workouts) in validVariants) {
+            for (w in workouts) {
+                if (seen.add(w.id)) {
+                    snapshots.add(
+                        SplitWorkoutSnapshot(
+                            workoutId = w.id,
+                            originalClusterId = workoutRepo.getWorkoutClusterId(w.id),
+                            originalExportName = if (renameWorkouts) workoutRepo.getWorkoutName(w.id) else null,
+                        )
                     )
                 }
             }
-            workoutRepo.updateWorkoutSummary(w.id, values)
         }
-        return newClusterId
+        return snapshots
+    }
+
+    private fun applySplitWorkoutUpdates(
+        context: Context,
+        workoutRepo: ClusterWorkoutDataPort,
+        createdVariants: List<CreatedSplitVariant>,
+        renameWorkouts: Boolean,
+        allSplitWorkoutIds: MutableSet<Long>,
+    ) {
+        for (variant in createdVariants) {
+            variant.workouts.sortedBy { it.startTimeS }.forEachIndexed { index, w ->
+                allSplitWorkoutIds.add(w.id)
+                val values = ContentValues().apply {
+                    put("clusterId", variant.clusterId)
+                    if (renameWorkouts) {
+                        put(
+                            "exportName",
+                            WorkoutClusterEngine.formatClusterWorkoutName(
+                                context,
+                                variant.uniqueName,
+                                index + 1,
+                                variant.hasCounter,
+                            ),
+                        )
+                    }
+                }
+                workoutRepo.updateWorkoutSummary(w.id, values)
+            }
+        }
+    }
+
+    private fun restoreSplitWorkoutSnapshots(
+        workoutRepo: ClusterWorkoutDataPort,
+        snapshots: List<SplitWorkoutSnapshot>,
+        renameWorkouts: Boolean,
+    ) {
+        if (snapshots.isEmpty()) return
+        workoutRepo.runInTransaction {
+            for (snap in snapshots) {
+                val values = ContentValues().apply {
+                    put("clusterId", snap.originalClusterId)
+                    if (renameWorkouts) {
+                        val name = snap.originalExportName
+                        if (name != null) put("exportName", name) else putNull("exportName")
+                    }
+                }
+                workoutRepo.updateWorkoutSummary(snap.workoutId, values)
+            }
+        }
     }
 
     private fun buildSplitClusterModel(

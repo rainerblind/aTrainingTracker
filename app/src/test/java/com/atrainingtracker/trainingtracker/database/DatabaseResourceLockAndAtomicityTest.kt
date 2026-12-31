@@ -280,6 +280,7 @@ class DatabaseResourceLockAndAtomicityTest {
             KnownLocationsDatabaseManager.KnownLocationsDbHelper(context).onCreate(realDb)
             val mgr = KnownLocationsDatabaseManager.getInstance(context)
             mgr.setDatabaseForTesting(realDb)
+            KnownLocationsDatabaseManager.setBackgroundExecutorForTesting(Runnable::run)
 
             mockkStatic(LocationNameResolver::class)
             mockkObject(LocationNameResolver)
@@ -341,6 +342,7 @@ class DatabaseResourceLockAndAtomicityTest {
             KnownLocationsDatabaseManager.KnownLocationsDbHelper(context).onCreate(realDb)
             val mgr = KnownLocationsDatabaseManager.getInstance(context)
             mgr.setDatabaseForTesting(realDb)
+            KnownLocationsDatabaseManager.setBackgroundExecutorForTesting(Runnable::run)
 
             val locLocked = mgr.addNewLocation("Startort (48.10, 11.10)", 500.0, 200, 48.10, 11.10, ExtremaType.START, false, ElevationSource.LEGACY_RAW)!!
             val locRenamed = mgr.addNewLocation("Startort (48.20, 11.20)", 500.0, 200, 48.20, 11.20, ExtremaType.START, false, ElevationSource.LEGACY_RAW)!!

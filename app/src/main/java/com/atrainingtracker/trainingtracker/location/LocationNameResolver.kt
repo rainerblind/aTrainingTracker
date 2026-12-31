@@ -18,17 +18,27 @@
 
 package com.atrainingtracker.trainingtracker.location
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.location.Address
 import android.location.Geocoder
+import android.os.Build
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
 import com.atrainingtracker.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 
 /**
  * ATT-919 / REQ-UI-165: Resolves human-readable location names for known workout start
@@ -37,11 +47,60 @@ import java.util.Locale
  */
 object LocationNameResolver {
     private const val TAG = "LocationNameResolver"
+    const val DEFAULT_GEOCODER_TIMEOUT_MS: Long = 5_000L
+    private const val LOOKUP_POOL_THREADS: Int = 2
+    private val lookupThreadCounter = AtomicInteger(1)
+
+    @Volatile
+    private var timeoutMsOverride: Long? = null
+
+    @Volatile
+    private var sdkIntOverride: Int? = null
+
+    @Volatile
+    private var geocoderFactoryOverride: ((Context, Locale) -> Geocoder)? = null
+
+    private val blockingLookupExecutor: ExecutorService by lazy {
+        Executors.newFixedThreadPool(LOOKUP_POOL_THREADS) { runnable ->
+            Thread(runnable, "GeocoderLookup-${lookupThreadCounter.getAndIncrement()}").apply {
+                isDaemon = true
+            }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun setTimeoutMsForTesting(timeoutMs: Long?) {
+        timeoutMsOverride = timeoutMs
+    }
+
+    @VisibleForTesting
+    internal fun setSdkIntForTesting(sdkInt: Int?) {
+        sdkIntOverride = sdkInt
+    }
+
+    @VisibleForTesting
+    internal fun setGeocoderFactoryForTesting(factory: ((Context, Locale) -> Geocoder)?) {
+        geocoderFactoryOverride = factory
+    }
+
+    @VisibleForTesting
+    internal fun resetForTesting() {
+        timeoutMsOverride = null
+        sdkIntOverride = null
+        geocoderFactoryOverride = null
+    }
+
+    private fun effectiveTimeoutMs(): Long =
+        timeoutMsOverride?.takeIf { it > 0L } ?: DEFAULT_GEOCODER_TIMEOUT_MS
+
+    private fun effectiveSdkInt(): Int = sdkIntOverride ?: Build.VERSION.SDK_INT
 
     /**
-     * Resolves a human-readable location name for given coordinates via [Geocoder].
-     * Falls back to localized coordinate formatting if offline, unavailable, or empty.
+     * Resolves a human-readable location name for given coordinates via [Geocoder] with a bounded
+     * timeout (`5,000 ms` default, `REQ-STB-066.2`). Falls back to localized coordinate formatting
+     * if offline, unavailable, timed out, or empty.
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun resolveLocationName(
         context: Context,
         latitude: Double,
@@ -49,22 +108,23 @@ object LocationNameResolver {
         locale: Locale = Locale.getDefault()
     ): String = withContext(Dispatchers.IO) {
         try {
-            if (!Geocoder.isPresent()) {
-                return@withContext formatFallback(context, latitude, longitude)
+            if (geocoderFactoryOverride == null && !Geocoder.isPresent()) {
+                return@withContext formatFallbackSafe(context, latitude, longitude)
             }
-            val geocoder = Geocoder(context, locale)
-            val addresses = getFromLocationCompat(geocoder, latitude, longitude, 1)
+            val geocoder = geocoderFactoryOverride?.invoke(context, locale) ?: Geocoder(context, locale)
+            val addresses = getFromLocationBounded(geocoder, latitude, longitude, 1, effectiveTimeoutMs())
             if (!addresses.isNullOrEmpty()) {
-                val address = addresses[0]
-                val name = formatAddressName(address)
+                val name = formatAddressName(addresses[0])
                 if (!name.isNullOrBlank()) {
                     return@withContext name
                 }
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to reverse geocode ($latitude, $longitude): ${e.message}")
+            runCatching { Log.w(TAG, "Failed to reverse geocode ($latitude, $longitude): ${e.message}") }
         }
-        formatFallback(context, latitude, longitude)
+        formatFallbackSafe(context, latitude, longitude)
     }
 
     /**
@@ -118,10 +178,26 @@ object LocationNameResolver {
     }
 
     /**
-     * Synchronous blocking resolution for Java caller threads (e.g. background executors).
-     *
-     * WARNING: Performs synchronous network and disk geocoding operations via [runBlocking].
-     * Must NEVER be called from the Main UI thread (REQ-SET-079 / ATT-3999).
+     * Null/blank/mock-safe coordinate placeholder formatter (`REQ-STB-066.2`).
+     * Always returns a non-blank string recognized by [isPlaceholderName].
+     */
+    @JvmStatic
+    @Suppress("TooGenericExceptionCaught")
+    fun formatFallbackSafe(context: Context?, latitude: Double, longitude: Double): String {
+        if (context != null) {
+            try {
+                val formatted = formatFallback(context, latitude, longitude)
+                if (formatted.isNotBlank()) return formatted
+            } catch (_: Exception) {
+                // Fall back to deterministic coordinate string in mocked JVM tests
+            }
+        }
+        return String.format(Locale.US, "%.4f, %.4f", latitude, longitude)
+    }
+
+    /**
+     * Synchronous bounded-timeout resolution for background worker threads (never Main UI or
+     * `TrackerService.mDbExecutor`, `REQ-SET-079`, `REQ-STB-066.2`).
      */
     @WorkerThread
     @JvmStatic
@@ -165,17 +241,79 @@ object LocationNameResolver {
                 trimmed.matches(Regex("^[-+]?\\d+([.,]\\d+)?\\s*,\\s*[-+]?\\d+([.,]\\d+)?$"))
     }
 
-    @Suppress("DEPRECATION")
-    private fun getFromLocationCompat(
+    @SuppressLint("NewApi")
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun getFromLocationBounded(
         geocoder: Geocoder,
         latitude: Double,
         longitude: Double,
-        maxResults: Int
+        maxResults: Int,
+        timeoutMs: Long
     ): List<Address>? {
+        if (effectiveSdkInt() >= Build.VERSION_CODES.TIRAMISU) {
+            return withTimeoutOrNull(timeoutMs) {
+                suspendCancellableCoroutine<List<Address>?> { cont ->
+                    try {
+                        geocoder.getFromLocation(
+                            latitude,
+                            longitude,
+                            maxResults,
+                            object : Geocoder.GeocodeListener {
+                                override fun onGeocode(addresses: MutableList<Address>) {
+                                    if (cont.isActive) cont.resume(addresses)
+                                }
+
+                                override fun onError(errorMessage: String?) {
+                                    runCatching { Log.w(TAG, "Geocoder async error: $errorMessage") }
+                                    if (cont.isActive) cont.resume(null)
+                                }
+                            }
+                        )
+                    } catch (e: Exception) {
+                        runCatching { Log.w(TAG, "Geocoder API 33+ invocation failed: ${e.message}") }
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            }
+        }
+        return getFromLocationDetachedBlocking(geocoder, latitude, longitude, maxResults, timeoutMs)
+    }
+
+    @Suppress("DEPRECATION", "TooGenericExceptionCaught")
+    private fun getFromLocationDetachedBlocking(
+        geocoder: Geocoder,
+        latitude: Double,
+        longitude: Double,
+        maxResults: Int,
+        timeoutMs: Long
+    ): List<Address>? {
+        val future = try {
+            blockingLookupExecutor.submit<List<Address>?> {
+                try {
+                    geocoder.getFromLocation(latitude, longitude, maxResults)
+                } catch (e: IOException) {
+                    runCatching { Log.w(TAG, "Geocoder I/O exception: ${e.message}") }
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "Geocoder lookup executor rejected task: ${e.message}") }
+            return null
+        }
         return try {
-            geocoder.getFromLocation(latitude, longitude, maxResults)
-        } catch (e: IOException) {
-            Log.w(TAG, "Geocoder I/O exception: ${e.message}")
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            future.cancel(true)
+            runCatching { Log.w(TAG, "Geocoder lookup timed out after ${timeoutMs}ms") }
+            null
+        } catch (e: InterruptedException) {
+            future.cancel(true)
+            Thread.currentThread().interrupt()
+            runCatching { Log.w(TAG, "Geocoder lookup interrupted: ${e.message}") }
+            null
+        } catch (e: Exception) {
+            future.cancel(true)
+            runCatching { Log.w(TAG, "Geocoder lookup failed: ${e.message}") }
             null
         }
     }

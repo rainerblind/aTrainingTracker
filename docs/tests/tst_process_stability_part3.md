@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.0  
+**Version**: 1.0.2  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 1
+**Total Tests**: 2
 
 ---
 
@@ -28,6 +28,28 @@
   3. *Skill & Governance Parity Verification (`TST-PRO-193.3`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`, `tools/test_jira_util.py`)*:
      • Verify `python3 tools/verify_skills.py`, `python3 tools/verify_requirement_governance.py`, and `python3 -m unittest tools/test_jira_util.py tools/test_auto_gate.py` pass `100%` (including `TestAtt10282JiraModularizationAndHygiene` enforcing `tools/_jira/stage_gates.py <= 1,500` LoC and zero silent `except: pass`), and review-verify parallel post-PASS `pack-sprint --lanes 3` + Author dispatch guidance across `.agents/skills/{sprint-planner,schicht-orchestrator,stage6-final-review}/SKILL.md` without adding brittle live-markdown assertions (`Rule 8.10` `tools/` Testing Policy). Tag `@tst("TST-PRO-193.3")`.
 
+### TST-STB-066: **`database/` Cross-DB Cluster Atomicity, Non-Blocking Geocoder, Wheel-Position/Location Corruption Guards & Managed Backfill Executors Suite (`ATT-10975`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-066` (`REQ-STB-066.1.1`, `REQ-STB-066.1.2`, `REQ-STB-066.2`, `REQ-STB-066.3.1`, `REQ-STB-066.3.2`, `REQ-STB-066.4.1`, `REQ-STB-066.4.2`)
+- **Component**: `WorkoutClusterRepository.kt`, `WorkoutClusterEngine.kt`, `WorkoutClusterMutationHelper.kt`, `WorkoutClusterHistoryMigrator.kt`, `ClusterPersistencePorts.kt`, `ClusterWorkoutDataPort.kt`, `RoutesDatabaseManager.kt`, `KnownLocationsDatabaseManager.java`, `LocationNameResolver.kt`, `EquipmentDbHelper.java`, `DatabaseBackfillManager.kt`
+- **Jira**: `ATT-10975`
+- **Test Description**:
+  1. *Synchronized Cluster Mutations, Bulk/Single Sync Unlink Parity & Referencing-First Merge/Split Compensation (`TST-STB-066.1`, `DatabaseClusterAtomicityGeocoderAndCorruptionHardeningTest`, `DatabaseResourceLockAndAtomicityTest`, `WorkoutClusterDeleteTest`)*:
+     • Verify `WorkoutClusterRepository` and `DirectSqliteClusterStoragePort` `deleteCluster`/`deleteClusterSync`/`deleteAllClustersSync` acquire `WorkoutClusterEngine.clusterLock`, unlink `WorkoutSummaries.db` and `Routes.db` before deleting from `RouteClusters.db`, and restore exact `(id -> oldClusterId)` snapshots on Phase 2/3 failure (with both overriding `deleteClusterRowInTransaction`/`deleteAllClustersInTransaction`); verify `refreshClusters` Phase 2 runs `WorkoutSummaries`/`Routes` TOCTOU re-checks under `clusterLock` strictly before opening the `RouteClusters.db` tx and re-reads live rows; verify `healUntrimmedClusterNames` batches writes under `clusterLock` without self-invalidating `clusterStateVersion`.
+     • Verify `WorkoutClusterMutationHelper.mergeClusters` and `splitCluster` execute non-nested Referencing-First transactions (`!inTransaction()` on outer DBs during inner phases) and restore strictly migrated `sourceWorkoutIds`/`sourceRouteIds` (preserving pre-existing `targetId` members) or delete newly created split clusters on Phase 2/3 abort.
+  2. *Non-Blocking Placeholder-First & Non-Wedging Bounded Geocoding Off `TrackerService.mDbExecutor` (`TST-STB-066.2`, `DatabaseClusterAtomicityGeocoderAndCorruptionHardeningTest`, `DatabaseResourceLockAndAtomicityTest`, `TrackerServiceWorkoutStartTest`, `DataStoreHotPathContractTest`)*:
+     • Block geocoder lookup on a `CountDownLatch`; assert `KnownLocationsDatabaseManager.recordWorkoutStart`, `learnLocation`, and `WorkoutClusterEngine.ensureStartingLocationAnchor` return in `< 100 ms` with the coordinate placeholder persisted so queued `TrackerService.mDbExecutor` tasks complete unblocked.
+     • Verify API 33+ `Geocoder.GeocodeListener` + `withTimeoutOrNull` / API < 33 detached lookup `Future.get(5_000L)` + `cancel(true)` returns fallback cleanly without wedging `"KnownLocationsBg"` (`@WorkerThread` retained on `resolveLocationNameBlocking`), and verify async upgrade honors `cInstance == this && isDatabaseOpen()` (`§5.5`) and unlocked/placeholder TOCTOU guard.
+  3. *`EquipmentDbHelper` Wheel-Position Read Rollback & `upsertLocationByGeofence` Placeholder Guard (`TST-STB-066.3`, `DatabaseClusterAtomicityGeocoderAndCorruptionHardeningTest`, `EquipmentDbHelperMigrationTest`, `EquipmentDbHelperRetiredTest`, `KnownLocationsDatabaseManagerTest`, `KnownLocationsManualCalibrationTest`)*:
+     • Simulate `SQLiteException` while querying `existingPositions` in `EquipmentDbHelper.updateEquipment` and `setEquipmentLinks`; assert the exception propagates, `setTransactionSuccessful()` is never invoked, `LINKS` is not deleted, and `FRONT`/`REAR` wheel positions survive intact.
+     • Verify `KnownLocationsDatabaseManager.upsertLocationByGeofence` preserves `"Home"` on both unlocked (`isLocked = false`) and locked (`isLocked = true`) rows when the incoming name is a coordinate placeholder (`"Startort (48.13, 11.57)"`), while permitting real-to-real renames and placeholder-to-real upgrades.
+  4. *Managed Daemon Executors, Retryable `LEGACY_RAW`/`AUTO_LEARNED` Healing & Contract Parity (`TST-STB-066.4`, `DatabaseClusterAtomicityGeocoderAndCorruptionHardeningTest`, `DatabaseBackfillManagerTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`)*:
+     • Verify `KnownLocationsDatabaseManager.healLegacyLocationsAsync` runs on a managed daemon executor, coalesces overlapping calls, retries cleanly after `ElevationResult.Error` or an unlocked `LEGACY_RAW`/`AUTO_LEARNED` insert/upsert (`addNewLocation`, `upsertLocationByGeofence`), resets healing flags & test executor cleanly in `resetForTesting(...)`/`resetHealingDispatchedForTesting()`, and short-circuits once all legacy rows are healed.
+     • Verify `DatabaseBackfillManager.reconcileEquipmentDuplicatesAsync` serializes on a managed daemon executor without raw `Thread` instantiation, and verify `persistence_managers.md` & `tracker_service.md` SWE.3 parity, LoC ceilings (`TrackerService.java <= 3,342`, `WorkoutRepository.kt <= 5,117`, `WorkoutSummariesDatabaseManager.java <= 2,145`), and `0` `strings*.xml` edits (`Localization Parity: N/A - 0 UI string changes`).
+
 ---
 
 ## Change History
@@ -35,3 +57,5 @@
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-12-30 | Lane 3 Author (`ATT-11028`, `--as agent1`) | `ATT-11028` | Created `tst_process_stability_part3.md` (since `tst_process_stability_part2.md` reached `3,999 / 4,000` lines) and added `[Verified]` `TST-PRO-193` (`TST-PRO-193.1`–`.3`, symmetric with `REQ-PRO-193` `v1.0.172`, `@tst`-linked in `tools/test_jira_util.py` & `tools/test_auto_gate.py`) after `215/215` targeted Python tests PASS (`0` failed, `0` skipped), `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle`. |
+| `1.0.1` | 2026-12-30 | Lane 3 Author (`ATT-10975`, `--as agent1`) | `ATT-10975` | Added `[Planned]` `TST-STB-066` (`.1`–`.4`, Gate 3 `ATT-11065` Rev 1 hardened, symmetric with `REQ-STB-066` `v1.0.173`, preserving `REQ-PRO-120.2` net-new header without `Last-Approved-Baseline`/`Working-Tip-State`). |
+| `1.0.2` | 2026-12-30 | Lane 3 Author (`ATT-10975`, `--as agent1`) | `ATT-10975` | Promoted `TST-STB-066` (`.1`–`.4`, symmetric with `REQ-STB-066` `v1.0.174`, target `V5.0.1`) to `[Verified]` after `365/365` Tier-1 targeted/contract unit tests PASS across `73` suites (`DatabaseClusterAtomicityGeocoderAndCorruptionHardeningTest` `11/11` `@Tst("TST-STB-066.1"`–`.4")`), live `emulator-5554` smoke (`0` crashes), and `auto_gate.py --write-bundle`. |
