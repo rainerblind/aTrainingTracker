@@ -599,26 +599,30 @@ def _lookup_sprint_id_from_metrics(repo_root: str, baseline: str) -> Optional[st
     return None
 
 
-def _load_sibling_generate_test_evidence():
-    """Loads sibling tools/generate_test_evidence.py without colliding with unrelated cached sys.modules."""
+def _load_sibling_tool_module(filename: str, mod_stem: str):
+    """Loads a sibling tools/<filename> module without colliding with unrelated cached sys.modules."""
     import importlib.util
-    sibling_path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "generate_test_evidence.py"))
-    for mod_name in ("generate_test_evidence", "tools.generate_test_evidence"):
+    sibling_path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), filename))
+    for mod_name in (mod_stem, f"tools.{mod_stem}"):
         cached = sys.modules.get(mod_name)
         if cached is not None and os.path.abspath(getattr(cached, "__file__", "") or "") == sibling_path:
             return cached
-    try:
-        from tools import generate_test_evidence as _pkg_gte
-        if os.path.abspath(getattr(_pkg_gte, "__file__", "") or "") == sibling_path:
-            return _pkg_gte
-    except ImportError:
-        pass
-    spec = importlib.util.spec_from_file_location("_att_sibling_generate_test_evidence", sibling_path)
+    if not os.path.isfile(sibling_path):
+        return None
+    spec = importlib.util.spec_from_file_location(f"_att_sibling_{mod_stem}", sibling_path)
     if spec is None or spec.loader is None:
         return None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _load_sibling_generate_test_evidence():
+    return _load_sibling_tool_module("generate_test_evidence.py", "generate_test_evidence")
+
+
+def _load_sibling_auto_gate():
+    return _load_sibling_tool_module("auto_gate.py", "auto_gate")
 
 
 def _collect_test_evidence(
@@ -1388,6 +1392,10 @@ def determine_tier2_gate_mode(
     schicht_tools_or_agents_files = [
         f for f in schicht_changed if f.startswith(("tools/", "device_testing/", ".agents/"))
     ]
+    ag_mod = _load_sibling_auto_gate()
+    odometry_re = getattr(ag_mod, "_ODOMETRY_REPLAY_PATH_RE", None)
+    slow_corpus_suites = tuple(getattr(ag_mod, "ODOMETRY_SLOW_CORPUS_SUITES", ("com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest",)))
+    cumulative_odometry_replay_files = [f for f in cumulative_changed if odometry_re.search(f)] if odometry_re is not None else []
 
     rollover = False
     forced = (force_mode or "").strip().lower() or None
@@ -1421,6 +1429,9 @@ def determine_tier2_gate_mode(
             k: v for k, v in latest_daily.items() if k != "generated_dt"
         }
 
+    run_slow_corpus_replay = (mode == TIER2_MODE_DAILY) and (len(cumulative_odometry_replay_files) > 0)
+    daily_extra_android_suites = list(slow_corpus_suites) if run_slow_corpus_replay else []
+
     return {
         "schicht": cleaned,
         "target_ref": target_ref,
@@ -1437,6 +1448,7 @@ def determine_tier2_gate_mode(
         "cumulative_changed_count": len(cumulative_changed),
         "cumulative_app_files": cumulative_app_files,
         "cumulative_app_count": len(cumulative_app_files),
+        "cumulative_odometry_replay_files": cumulative_odometry_replay_files,
         "schicht_changed_count": len(schicht_changed),
         "schicht_app_files": schicht_app_files,
         "schicht_app_count": len(schicht_app_files),
@@ -1446,6 +1458,8 @@ def determine_tier2_gate_mode(
         "run_translation_parity": len(schicht_strings_files) > 0,
         "run_python_tests": (mode == TIER2_MODE_DAILY) or (len(schicht_tools_or_agents_files) > 0),
         "run_android_daily_tier2": (mode == TIER2_MODE_DAILY) and (len(cumulative_app_files) > 0),
+        "run_slow_corpus_replay": run_slow_corpus_replay,
+        "daily_extra_android_suites": daily_extra_android_suites,
         "run_export_test_evidence": mode == TIER2_MODE_DAILY,
     }
 
@@ -4208,6 +4222,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"cumulative_base={report.get('cumulative_base_ref') or 'NONE'} "
                 f"(app_files={report['cumulative_app_count']}) | "
                 f"run_android_daily_tier2={report['run_android_daily_tier2']} | "
+                f"run_slow_corpus_replay={report['run_slow_corpus_replay']} | "
                 f"run_translation_parity={report['run_translation_parity']} | "
                 f"run_python_tests={report['run_python_tests']}"
             )

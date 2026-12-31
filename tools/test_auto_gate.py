@@ -5420,7 +5420,7 @@ class TestAutoGateDiffTestCompleteness(unittest.TestCase):
                     mock_trans.assert_called_once()
 
     def test_att10797_corpus_slow_suite_selection_and_batch_isolation(self):
-        """ATT-10797: Synthetic replay edits skip OfflineTelemetryCorpusSlowReplayTest, odometry/replay prod edits select both suites, and partition_test_batches isolates slow corpus."""
+        """ATT-10797 / ATT-11087: Default odometry edits run fast synthetic replay and defer slow corpus; include_slow_corpus=True selects both; partition_test_batches isolates slow corpus."""
         fast_fqcn = "com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest"
         slow_fqcn = "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest"
 
@@ -5431,14 +5431,18 @@ class TestAutoGateDiffTestCompleteness(unittest.TestCase):
         self.assertIn(fast_fqcn, sel_fast["android_tests"])
         self.assertNotIn(slow_fqcn, sel_fast["android_tests"])
 
-        # 2. Editing odometry or replay production files MUST select both fast and slow-corpus replay suites
+        # 2. Editing odometry/replay prod files runs fast harness & defers slow corpus by default; include_slow_corpus=True includes both
         for prod_path in (
             "app/src/main/java/com/atrainingtracker/banalservice/odometry/PhoneCarriageClassifier.kt",
             "app/src/main/java/com/atrainingtracker/banalservice/devices/raw/PhoneRawTelemetryReader.kt",
         ):
             sel_prod = auto_gate.select_dependent_tests([prod_path], max_android_suites=0)
             self.assertIn(fast_fqcn, sel_prod["android_tests"], prod_path)
-            self.assertIn(slow_fqcn, sel_prod["android_tests"], prod_path)
+            self.assertNotIn(slow_fqcn, sel_prod["android_tests"], prod_path)
+            self.assertIn(slow_fqcn, sel_prod["deferred_slow_corpus_suites"], prod_path)
+            sel_opt = auto_gate.select_dependent_tests([prod_path], max_android_suites=0, include_slow_corpus=True)
+            self.assertIn(fast_fqcn, sel_opt["android_tests"], prod_path)
+            self.assertIn(slow_fqcn, sel_opt["android_tests"], prod_path)
 
         # 3. partition_test_batches isolates OfflineTelemetryCorpusSlowReplayTest into its own dedicated batch
         batches = auto_gate.partition_test_batches(
@@ -6463,6 +6467,143 @@ class TestATT11028IsolatedHeavySuiteTimeoutFloor(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm_cli:
                 auto_gate.main(["--ticket", "ATT-11028", "--cmd-timeout", "0"])
         self.assertEqual(cm_cli.exception.code, 2)
+
+
+class TestATT11087SlowCorpusAndTransitiveUiCap(unittest.TestCase):
+    """ATT-11087 / TST-PRO-194.1, .3, .4: Slow-corpus deferral, non-UI transitive UI Robolectric cap, and compile parity fallback."""
+
+    FAST_FQCN = "com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest"
+    SLOW_FQCN = "com.atrainingtracker.banalservice.replay.OfflineTelemetryCorpusSlowReplayTest"
+
+    @tst("TST-PRO-194.1")
+    def test_slow_corpus_deferral_direct_import_guard_opt_in_and_direct_edit(self):
+        import io
+        # Directly imported prod class (PhoneRawTelemetryReader) still defers slow corpus by default
+        prod = "app/src/main/java/com/atrainingtracker/banalservice/devices/raw/PhoneRawTelemetryReader.kt"
+        sel_def = auto_gate.select_dependent_tests([prod], repo_root=REPO_ROOT, max_android_suites=0)
+        self.assertIn(self.FAST_FQCN, sel_def["android_tests"])
+        self.assertNotIn(self.SLOW_FQCN, sel_def["android_tests"])
+        self.assertEqual(sel_def["deferred_slow_corpus_suites"], [self.SLOW_FQCN])
+        self.assertIn(self.SLOW_FQCN, sel_def["deferred_suites"])
+
+        # Direct edit to OfflineTelemetryCorpusSlowReplayTest.kt runs unconditionally
+        slow_rel = "app/src/test/java/com/atrainingtracker/banalservice/replay/OfflineTelemetryCorpusSlowReplayTest.kt"
+        sel_dir = auto_gate.select_dependent_tests([slow_rel], repo_root=REPO_ROOT)
+        self.assertIn(self.SLOW_FQCN, sel_dir["android_tests"])
+        self.assertEqual(sel_dir["deferred_slow_corpus_suites"], [])
+
+        # CLI --include-slow-corpus & --full-transitive-ui thread cleanly to run_automated_gates
+        with patch.object(auto_gate, "run_automated_gates", return_value={"verdict": "PASS", "checks": [], "ticket_key": "ATT-11087", "risk_tier": "tier-a", "commit_sha": "abc"}) as mock_gate, \
+             patch("sys.stdout", io.StringIO()):
+            rc = auto_gate.main(["--ticket", "ATT-11087", "--tier", "tier-a", "--include-slow-corpus", "--full-transitive-ui", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertTrue(mock_gate.call_args.kwargs.get("include_slow_corpus"))
+        self.assertTrue(mock_gate.call_args.kwargs.get("full_transitive_ui"))
+
+    @tst("TST-PRO-194.3")
+    def test_non_ui_transitive_ui_robolectric_cap_and_non_ui_dir_ui_guards(self):
+        # Non-/ui/ UI prod & test paths are NOT treated as pure non-UI while is_ui_touching() stays unchanged
+        for path in (
+            "app/src/main/java/com/atrainingtracker/trainingtracker/activities/MainActivity.kt",
+            "app/src/main/java/com/atrainingtracker/trainingtracker/fragments/TrackFragment.kt",
+            "app/src/main/java/com/atrainingtracker/trainingtracker/views/ZoneGaugeView.java",
+            "app/src/main/java/com/atrainingtracker/trainingtracker/dialogs/ConfirmDialog.java",
+            "app/src/main/java/com/atrainingtracker/banalservice/helpers/UIHelper.java",
+            "app/src/main/res/values-de/strings.xml",
+            "app/src/main/res/menu/main_menu.xml",
+            "app/src/test/java/com/atrainingtracker/trainingtracker/activities/MainActivityTest.kt",
+        ):
+            self.assertTrue(auto_gate.has_ui_prod_or_test_changes([path]), path)
+        self.assertFalse(auto_gate.is_ui_touching(["app/src/main/res/values-de/strings.xml"]))
+        self.assertFalse(auto_gate.has_ui_prod_or_test_changes(["app/src/main/java/com/atrainingtracker/trainingtracker/repositories/WorkoutRepository.kt"]))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            def _write(rel, content):
+                full = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w", encoding="utf-8") as fh:
+                    fh.write(content)
+
+            _write("app/src/main/java/com/demo/repositories/FooRepository.kt", "package com.demo.repositories\nclass FooRepository\n")
+            _write("app/src/main/java/com/demo/ui/FooViewModel.kt", "package com.demo.ui\nimport com.demo.repositories.FooRepository\nclass FooViewModel(val r: FooRepository)\n")
+            _write("app/src/test/java/com/demo/repositories/FooRepositoryTest.kt", "package com.demo.repositories\nimport org.junit.Test\nclass FooRepositoryTest { @Test fun ok() {} }\n")
+            _write("app/src/test/java/com/demo/ui/FooViewModelTest.kt", "package com.demo.ui\nimport org.junit.Test\nclass FooViewModelTest { val vm: FooViewModel? = null; @Test fun ok() {} }\n")
+            _write("app/src/test/java/com/demo/ui/FooScreenTest.kt", "package com.demo.ui\nimport org.junit.Test\nimport org.junit.runner.RunWith\nimport org.robolectric.RobolectricTestRunner\n@RunWith(RobolectricTestRunner::class)\nclass FooScreenTest { val vm: FooViewModel? = null; @Test fun ok() {} }\n")
+            _write("app/src/test/java/com/demo/ui/DirectRepoUiRoboTest.kt", "package com.demo.ui\nimport com.demo.repositories.FooRepository\nimport org.junit.Test\nimport org.junit.runner.RunWith\nimport org.robolectric.RobolectricTestRunner\n@RunWith(RobolectricTestRunner::class)\nclass DirectRepoUiRoboTest { val r: FooRepository? = null; @Test fun ok() {} }\n")
+
+            repo_rel = "app/src/main/java/com/demo/repositories/FooRepository.kt"
+            sel_def = auto_gate.select_dependent_tests([repo_rel], repo_root=tmp)
+            self.assertIn("com.demo.repositories.FooRepositoryTest", sel_def["android_tests"])
+            self.assertIn("com.demo.ui.FooViewModelTest", sel_def["android_tests"])
+            self.assertIn("com.demo.ui.DirectRepoUiRoboTest", sel_def["android_tests"])
+            self.assertNotIn("com.demo.ui.FooScreenTest", sel_def["android_tests"])
+            self.assertEqual(sel_def["deferred_transitive_ui_robolectric_suites"], ["com.demo.ui.FooScreenTest"])
+            self.assertEqual(sel_def["deferred_transitive_ui_robolectric_count"], 1)
+
+            # --full-transitive-ui retains transitive UI Robolectric suite
+            sel_full = auto_gate.select_dependent_tests([repo_rel], repo_root=tmp, full_transitive_ui=True)
+            self.assertIn("com.demo.ui.FooScreenTest", sel_full["android_tests"])
+            self.assertEqual(sel_full["deferred_transitive_ui_robolectric_count"], 0)
+
+            # Touching an Activity or res/values/ file alongside repo_rel disables pure non-UI deferral
+            for ui_trigger in ("app/src/main/java/com/demo/activities/MainActivity.kt", "app/src/main/res/values/strings.xml"):
+                sel_ui = auto_gate.select_dependent_tests([repo_rel, ui_trigger], repo_root=tmp)
+                self.assertIn("com.demo.ui.FooScreenTest", sel_ui["android_tests"], ui_trigger)
+
+    @tst("TST-PRO-194.4")
+    def test_compile_parity_fallback_pre_early_return_and_telemetry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            seen_cmds = []
+            with patch.object(auto_gate, "_run_cmd", side_effect=lambda cmd, cwd, timeout=900: (seen_cmds.append(cmd) or (0, "", ""))):
+                res_ok = auto_gate.run_android_tests([], repo_root=tmp, require_unit_test_compile_parity=True)
+            self.assertTrue(res_ok["passed"] and res_ok["unit_test_compile_parity_ran"])
+            self.assertEqual(seen_cmds, [["./gradlew", ":app:compilePlayDebugUnitTestKotlin"]])
+
+            with patch.object(auto_gate, "_run_cmd", return_value=(1, "", "compile error")):
+                res_fail = auto_gate.run_android_tests([], repo_root=tmp, require_unit_test_compile_parity=True)
+            self.assertFalse(res_fail["passed"])
+            self.assertTrue(any(":app:compilePlayDebugUnitTestKotlin failed (rc=1)" in m for m in res_fail["failing_tests"]))
+
+            with patch.object(auto_gate, "_run_cmd", side_effect=subprocess.TimeoutExpired(cmd=["./gradlew"], timeout=60)):
+                res_to = auto_gate.run_android_tests([], repo_root=tmp, cmd_timeout=60, require_unit_test_compile_parity=True)
+            self.assertFalse(res_to["passed"])
+            self.assertTrue(any("timed out after 60s (rc=124)" in m for m in res_to["failing_tests"]))
+
+            def _emit_xml(xml_dir, fqcn):
+                os.makedirs(xml_dir, exist_ok=True)
+                with open(os.path.join(xml_dir, f"TEST-{fqcn}.xml"), "w", encoding="utf-8") as fh:
+                    fh.write(f'<testsuite name="{fqcn}" tests="1" failures="0" errors="0" skipped="0"><testcase classname="{fqcn}" name="ok" time="0.1"/></testsuite>')
+
+            # Normal Play batch skips redundant extra compile command
+            play_cmds, play_xml = [], os.path.join(tmp, "app/build/test-results/testDebugUnitTest")
+            with patch.object(auto_gate, "_run_cmd", side_effect=lambda cmd, cwd, timeout=900: (play_cmds.append(cmd), _emit_xml(play_xml, "com.example.AlphaTest"), (0, "", ""))[2]):
+                res_play = auto_gate.run_android_tests(["com.example.AlphaTest"], repo_root=tmp, require_unit_test_compile_parity=True)
+            self.assertTrue(res_play["passed"] and not res_play["unit_test_compile_parity_ran"])
+            self.assertEqual(len(play_cmds), 1)
+
+            # Opensource-only pending test still triggers :app:compilePlayDebugUnitTestKotlin fallback
+            os_test = os.path.join(tmp, "app/src/testOpensource/java/com/example/OsOnlyTest.kt")
+            os.makedirs(os.path.dirname(os_test), exist_ok=True)
+            with open(os_test, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass OsOnlyTest\n")
+            os_cmds, os_xml = [], os.path.join(tmp, "app/build/test-results/testOpensourceDebugUnitTest")
+            def fake_os(cmd, cwd, timeout=900):
+                os_cmds.append(cmd)
+                if ":app:testOpensourceDebugUnitTest" in cmd:
+                    _emit_xml(os_xml, "com.example.OsOnlyTest")
+                return 0, "", ""
+            with patch.object(auto_gate, "_run_cmd", side_effect=fake_os):
+                res_os = auto_gate.run_android_tests(["com.example.OsOnlyTest"], repo_root=tmp, require_unit_test_compile_parity=True)
+            self.assertTrue(res_os["passed"] and res_os["unit_test_compile_parity_ran"])
+            self.assertIn(["./gradlew", ":app:compilePlayDebugUnitTestKotlin"], os_cmds)
+
+            md = auto_gate.render_gate_report_markdown({
+                "ticket_key": "ATT-11087", "risk_tier": "tier-a", "verdict": "PASS",
+                "commit_sha": "abcdef123456", "run_started_utc": "2026-12-31T18:00:00Z", "checks": [],
+                "deferred_slow_corpus_suites": [self.SLOW_FQCN], "deferred_transitive_ui_robolectric_count": 12,
+            })
+            self.assertIn("Slow-Corpus Replay Deferral (ATT-11087)", md)
+            self.assertIn("Non-UI Transitive UI Robolectric Cap (ATT-11087)", md)
 
 
 if __name__ == "__main__":

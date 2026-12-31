@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.4  
+**Version**: 1.0.7  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 3
+**Total Tests**: 4
 
 ---
 
@@ -72,6 +72,26 @@
 
 ---
 
+### TST-PRO-194: **Per-Ticket Slow-Corpus Replay Deferral, Daily Tier-2 Slow-Corpus Trigger & Non-UI Transitive `ui/**` Robolectric Cap Verification Suite (`ATT-11087`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-194` (`REQ-PRO-194.1`, `REQ-PRO-194.2`, `REQ-PRO-194.3`, `REQ-PRO-194.4`)
+- **Component**: `tools/test_auto_gate.py`, `tools/test_baseline_manager.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`
+- **Jira**: `ATT-11087`
+- **Test Description**:
+  1. *Per-Ticket Slow-Corpus Replay Deferral & `--include-slow-corpus` Opt-In (`TST-PRO-194.1`, `tools/test_auto_gate.py`)*:
+     • Verify offline behavioral tests (`TestATT11087SlowCorpusAndTransitiveUiCap`): (a) odometry/raw-replay production diffs (`PhoneCarriageClassifier.kt`, `PhoneRawTelemetryReader.kt` — even though `OfflineTelemetryCorpusSlowReplayTest.kt` directly imports `PhoneRawTelemetryReader`) select `OfflineTelemetryReplayHarnessTest` and defer `OfflineTelemetryCorpusSlowReplayTest` into `deferred_slow_corpus_suites` & `deferred_suites` by default; (b) `include_slow_corpus=True` and CLI `--include-slow-corpus` re-include `OfflineTelemetryCorpusSlowReplayTest` with `partition_test_batches()` isolation and `2400s` timeout floor preserved; (c) directly modifying `OfflineTelemetryCorpusSlowReplayTest.kt` executes it unconditionally without `--include-slow-corpus`. Tag `@tst("TST-PRO-194.1")`.
+  2. *Automatic Daily Tier-2 Slow-Corpus Trigger on Cumulative Odometry Diffs (`TST-PRO-194.2`, `tools/test_baseline_manager.py`)*:
+     • Verify offline temp-git-repo tests in `tools/test_baseline_manager.py`: (a) `01_Früh`/`03_Nacht` (`merge-safety`) with an odometry commit reports `run_slow_corpus_replay=False` and `daily_extra_android_suites=[]`; (b) subsequent docs-only `02_Spät` (`daily`) and skipped-`02_Spät` `> 24h` rollover (`daily`) seeing that cumulative odometry commit report `run_slow_corpus_replay=True`, populate `cumulative_odometry_replay_files`, and include `OfflineTelemetryCorpusSlowReplayTest` in `daily_extra_android_suites`; (c) `02_Spät` with only non-odometry `app/` changes reports `run_slow_corpus_replay=False` and `daily_extra_android_suites=[]`; (d) CLI `check-tier2-mode --json` and stdout reflect `run_slow_corpus_replay`. Tag `@tst("TST-PRO-194.2")`.
+  3. *Non-UI Diff Transitive `ui/**` Robolectric Fan-Out Cap & `--full-transitive-ui` Opt-In (`TST-PRO-194.3`, `tools/test_auto_gate.py`)*:
+     • Verify in isolated temp repos (`TestATT11087SlowCorpusAndTransitiveUiCap`): (a) pure non-UI diff (`repositories/` or `database/`) with zero UI prod/test files defers transitive & infra-subtree `@RunWith(RobolectricTestRunner::class)` `ui/**` tests into `deferred_transitive_ui_robolectric_suites` (freeing slots under `MAX_ANDROID_SUITES_PER_TICKET`) while keeping direct non-UI tests, direct cross-pkg callers, and pure-JVM non-Robolectric `ui/**` tests active; (b) passing `full_transitive_ui=True` or CLI `--full-transitive-ui`, OR modifying any `/ui/` prod/test path, OR modifying non-`/ui/` UI prod/test paths (explicitly verifying an `activities/` Activity diff and an `app/src/main/res/values*/` resource diff are NOT treated as pure non-UI while `is_ui_touching()` behavior remains unchanged), retains transitive `ui/**` Robolectric suites. Tag `@tst("TST-PRO-194.3")`.
+  4. *`:app:compilePlayDebugUnitTestKotlin` Compile-Parity Fallback, Bundle Telemetry & Governance Verification (`TST-PRO-194.4`, `tools/test_auto_gate.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify with mocked `_run_cmd()` that when `run_automated_gates()` defers slow-corpus or transitive `ui/**` Robolectric suites and `run_android_tests()` executes zero `:app:testDebugUnitTest` batches (including empty `test_classes == []` evaluated prior to early return, or opensource-only pending tests), `./gradlew :app:compilePlayDebugUnitTestKotlin` is explicitly invoked (failing the gate if compile fails or times out), whereas normal runs executing a `:app:testDebugUnitTest` batch do not run a redundant extra compile command; verify `evidence_summary.json` and `render_gate_report_markdown()` emit deferral telemetry, `verify_skills.py` passes across `sprint-planner`/`schicht-orchestrator`/`stage5-verification` (verifying isolated `--cmd-timeout 2400` Daily Tier-2 slow-corpus guidance), and `verify_requirement_governance.py` passes with `0` new `tools/*.py` scripts. Tag `@tst("TST-PRO-194.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -81,3 +101,6 @@
 | `1.0.2` | 2026-12-30 | Lane 3 Author (`ATT-10975`, `--as agent1`) | `ATT-10975` | Promoted `TST-STB-066` (`.1`–`.4`, symmetric with `REQ-STB-066` `v1.0.174`, target `V5.0.1`) to `[Verified]` after `365/365` Tier-1 targeted/contract unit tests PASS across `73` suites (`DatabaseClusterAtomicityGeocoderAndCorruptionHardeningTest` `11/11` `@Tst("TST-STB-066.1"`–`.4")`), live `emulator-5554` smoke (`0` crashes), and `auto_gate.py --write-bundle`. |
 | `1.0.3` | 2026-12-30 | Lane 1 Author (`ATT-10145`, `--as agent1`) | `ATT-10145` | Added `[Planned]` `TST-ARC-011` (`TST-ARC-011.1`–`.4`, symmetric with `REQ-ARC-011` in `req_process_stability_part3.md` `v1.0.175`) verifying `repositories/` upward `ui.*` decoupling, `KnownLocationsRepository` confinement & `RoutesRepository` `§2.5` closure, `EquipmentRepository`/`SportTypesRepository` `CoroutineScope` removal, `BANALServiceRepository`/`WorkoutSensorMergeRepository` `< 1,000 LoC` decomposition, and `MultisportLapSamplesRepositoryHelper` / Detekt baseline hygiene. |
 | `1.0.4` | 2026-12-31 | Lane 1 Author (`ATT-10145`, `--as agent1`) | `ATT-10145` | Promoted `TST-ARC-011` (`TST-ARC-011.1`–`.4`, symmetric with `REQ-ARC-011` `v1.0.176`) to `[Verified]` after Stage 6 Bounce 1/5 heal (dynamic `CrankLengthPersistencePort` resolution & atomic `TpmsAlertEventBus` tests added in `RepositoriesArchitectureHardeningTest`, `13 -> 12` baseline spec parity), `:app:detekt` `0` unbaselined issues (`app/detekt-baseline.xml` `5,050 -> 5,028`, `-22` pruned), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10145/`. |
+| `1.0.5` | 2026-12-31 | Lane 3 Author (`ATT-11087`, `--as agent1`) | `ATT-11087` | Added `[Planned]` `TST-PRO-194` (`TST-PRO-194.1`–`.4`, symmetric with `REQ-PRO-194` in `req_process_stability_part3.md` `v1.0.177`, lean behavioral smoke tests per `Rule 8.10.3`) verifying per-ticket slow-corpus replay deferral & `--include-slow-corpus`, Daily Tier-2 automatic cumulative slow-corpus trigger in `baseline_manager.py`, pure non-UI transitive `ui/**` Robolectric cap & `--full-transitive-ui`, and `:app:compilePlayDebugUnitTestKotlin` compile-parity fallback + telemetry. |
+| `1.0.6` | 2026-12-31 | Lane 3 Author (`ATT-11087`, `--as agent1`) | `ATT-11087` | Gate 3 (`ATT-11090`) Rev 1 hardening of `[Planned]` `TST-PRO-194.3` & `.4` (symmetric with `REQ-PRO-194` `v1.0.178`): added explicit behavioral verification that `activities/` and `res/values*/` diffs are NOT treated as pure non-UI (while preserving `is_ui_touching()`), pre-early-return empty-`test_classes` compile-parity check, and canonical `sprint-planner/SKILL.md` (`L136`) isolated `--cmd-timeout 2400` Daily Tier-2 slow-corpus check. |
+| `1.0.7` | 2026-12-31 | Lane 3 Author (`ATT-11087`, `--as agent1`) | `ATT-11087` | Promoted `TST-PRO-194` (`TST-PRO-194.1`–`.4`, symmetric with `REQ-PRO-194` `v1.0.179`, `@tst`-linked in `tools/test_auto_gate.py` & `tools/test_baseline_manager.py`) to `[Verified]` after `150/150` Python unit tests PASS (`test_auto_gate.py` `96/96` + `test_baseline_manager.py` `54/54`), `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11087/`). |
