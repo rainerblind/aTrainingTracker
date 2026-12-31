@@ -312,7 +312,8 @@ class ProFeatureManager private constructor(
         }
 
         /**
-         * Re-evaluates Pioneer eligibility after a workout is created, imported, or finalized (REQ-SET-085.10).
+         * Re-evaluates Pioneer eligibility after a native TRACKED workout is created/finalized or an
+         * `.attbackup` restore reconciles (REQ-SET-085.10, ATT-11052).
          * Plain-JVM test safe when [context] lacks an Android runtime (`SDK_INT == 0`, unbacked `filesDir`).
          */
         @JvmStatic
