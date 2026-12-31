@@ -38,6 +38,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -112,6 +113,16 @@ class HealthConnectAvailabilityTest {
         assertTrue(morningCheckPerms.contains(HealthPermission.getWritePermission(RestingHeartRateRecord::class)))
         assertTrue(morningCheckPerms.contains(HealthPermission.getWritePermission(SleepSessionRecord::class)))
         assertEquals(3, morningCheckPerms.size)
+
+        val recoveryReadPerms = HealthConnectManager.RECOVERY_READ_PERMISSIONS
+        assertTrue(recoveryReadPerms.contains(HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class)))
+        assertTrue(recoveryReadPerms.contains(HealthPermission.getReadPermission(RestingHeartRateRecord::class)))
+        assertTrue(recoveryReadPerms.contains(HealthPermission.getReadPermission(SleepSessionRecord::class)))
+        assertEquals(3, recoveryReadPerms.size)
+        assertEquals(
+            HealthConnectManager.HRV_READ_PERMISSIONS + HealthConnectManager.SLEEP_READ_PERMISSIONS,
+            recoveryReadPerms
+        )
     }
 
     @Tst("TST-SET-100.2")
@@ -217,5 +228,54 @@ class HealthConnectAvailabilityTest {
         coEvery { mockPermissionController.getGrantedPermissions() } returns
             HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS
         assertTrue(HealthConnectManager.hasAllMorningCheckWritePermissions(context))
+
+        // 0/3 recovery read permissions (unrelated write perms only)
+        coEvery { mockPermissionController.getGrantedPermissions() } returns HealthConnectManager.REQUIRED_PERMISSIONS
+        assertTrue(HealthConnectManager.getGrantedRecoveryReadPermissions(context).isEmpty())
+        assertFalse(HealthConnectManager.hasAnyRecoveryReadPermissions(context))
+        assertFalse(HealthConnectManager.hasAllRecoveryReadPermissions(context))
+
+        // 1/3 recovery read permissions (Sleep only)
+        coEvery { mockPermissionController.getGrantedPermissions() } returns setOf(
+            HealthPermission.getReadPermission(SleepSessionRecord::class)
+        )
+        assertEquals(1, HealthConnectManager.getGrantedRecoveryReadPermissions(context).size)
+        assertTrue(HealthConnectManager.hasAnyRecoveryReadPermissions(context))
+        assertFalse(HealthConnectManager.hasAllRecoveryReadPermissions(context))
+
+        // 2/3 recovery read permissions (Sleep + Resting HR, HRV denied)
+        coEvery { mockPermissionController.getGrantedPermissions() } returns setOf(
+            HealthPermission.getReadPermission(SleepSessionRecord::class),
+            HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+        )
+        assertEquals(2, HealthConnectManager.getGrantedRecoveryReadPermissions(context).size)
+        assertTrue(HealthConnectManager.hasAnyRecoveryReadPermissions(context))
+        assertFalse(HealthConnectManager.hasAllRecoveryReadPermissions(context))
+
+        // 3/3 recovery read permissions
+        coEvery { mockPermissionController.getGrantedPermissions() } returns
+            HealthConnectManager.RECOVERY_READ_PERMISSIONS
+        assertEquals(3, HealthConnectManager.getGrantedRecoveryReadPermissions(context).size)
+        assertTrue(HealthConnectManager.hasAnyRecoveryReadPermissions(context))
+        assertTrue(HealthConnectManager.hasAllRecoveryReadPermissions(context))
+
+        // SDK unavailable -> fail-closed empty
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_UNAVAILABLE
+        assertTrue(HealthConnectManager.getGrantedRecoveryReadPermissions(context).isEmpty())
+        assertFalse(HealthConnectManager.hasAnyRecoveryReadPermissions(context))
+
+        // SecurityException -> fail-closed empty; CancellationException -> rethrown
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        coEvery { mockPermissionController.getGrantedPermissions() } throws SecurityException("IPC denied")
+        assertTrue(HealthConnectManager.getGrantedRecoveryReadPermissions(context).isEmpty())
+
+        coEvery { mockPermissionController.getGrantedPermissions() } throws CancellationException("cancelled")
+        var rethrewCancellation = false
+        try {
+            HealthConnectManager.getGrantedRecoveryReadPermissions(context)
+        } catch (_: CancellationException) {
+            rethrewCancellation = true
+        }
+        assertTrue("getGrantedRecoveryReadPermissions must rethrow CancellationException", rethrewCancellation)
     }
 }

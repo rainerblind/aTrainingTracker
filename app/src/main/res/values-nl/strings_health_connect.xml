@@ -9,9 +9,11 @@
     <string name="health_connect_sync_manual">Synchroniseren naar Health Connect</string>
     <string name="health_connect_sync_success">Training gesynchroniseerd met Health Connect</string>
     <string name="health_connect_permissions_needed">Health Connect-schrijfrechten zijn vereist om trainingsgegevens te synchroniseren</string>
-    <string name="health_connect_hrv_import_title">Rust-HRV importeren uit Health Connect</string>
-    <string name="health_connect_hrv_import_summary">Importeer nachtelijke rust-HRV en rusthartslaggegevens van wearables</string>
-    <string name="health_connect_hrv_permissions_needed">Health Connect-leesrechten zijn vereist om nachtelijke HRV-gegevens te importeren</string>
+    <string name="health_connect_hrv_import_title">Herstel importeren uit Health Connect</string>
+    <string name="health_connect_hrv_import_summary">Importeer rust-HRV, rusthartslag en slaap van wearables</string>
+    <string name="health_connect_hrv_permissions_needed">Health Connect-leesrechten voor HRV, rusthartslag of slaap zijn vereist voor herstelimport</string>
+    <string name="health_connect_recovery_partial_permissions_hint">Gedeeltelijke toegang actief. Verleen de overige leesrechten om ook HRV, rusthartslag en slaap te importeren.</string>
+    <string name="health_connect_grant_remaining_permissions_cta">Meer rechten verlenen</string>
     <string name="health_connect_morning_check_export_title">Ochtendcheck exporteren naar Health Connect</string>
     <string name="health_connect_morning_check_export_summary">Publiceer ochtendcheck-HRV, rusthartslag en slaap automatisch naar Health Connect</string>
     <string name="health_connect_morning_check_permissions_needed">Health Connect-schrijfrechten voor HRV, rusthartslag en slaap zijn nodig om alle ochtendcheckwaarden te exporteren</string>

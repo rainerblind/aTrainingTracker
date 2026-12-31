@@ -9,9 +9,11 @@
     <string name="health_connect_sync_manual">Synchronizuj do Health Connect</string>
     <string name="health_connect_sync_success">Trening zsynchronizowany z Health Connect</string>
     <string name="health_connect_permissions_needed">Uprawnienia do zapisu w Health Connect są wymagane do synchronizacji danych treningowych</string>
-    <string name="health_connect_hrv_import_title">Importuj spoczynkowe HRV z Health Connect</string>
-    <string name="health_connect_hrv_import_summary">Importuj nocne dane spoczynkowego HRV i tętna spoczynkowego z urządzeń ubieralnych</string>
-    <string name="health_connect_hrv_permissions_needed">Uprawnienia do odczytu Health Connect są wymagane do importowania nocnych danych HRV</string>
+    <string name="health_connect_hrv_import_title">Importuj regenerację z Health Connect</string>
+    <string name="health_connect_hrv_import_summary">Importuj spoczynkowe HRV, tętno spoczynkowe i sen z urządzeń ubieralnych</string>
+    <string name="health_connect_hrv_permissions_needed">Do importu regeneracji wymagane są uprawnienia odczytu Health Connect dla HRV, tętna spoczynkowego lub snu</string>
+    <string name="health_connect_recovery_partial_permissions_hint">Częściowy dostęp aktywny. Przyznaj pozostałe uprawnienia odczytu dla HRV, tętna spoczynkowego i snu.</string>
+    <string name="health_connect_grant_remaining_permissions_cta">Przyznaj pozostałe</string>
     <string name="health_connect_morning_check_export_title">Eksportuj poranny test do Health Connect</string>
     <string name="health_connect_morning_check_export_summary">Automatycznie zapisuj poranne HRV, tętno spoczynkowe i sen w Health Connect</string>
     <string name="health_connect_morning_check_permissions_needed">Do eksportu wszystkich wartości porannego testu wymagane są uprawnienia zapisu Health Connect dla HRV, tętna spoczynkowego i snu</string>
