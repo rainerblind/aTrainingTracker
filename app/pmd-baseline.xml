@@ -4,7 +4,6 @@
     <ID>CloseResource:com/atrainingtracker/trainingtracker/exporter/BaseExporter.java#BaseExporter#getBufferedWriter#outputStream</ID>
     <ID>CompareObjectsWithEquals:com/atrainingtracker/trainingtracker/exporter/db/StravaUploadDbHelper.java#StravaUploadDbHelper#resetForTesting#</ID>
     <ID>CompareObjectsWithEquals:com/atrainingtracker/trainingtracker/tracker/TrackerService.java#TrackerService#onDestroy#</ID>
-    <ID>EmptyCatchBlock:com/atrainingtracker/trainingtracker/TrainingApplication.java#TrainingApplication#isAppInstalled#</ID>
     <ID>PreserveStackTrace:com/atrainingtracker/trainingtracker/exporter/writer/GPXFileWriter.java#GPXFileWriter#dbTime2XMLTime#</ID>
     <ID>UnusedLocalVariable:com/atrainingtracker/banalservice/devices/ClockDevice.java#ClockDevice#ClockDevice#timeFormatter</ID>
     <ID>UnusedLocalVariable:com/atrainingtracker/trainingtracker/exporter/writer/CSVFileWriter.java#CSVFileWriter#doExport#count</ID>
@@ -41,10 +40,8 @@
     <ID>UnusedPrivateField:com/atrainingtracker/banalservice/sensor/SensorData.java#SensorData##DEBUG</ID>
     <ID>UnusedPrivateField:com/atrainingtracker/banalservice/sensor/SensorData.java#SensorData##TAG</ID>
     <ID>UnusedPrivateField:com/atrainingtracker/banalservice/sensor/ThresholdSensor.java#ThresholdSensor##TAG</ID>
-    <ID>UnusedPrivateField:com/atrainingtracker/trainingtracker/TrainingApplication.java#TrainingApplication##APPLICATION_NAME</ID>
     <ID>UnusedPrivateField:com/atrainingtracker/trainingtracker/onlinecommunities/strava/StravaDeauthorizationThread.java#StravaDeauthorizationThread##DEBUG</ID>
     <ID>UnusedPrivateField:com/atrainingtracker/trainingtracker/onlinecommunities/strava/StravaDeauthorizationThread.java#StravaDeauthorizationThread##TAG</ID>
-    <ID>UnusedPrivateField:com/atrainingtracker/trainingtracker/views/SensorArrayAdapter.java#SensorArrayAdapter##TAG</ID>
     <ID>UnusedPrivateMethod:com/atrainingtracker/banalservice/devices/bluetooth_le/BTLEBikePowerDevice.java#BTLEBikePowerDevice#isAccumulatedEnergyPresent#</ID>
     <ID>UnusedPrivateMethod:com/atrainingtracker/banalservice/devices/bluetooth_le/BTLEBikePowerDevice.java#BTLEBikePowerDevice#isBottomDeadSpotAnglePresent#</ID>
     <ID>UnusedPrivateMethod:com/atrainingtracker/banalservice/devices/bluetooth_le/BTLEBikePowerDevice.java#BTLEBikePowerDevice#isExtremeAnglesPresent#</ID>

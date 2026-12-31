@@ -36,8 +36,6 @@ import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
-import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummaryFormatter
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +43,23 @@ import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/**
+ * Domain contract supplying workout metadata for photo overlay rendering without coupling
+ * `helpers/` upward to `ui.aftermath.WorkoutData` (`REQ-ARC-012.2`).
+ */
+interface PhotoOverlayWorkoutInfo {
+    val id: Long
+    val workoutName: String
+    val sportName: String
+    val formattedDate: String
+    val mapPolyline: String
+    val totalDistance: Double
+    val activeTimeSec: Long
+    val ascentMeters: Long
+    val avgSpeedMps: Double
+    val normalizedPowerWatts: Double?
+}
 
 /**
  * Projected track geometry holding scaled canvas coordinates, start/end markers, and bounding envelope.
@@ -117,6 +132,37 @@ data class OverlayLayoutDimensions(
 object PhotoTrackOverlayComposer {
 
     private const val MAX_DIMENSION = 1920
+    private const val MIN_COS_LAT = 0.01
+    private const val MIN_SPAN_DEG = 1e-7
+    private const val REF_WIDTH_PX = 1080f
+    private const val BASE_FOOTER_HEIGHT_PX = 125
+    private const val MIN_FOOTER_HEIGHT_PX = 100
+    private const val GAP_ABOVE_FOOTER_PX = 28f
+    private const val METRIC_LABEL_OFFSET_PX = 46f
+    private const val DATE_OFFSET_PX = 56f
+    private const val TITLE_OFFSET_PX = 42f
+    private const val SCRIM_TOP_PADDING_PX = 80f
+    private const val TRACK_BASE_STROKE_PX = 8f
+    private const val TRACK_MIN_STROKE_PX = 4f
+    private const val TRACK_SHADOW_EXTRA_PX = 4f
+    private const val TRACK_SHADOW_DX_PX = 2f
+    private const val TRACK_SHADOW_DY_PX = 3f
+    private const val MARKER_BASE_RADIUS_PX = 7f
+    private const val MARKER_MIN_RADIUS_PX = 5f
+    private const val MARKER_RIM_EXTRA_PX = 2f
+    private const val TEXT_PAD_X_PX = 48f
+    private const val METRIC_COLUMN_COUNT = 4f
+    private const val TITLE_TEXT_SIZE_PX = 50f
+    private const val DATE_TEXT_SIZE_PX = 26f
+    private const val LABEL_TEXT_SIZE_PX = 20f
+    private const val VALUE_TEXT_SIZE_PX = 38f
+    private const val SHADOW_COLOR = 0x88000000.toInt()
+    private const val START_DOT_COLOR = 0xFF4CAF50.toInt()
+    private const val END_DOT_COLOR = 0xFFFF5722.toInt()
+    private const val SCRIM_BOTTOM_COLOR = 0xD9000000.toInt()
+    private const val DATE_TEXT_COLOR = 0xCCFFFFFF.toInt()
+    private const val LABEL_TEXT_COLOR = 0xB3FFFFFF.toInt()
+    private const val DARK_FOOTER_BG_COLOR = 0xAA000000.toInt()
 
     /**
      * Safely decodes a photo from [Uri] applying [BitmapFactory.Options.inSampleSize]
@@ -165,15 +211,15 @@ object PhotoTrackOverlayComposer {
         if (points.size < 2) return null
 
         val meanLatRad = Math.toRadians(points.map { it.latitude }.average())
-        val cosMeanLat = cos(meanLatRad).coerceAtLeast(0.01)
+        val cosMeanLat = cos(meanLatRad).coerceAtLeast(MIN_COS_LAT)
 
         val minLat = points.minOf { it.latitude }
         val maxLat = points.maxOf { it.latitude }
         val minLng = points.minOf { it.longitude }
         val maxLng = points.maxOf { it.longitude }
 
-        val xSpan = ((maxLng - minLng) * cosMeanLat).coerceAtLeast(1e-7)
-        val ySpan = (maxLat - minLat).coerceAtLeast(1e-7)
+        val xSpan = ((maxLng - minLng) * cosMeanLat).coerceAtLeast(MIN_SPAN_DEG)
+        val ySpan = (maxLat - minLat).coerceAtLeast(MIN_SPAN_DEG)
 
         val targetWidth = (targetRight - targetLeft).coerceAtLeast(1f)
         val targetHeight = (targetBottom - targetTop).coerceAtLeast(1f)
@@ -214,7 +260,7 @@ object PhotoTrackOverlayComposer {
 
     /**
      * Projects a list of [LatLng] coordinates into [targetRect] applying cosine-latitude
-     * equirectangular scaling (Δx = Δλ · cos(φ_mean), Δy = -Δφ) to preserve the geometric
+     * equirectangular scaling (Δx = Δλ · cos(φ_mean), Δy = -Δφ) to preserve geometric
      * aspect ratio across all latitudes without distortion (REQ-UI-447.2).
      */
     fun projectTrack(points: List<LatLng>, targetRect: RectF): ProjectedTrack? {
@@ -261,18 +307,16 @@ object PhotoTrackOverlayComposer {
     }
 
     internal fun calculateLayoutDimensions(width: Int, height: Int): OverlayLayoutDimensions {
-        val scaleRef = width.toFloat() / 1080f
-        val footerHeight = (125 * scaleRef).roundToInt().coerceAtLeast(100)
+        val scaleRef = width.toFloat() / REF_WIDTH_PX
+        val footerHeight = (BASE_FOOTER_HEIGHT_PX * scaleRef).roundToInt().coerceAtLeast(MIN_FOOTER_HEIGHT_PX)
         val footerTop = (height - footerHeight).toFloat()
 
-        val gapAboveFooter = 28f * scaleRef
+        val gapAboveFooter = GAP_ABOVE_FOOTER_PX * scaleRef
         val metricValueY = footerTop - gapAboveFooter
-        val metricLabelY = metricValueY - (46f * scaleRef)
-        val dateY = metricLabelY - (56f * scaleRef)
-        val titleY = dateY - (42f * scaleRef)
-        val scrimTop = (titleY - (80f * scaleRef)).coerceAtLeast(0f)
-
-        val trackRect = calculateTrackRect(width, height)
+        val metricLabelY = metricValueY - (METRIC_LABEL_OFFSET_PX * scaleRef)
+        val dateY = metricLabelY - (DATE_OFFSET_PX * scaleRef)
+        val titleY = dateY - (TITLE_OFFSET_PX * scaleRef)
+        val scrimTop = (titleY - (SCRIM_TOP_PADDING_PX * scaleRef)).coerceAtLeast(0f)
 
         return OverlayLayoutDimensions(
             footerHeight = footerHeight,
@@ -282,7 +326,7 @@ object PhotoTrackOverlayComposer {
             dateY = dateY,
             titleY = titleY,
             scrimTop = scrimTop,
-            trackRect = trackRect
+            trackRect = calculateTrackRect(width, height)
         )
     }
 
@@ -293,7 +337,7 @@ object PhotoTrackOverlayComposer {
     fun composeOverlay(
         context: Context,
         photo: Bitmap,
-        workoutData: WorkoutData
+        workoutData: PhotoOverlayWorkoutInfo
     ): Bitmap {
         val sPhoto = ensureSoftwareBitmap(photo)
         val width = sPhoto.width
@@ -301,169 +345,174 @@ object PhotoTrackOverlayComposer {
 
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
-
-        // 1. Draw Photo
         canvas.drawBitmap(sPhoto, 0f, 0f, null)
 
-        val scaleRef = width.toFloat() / 1080f
+        val scaleRef = width.toFloat() / REF_WIDTH_PX
         val layout = calculateLayoutDimensions(width, height)
 
-        // 2. Draw 2D GPS Track Silhouette in Upper-Right / Side Quadrant
-        val points = try {
-            PolyUtil.decode(workoutData.mapPolyline).filter {
-                GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude)
-            }
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        drawTrackOverlay(canvas, workoutData.mapPolyline, layout.trackRect.toRectF(), scaleRef)
+        drawBottomScrim(canvas, width, height, layout.scrimTop)
+        drawWorkoutMetrics(context, canvas, workoutData, width, layout, scaleRef)
 
-        if (points.size >= 2) {
-            val projected = projectTrack(points, layout.trackRect.toRectF())
-            if (projected != null) {
-                val strokeWidth = (8f * scaleRef).coerceAtLeast(4f)
-                val shadowWidth = strokeWidth + (4f * scaleRef)
-
-                // Shadow
-                val shadowPaint = Paint().apply {
-                    color = 0x88000000.toInt()
-                    this.strokeWidth = shadowWidth
-                    style = Paint.Style.STROKE
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    isAntiAlias = true
-                }
-                canvas.save()
-                canvas.translate(2f * scaleRef, 3f * scaleRef)
-                canvas.drawPath(projected.path, shadowPaint)
-                canvas.restore()
-
-                // Foreground Track (Pure White for high visibility across photos)
-                val trackPaint = Paint().apply {
-                    color = Color.WHITE
-                    this.strokeWidth = strokeWidth
-                    style = Paint.Style.STROKE
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    isAntiAlias = true
-                }
-                canvas.drawPath(projected.path, trackPaint)
-
-                // Start Marker Dot (Green with white rim)
-                val dotRadius = (7f * scaleRef).coerceAtLeast(5f)
-                val rimRadius = dotRadius + (2f * scaleRef)
-
-                val rimPaint = Paint().apply {
-                    color = Color.WHITE
-                    style = Paint.Style.FILL
-                    isAntiAlias = true
-                }
-                val startPaint = Paint().apply {
-                    color = 0xFF4CAF50.toInt()
-                    style = Paint.Style.FILL
-                    isAntiAlias = true
-                }
-                canvas.drawCircle(projected.startX, projected.startY, rimRadius, rimPaint)
-                canvas.drawCircle(projected.startX, projected.startY, dotRadius, startPaint)
-
-                // End Marker Dot (Orange/Red with white rim)
-                val endPaint = Paint().apply {
-                    color = 0xFFFF5722.toInt()
-                    style = Paint.Style.FILL
-                    isAntiAlias = true
-                }
-                canvas.drawCircle(projected.endX, projected.endY, rimRadius, rimPaint)
-                canvas.drawCircle(projected.endX, projected.endY, dotRadius, endPaint)
-            }
-        }
-
-        // 3. Bottom Gradient Scrim (Transparent -> 85% Dark Black for WCAG AAA compliance)
-        val scrimPaint = Paint().apply {
-            shader = LinearGradient(
-                0f, layout.scrimTop,
-                0f, height.toFloat(),
-                Color.TRANSPARENT,
-                0xD9000000.toInt(),
-                Shader.TileMode.CLAMP
-            )
-            isAntiAlias = true
-        }
-        canvas.drawRect(0f, layout.scrimTop, width.toFloat(), height.toFloat(), scrimPaint)
-
-        // 4. Key Metrics Typography (WCAG AAA white text over dark scrim, REQ-UI-447.3)
-        val padX = 48f * scaleRef
-
-        // Title (Workout Name)
-        val titlePaint = Paint().apply {
-            color = Color.WHITE
-            textSize = 50f * scaleRef
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-        val title = workoutData.workoutName.ifEmpty { workoutData.sportName }
-        canvas.drawText(title, padX, layout.titleY, titlePaint)
-
-        // Date
-        val datePaint = Paint().apply {
-            color = 0xCCFFFFFF.toInt()
-            textSize = 26f * scaleRef
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            isAntiAlias = true
-        }
-        val dateText = "${workoutData.formattedDate}  •  ${workoutData.sportName}"
-        canvas.drawText(dateText, padX, layout.dateY, datePaint)
-
-        // Metrics Grid (Distance, Duration, Ascent, Avg Speed/Power)
-        val colWidth = (width - 2 * padX) / 4f
-
-        val labelPaint = Paint().apply {
-            color = 0xB3FFFFFF.toInt()
-            textSize = 20f * scaleRef
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            isAntiAlias = true
-        }
-        val valuePaint = Paint().apply {
-            color = Color.WHITE
-            textSize = 38f * scaleRef
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-
-        val distanceFormatter = DistanceFormatter()
-        val timeFormatter = TimeFormatter()
-        val altitudeFormatter = AltitudeFormatter()
-        val speedFormatter = SpeedFormatter()
-
-        val distanceVal = distanceFormatter.format_with_units(workoutData.totalDistance)
-        val durationVal = timeFormatter.format(workoutData.activeTimeSec)
-        val ascentVal = altitudeFormatter.format_with_units(workoutData.ascentMeters)
-        val speedOrPowerVal = if (workoutData.normalizedPowerWatts != null && workoutData.normalizedPowerWatts > 0) {
-            "${workoutData.normalizedPowerWatts.toInt()} W"
-        } else {
-            speedFormatter.format_with_units(workoutData.avgSpeedMps)
-        }
-
-        val statItems = listOf(
-            context.getString(R.string.distance) to distanceVal,
-            context.getString(R.string.time_active) to durationVal,
-            context.getString(R.string.ascent) to ascentVal,
-            (if (workoutData.normalizedPowerWatts != null && workoutData.normalizedPowerWatts > 0) context.getString(R.string.normalized_power_short) else context.getString(R.string.speed)) to speedOrPowerVal
-        )
-
-        statItems.forEachIndexed { idx, (label, valText) ->
-            val colX = padX + (idx * colWidth)
-            canvas.drawText(label, colX, layout.metricLabelY, labelPaint)
-            canvas.drawText(valText, colX, layout.metricValueY, valuePaint)
-        }
-
-        // 5. Official Branding Watermark
         val darkFooterColors = ShareThemeColors(
             canvasBackground = Color.BLACK,
-            footerBackground = 0xAA000000.toInt(),
+            footerBackground = DARK_FOOTER_BG_COLOR,
             footerTextColor = Color.WHITE
         )
         drawFooter(context, canvas, width, layout.footerTop, layout.footerHeight, darkFooterColors)
 
         return result
+    }
+
+    private fun drawTrackOverlay(
+        canvas: Canvas,
+        mapPolyline: String,
+        trackRect: RectF,
+        scaleRef: Float
+    ) {
+        val points = runCatching {
+            PolyUtil.decode(mapPolyline).filter { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }
+        }.getOrDefault(emptyList())
+        val projected = if (points.size >= 2) projectTrack(points, trackRect) else null
+        if (projected == null) return
+
+        val strokeWidth = (TRACK_BASE_STROKE_PX * scaleRef).coerceAtLeast(TRACK_MIN_STROKE_PX)
+        val shadowPaint = Paint().apply {
+            color = SHADOW_COLOR
+            this.strokeWidth = strokeWidth + (TRACK_SHADOW_EXTRA_PX * scaleRef)
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            isAntiAlias = true
+        }
+        canvas.save()
+        canvas.translate(TRACK_SHADOW_DX_PX * scaleRef, TRACK_SHADOW_DY_PX * scaleRef)
+        canvas.drawPath(projected.path, shadowPaint)
+        canvas.restore()
+
+        val trackPaint = Paint().apply {
+            color = Color.WHITE
+            this.strokeWidth = strokeWidth
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            isAntiAlias = true
+        }
+        canvas.drawPath(projected.path, trackPaint)
+
+        drawTrackEndpointMarkers(canvas, projected, scaleRef)
+    }
+
+    private fun drawTrackEndpointMarkers(canvas: Canvas, projected: ProjectedTrack, scaleRef: Float) {
+        val dotRadius = (MARKER_BASE_RADIUS_PX * scaleRef).coerceAtLeast(MARKER_MIN_RADIUS_PX)
+        val rimRadius = dotRadius + (MARKER_RIM_EXTRA_PX * scaleRef)
+        val rimPaint = Paint().apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+            isAntiAlias = true
+        }
+        val startPaint = Paint().apply {
+            color = START_DOT_COLOR
+            style = Paint.Style.FILL
+            isAntiAlias = true
+        }
+        val endPaint = Paint().apply {
+            color = END_DOT_COLOR
+            style = Paint.Style.FILL
+            isAntiAlias = true
+        }
+        canvas.drawCircle(projected.startX, projected.startY, rimRadius, rimPaint)
+        canvas.drawCircle(projected.startX, projected.startY, dotRadius, startPaint)
+        canvas.drawCircle(projected.endX, projected.endY, rimRadius, rimPaint)
+        canvas.drawCircle(projected.endX, projected.endY, dotRadius, endPaint)
+    }
+
+    private fun drawBottomScrim(canvas: Canvas, width: Int, height: Int, scrimTop: Float) {
+        val scrimPaint = Paint().apply {
+            shader = LinearGradient(
+                0f, scrimTop,
+                0f, height.toFloat(),
+                Color.TRANSPARENT,
+                SCRIM_BOTTOM_COLOR,
+                Shader.TileMode.CLAMP
+            )
+            isAntiAlias = true
+        }
+        canvas.drawRect(0f, scrimTop, width.toFloat(), height.toFloat(), scrimPaint)
+    }
+
+    private fun drawWorkoutMetrics(
+        context: Context,
+        canvas: Canvas,
+        workoutData: PhotoOverlayWorkoutInfo,
+        width: Int,
+        layout: OverlayLayoutDimensions,
+        scaleRef: Float
+    ) {
+        val padX = TEXT_PAD_X_PX * scaleRef
+        val titlePaint = Paint().apply {
+            color = Color.WHITE
+            textSize = TITLE_TEXT_SIZE_PX * scaleRef
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+        canvas.drawText(workoutData.workoutName.ifEmpty { workoutData.sportName }, padX, layout.titleY, titlePaint)
+
+        val datePaint = Paint().apply {
+            color = DATE_TEXT_COLOR
+            textSize = DATE_TEXT_SIZE_PX * scaleRef
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            isAntiAlias = true
+        }
+        canvas.drawText("${workoutData.formattedDate}  •  ${workoutData.sportName}", padX, layout.dateY, datePaint)
+
+        val colWidth = (width - 2 * padX) / METRIC_COLUMN_COUNT
+        val labelPaint = Paint().apply {
+            color = LABEL_TEXT_COLOR
+            textSize = LABEL_TEXT_SIZE_PX * scaleRef
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            isAntiAlias = true
+        }
+        val valuePaint = Paint().apply {
+            color = Color.WHITE
+            textSize = VALUE_TEXT_SIZE_PX * scaleRef
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+
+        val statItems = buildStatItems(context, workoutData)
+        statItems.forEachIndexed { idx, (label, valText) ->
+            val colX = padX + (idx * colWidth)
+            canvas.drawText(label, colX, layout.metricLabelY, labelPaint)
+            canvas.drawText(valText, colX, layout.metricValueY, valuePaint)
+        }
+    }
+
+    private fun buildStatItems(
+        context: Context,
+        workoutData: PhotoOverlayWorkoutInfo
+    ): List<Pair<String, String>> {
+        val distanceVal = DistanceFormatter().format_with_units(workoutData.totalDistance)
+        val durationVal = TimeFormatter().format(workoutData.activeTimeSec)
+        val ascentVal = AltitudeFormatter().format_with_units(workoutData.ascentMeters)
+        val npWatts = workoutData.normalizedPowerWatts
+        val hasPower = npWatts != null && npWatts > 0
+        val speedOrPowerVal = if (hasPower) {
+            "${npWatts.toInt()} W"
+        } else {
+            SpeedFormatter().format_with_units(workoutData.avgSpeedMps)
+        }
+        val speedOrPowerLabel = if (hasPower) {
+            context.getString(R.string.normalized_power_short)
+        } else {
+            context.getString(R.string.speed)
+        }
+        return listOf(
+            context.getString(R.string.distance) to distanceVal,
+            context.getString(R.string.time_active) to durationVal,
+            context.getString(R.string.ascent) to ascentVal,
+            speedOrPowerLabel to speedOrPowerVal
+        )
     }
 
     /**
@@ -472,11 +521,10 @@ object PhotoTrackOverlayComposer {
     suspend fun composeAndShare(
         context: Context,
         photo: Bitmap,
-        workoutData: WorkoutData
+        workoutData: PhotoOverlayWorkoutInfo,
+        shareSummaryText: String? = null
     ) = withContext(Dispatchers.Default) {
         val composed = composeOverlay(context, photo, workoutData)
-        val radarSummary = workoutData.radarTrafficSummary ?: workoutData.fileBaseName?.let { com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.getInstance(context).getRadarTrafficSummary(it) }
-        val shareSummaryText = RadarTrafficSummaryFormatter.format(radarSummary, context)
         saveAndShare(context, composed, "workout_photo_${workoutData.id}.png", shareSummaryText)
     }
 }

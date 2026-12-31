@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitFontFamily
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitFontWeight
+import com.atrainingtracker.trainingtracker.ui.tracking.typography.asFontWeight
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitTypography
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

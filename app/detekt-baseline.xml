@@ -86,7 +86,6 @@
     <ID>ComplexCondition:SensorDiagnosticBundlePackager.kt$SensorDiagnosticBundlePackager$includeGps &amp;&amp; phoneSidecarFile != null &amp;&amp; phoneSidecarFile.exists() &amp;&amp; phoneSidecarFile.length() &gt; 0</ID>
     <ID>ComplexCondition:SensorSparklineView.kt$bounds == null || !bounds.first.isFinite() || !bounds.second.isFinite() || bounds.second &lt;= bounds.first</ID>
     <ID>ComplexCondition:SensorSparklineView.kt$yAxisMin != null &amp;&amp; yAxisMax != null &amp;&amp; yAxisMin.isFinite() &amp;&amp; yAxisMax.isFinite() &amp;&amp; yAxisMax &gt; yAxisMin</ID>
-    <ID>ComplexCondition:SettingsDataStore.kt$SettingsDataStore$zoneType == ZoneType.PWR_BIKE &amp;&amp; (zone == Zone.ZONE_5 || zone == Zone.ZONE_6) &amp;&amp; prefs.contains(PWR_BIKE_ZONE4_MAX)</ID>
     <ID>ComplexCondition:SmartphoneImuCadenceEstimator.kt$ShortVector3RmsWindow$!x.isFinite() || !y.isFinite() || !z.isFinite() || capacity &lt;= 0</ID>
     <ID>ComplexCondition:SmartphoneImuCadenceEstimator.kt$SmartphoneImuCadenceEstimator$!(mode == PhoneCarriageMode.STATIONARY &amp;&amp; hasActiveCadenceSession &amp;&amp; activeCategory == ModeCategory.RUNNING_STEP &amp;&amp; sportContext == SportContextHint.UNKNOWN)</ID>
     <ID>ComplexCondition:SmartphoneImuCadenceEstimator.kt$SmartphoneImuCadenceEstimator$!axMps2.isFinite() || !ayMps2.isFinite() || !azMps2.isFinite() || timestampMs &lt; 0L</ID>
@@ -119,8 +118,6 @@
     <ID>ComplexCondition:WorkoutClusterRepository.kt$WorkoutClusterRepository$endpointTol != null || apexTol != null || distTol != null || altPosTol != null || useSport != null || useAlt != null || scoreThreshold != null</ID>
     <ID>ComplexCondition:WorkoutDetailTabbedContent.kt$onPhotoClick != null &amp;&amp; onAddPhotos != null &amp;&amp; (photos.isNotEmpty() || detailPreferences.showPhotoAddButton)</ID>
     <ID>ComplexCondition:WorkoutDetailTabbedContent.kt$targetScroll == null || pendingTargetTabSection != null || pagerState.currentPage != pageIndex || !isTabsConfigReady</ID>
-    <ID>ComplexCondition:WorkoutFilterCriteria.kt$WorkoutFilterCriteria$!matchesTitle &amp;&amp; !matchesDesc &amp;&amp; !matchesGoal &amp;&amp; !matchesMethod &amp;&amp; !matchesSport &amp;&amp; !matchesEquip</ID>
-    <ID>ComplexCondition:WorkoutFilterCriteria.kt$WorkoutFilterCriteria$year != null || month != null || startDateS != null || endDateS != null</ID>
     <ID>ComplexCondition:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$watts != null &amp;&amp; watts.isFinite() &amp;&amp; watts &gt; 0.0 &amp;&amp; watts &lt;= PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS</ID>
     <ID>ComplexCondition:WorkoutPhotoManager.kt$WorkoutPhotoManager$(latitude == null || longitude == null) &amp;&amp; baseFileName != null &amp;&amp; startTimeMs &gt; 0</ID>
     <ID>ComplexCondition:WorkoutPhotoManager.kt$WorkoutPhotoManager$samplesDb != null &amp;&amp; baseFileName != null &amp;&amp; takenAtMs != null &amp;&amp; startTimeMs &gt; 0</ID>
@@ -149,7 +146,6 @@
     <ID>CyclomaticComplexMethod:BleDisStringSanitizer.kt$BleDisStringSanitizer$@JvmStatic fun sanitizeExistingDevicesTable(db: SQLiteDatabase): Int</ID>
     <ID>CyclomaticComplexMethod:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$fun deserializePathPoints(str: String): List&lt;PathPoint&gt;</ID>
     <ID>CyclomaticComplexMethod:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$private fun parseDoubleRange(str: String, start: Int, end: Int): Double?</ID>
-    <ID>CyclomaticComplexMethod:ClusterFilterCriteria.kt$ClusterFilterCriteria$fun matches( cluster: WorkoutCluster, linkedEquipment: Set&lt;String&gt; = emptySet(), elevationGainMeters: Double? = null ): Boolean</ID>
     <ID>CyclomaticComplexMethod:ConfigureFilterDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ConfigureFilterDialogContent( uiState: EditDialogUiState, onModeChanged: (Boolean) -&gt; Unit = {}, onPresetSelected: (FilterPreset) -&gt; Unit, onFilterTypeChanged: (FilterType) -&gt; Unit, onFilterConstantChanged: (Double) -&gt; Unit, onUnitChanged: (String) -&gt; Unit, onDismissRequest: () -&gt; Unit, onSave: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:ControlTrackingScreen.kt$@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class) @Composable fun ControlTrackingScreen( trackingMode: TrackingMode, searchingFor: String?, devices: List&lt;RemoteDeviceUIData&gt;, currentSport: BSportType, onSearch: () -&gt; Unit, onDeviceClick: (RemoteDeviceUIData) -&gt; Unit, onSportSelected: (BSportType) -&gt; Unit, onStart: () -&gt; Unit, onPause: () -&gt; Unit, onResume: () -&gt; Unit, onStop: () -&gt; Unit, showResearchButton: Boolean = true, hasPairedBluetoothSensors: Boolean = false, hasActiveLocationSensor: Boolean = true, finishedWorkoutCount: Int = 0, hasDismissedBackgroundReliabilityPrompt: Boolean? = null, onDismissBackgroundReliabilityPrompt: () -&gt; Unit = {}, isExternalModalActive: Boolean = false, locationCalibrationStatus: com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.LocationCalibrationStatus? = null, modifier: Modifier = Modifier, onPairSensor: () -&gt; Unit = {}, bottomContent: @Composable ColumnScope.() -&gt; Unit = {} )</ID>
     <ID>CyclomaticComplexMethod:CropWorkoutScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun CropWorkoutScreen( workoutId: Long, onDismiss: () -&gt; Unit, viewModel: CropWorkoutViewModel = viewModel( key = "crop_$workoutId", factory = CropWorkoutViewModel.Factory( application = LocalContext.current.applicationContext as Application, workoutId = workoutId ) ) )</ID>
@@ -245,8 +241,6 @@
     <ID>CyclomaticComplexMethod:LiveWorkoutCardStateStore.kt$fun applyLiveSnapshot( workoutData: WorkoutData, snapshot: LiveWorkoutCardSnapshot?, extremaLabels: LiveExtremaLabels = LiveExtremaLabels.Default, formatters: MetricFormatterContext = MetricFormatterContext() ): WorkoutData</ID>
     <ID>CyclomaticComplexMethod:LocationNameResolver.kt$LocationNameResolver$@JvmStatic fun isPlaceholderName(name: String?): Boolean</ID>
     <ID>CyclomaticComplexMethod:LocationNameResolver.kt$LocationNameResolver$@VisibleForTesting fun formatAddressName(address: Address): String?</ID>
-    <ID>CyclomaticComplexMethod:MainActivityWithNavigation.kt$MainActivityWithNavigation$@VisibleForTesting(otherwise = VisibleForTesting.PROTECTED) @JvmName("checkPreferences") internal fun checkPreferences()</ID>
-    <ID>CyclomaticComplexMethod:MainActivityWithNavigation.kt$MainActivityWithNavigation$fun navigateToDrawerItem(itemId: Int): Boolean</ID>
     <ID>CyclomaticComplexMethod:ManualClusterScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ManualClusterScreen( viewModel: WorkoutClustersViewModel, onBack: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:MapInitialLocationResolver.kt$MapInitialLocationResolver$fun resolveAuthenticLocationOrNull( context: Context, liveLocation: LatLng? = null, knownLocationsDb: KnownLocationsDatabaseManager? = null, workoutSummariesDb: WorkoutSummariesDatabaseManager? = null ): LatLng?</ID>
     <ID>CyclomaticComplexMethod:MigrationEngine.kt$MigrationEngine$fun performFullRestore(context: Context, backupFile: File, listener: ProgressListener? = null): Boolean</ID>
@@ -274,7 +268,6 @@
     <ID>CyclomaticComplexMethod:PhoneRawSidecarRecovery.kt$PhoneRawSidecarRecovery$@JvmStatic fun salvageIntoWriter( salvageFile: File?, targetWriter: BufferedWriter, fallbackMetadata: PhoneRawMetadata ): SalvageResult</ID>
     <ID>CyclomaticComplexMethod:PhoneRawTelemetryReader.kt$PhoneRawTelemetryReader$@JvmStatic fun streamRows( inputStream: InputStream, onMetadata: (PhoneRawMetadata) -&gt; Unit = {}, onRow: (PhoneRawTelemetryRow) -&gt; Unit ): StreamStats</ID>
     <ID>CyclomaticComplexMethod:PhoneRawTelemetryRow.kt$PhoneRawTelemetryRow.Companion$@JvmStatic fun fromCsvLine(line: String): PhoneRawTelemetryRow?</ID>
-    <ID>CyclomaticComplexMethod:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$fun composeOverlay( context: Context, photo: Bitmap, workoutData: WorkoutData ): Bitmap</ID>
     <ID>CyclomaticComplexMethod:PolarH10RunningDynamicsEstimator.kt$PolarH10RunningDynamicsEstimator$private fun detectStanceDurationMs(peakIdx: Int, approxStepSamples: Int): Double?</ID>
     <ID>CyclomaticComplexMethod:PolarHrStreamHealthMonitor.kt$PolarHrStreamHealthMonitor$@Synchronized fun evaluateStaleness( nowMs: Long, isWorkoutActive: Boolean, opticalArtifactRatePercent: Double? ): StalenessTickDecision</ID>
     <ID>CyclomaticComplexMethod:PolarHrStreamHealthMonitor.kt$PolarHrStreamHealthMonitor$@Synchronized fun onHrSample( hrBpm: Int, contactSupported: Boolean, contactStatus: Boolean, nowMs: Long, isWorkoutActive: Boolean, opticalArtifactRatePercent: Double? ): HrSampleDecision</ID>
@@ -314,7 +307,6 @@
     <ID>CyclomaticComplexMethod:RadarStatusBadgePill.kt$@Composable internal fun RadarStatusBadgePill( radarState: RadarState, isDisconnectError: Boolean, isFullScreen: Boolean, pulseAlphaProvider: () -&gt; Float, onClick: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:RadarWindowAggregator.kt$RadarWindowAggregator$@JvmOverloads fun onTargetsUpdated( targets: List&lt;RadarTarget&gt;, nowMs: Long = clock() )</ID>
     <ID>CyclomaticComplexMethod:RawDeviceDataProvider.kt$RawDeviceDataProvider$fun getDeviceData(cursor: Cursor): DeviceRawData</ID>
-    <ID>CyclomaticComplexMethod:RouteFilterCriteria.kt$RouteFilterCriteria$fun matches(route: RouteWithPath): Boolean</ID>
     <ID>CyclomaticComplexMethod:RouteSegmentsBreakdownSection.kt$@Composable fun RouteSegmentsBreakdownSection( segments: List&lt;MatchedRouteSegment&gt;, modifier: Modifier = Modifier, hiddenSegmentIds: Set&lt;Long&gt; = emptySet(), onToggleSegmentVisibility: ((Long) -&gt; Unit)? = null, onSegmentClick: ((MatchedRouteSegment) -&gt; Unit)? = null, showHeader: Boolean = true )</ID>
     <ID>CyclomaticComplexMethod:RoutesRepository.kt$RoutesRepository$suspend fun syncRoutesFromStrava(): Boolean</ID>
     <ID>CyclomaticComplexMethod:RoutesScreen.kt$@Composable fun RoutesScreen( viewModel: RoutesViewModel = viewModel(), onMenuClick: (() -&gt; Unit)? = null, modifier: Modifier = Modifier )</ID>
@@ -332,7 +324,6 @@
     <ID>CyclomaticComplexMethod:SensorSourceDialog.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun SensorSourceDialog( sensorType: SensorType, sourceDevice: DeviceUiData?, allTelemetry: List&lt;DeviceTelemetry&gt;, // telemetry of all active devices allDevices: List&lt;DeviceUiData&gt;, // all devices found in the database currentAltitude: Double? = null, matchedLocation: LocationCalibrationStatus? = null, onDeviceClick: (Long) -&gt; Unit, onCalibrateAltitude: ((referenceAltitudeMeters: Double, locationName: String?, saveAsKnownLocation: Boolean) -&gt; Unit)? = null, onDismiss: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:SensorSparklineView.kt$@Composable fun SensorSparklineView( samples: List&lt;Float&gt;, modifier: Modifier = Modifier, spanSeconds: Int = 0, lineColor: Color = MaterialTheme.colorScheme.primary, fillGradient: Boolean = true, isPlaceholder: Boolean = false, zoneThresholds: SparklineZoneThresholds? = null, invertYAxis: Boolean = false, yAxisMin: Float? = null, yAxisMax: Float? = null )</ID>
     <ID>CyclomaticComplexMethod:SensorSparklineView.kt$fun buildDynamicZoneVerticalGradientStops( minVal: Float, maxVal: Float, thresholds: SparklineZoneThresholds, colorScheme: ColorScheme ): List&lt;Pair&lt;Float, Color&gt;&gt;?</ID>
-    <ID>CyclomaticComplexMethod:SettingsDataStore.kt$SettingsDataStore$private fun mapSettingsSnapshot(prefs: Preferences): SettingsSnapshot</ID>
     <ID>CyclomaticComplexMethod:SmartBrakeLightDetector.kt$SmartBrakeLightDetector$@JvmStatic @JvmOverloads fun onLinearAccelerationChanged( ax: Float, ay: Float, az: Float, nowMs: Long = safeElapsedRealtime() )</ID>
     <ID>CyclomaticComplexMethod:SmartphoneImuCadenceEstimator.kt$SmartphoneImuCadenceEstimator$private fun estimateFrontPocketCadence(timestampMs: Long, isGyroEnabled: Boolean): Double?</ID>
     <ID>CyclomaticComplexMethod:SmartphoneRawSensorCapture.kt$SmartphoneRawSensorCapture$@Synchronized fun start(): Boolean</ID>
@@ -372,7 +363,6 @@
     <ID>CyclomaticComplexMethod:TrackingViewModel.kt$TrackingViewModel$private fun applySensorData( currentFields: List&lt;SensorFieldState&gt;, allSensorData: List&lt;FilteredSensorData&lt;*&gt;&gt;, activityType: ActivityType ): List&lt;SensorFieldState&gt;</ID>
     <ID>CyclomaticComplexMethod:TrackingViewModel.kt$TrackingViewModel$private fun loadSensorFieldStates()</ID>
     <ID>CyclomaticComplexMethod:TrackpointModels.kt$fun stripBomAndLeadingWhitespace(stream: java.io.InputStream): java.io.InputStream</ID>
-    <ID>CyclomaticComplexMethod:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$@VisibleForTesting internal fun mapPreferencesToConfig(prefs: Preferences): TuningConfig</ID>
     <ID>CyclomaticComplexMethod:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun predict( dtSec: Double, gyroYawRateRadPerSec: Double, timestampMs: Long = currentTimestampMs, gyroNoiseScale: Double = 1.0, isStationary: Boolean = false )</ID>
     <ID>CyclomaticComplexMethod:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun updateGnssPosition( eastMeters: Double, northMeters: Double, accuracyMeters: Double, timestampMs: Long = currentTimestampMs, isStationary: Boolean = false, decoupleVelocity: Boolean = false ): Boolean</ID>
     <ID>CyclomaticComplexMethod:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$@JvmStatic @JvmOverloads fun generateWorkoutName( context: Context, sportType: BSportType?, startLocation: MyLocation?, endLocation: MyLocation?, distanceBetweenEndpoints: Float = Float.MAX_VALUE, distanceTotalMeters: Double = 0.0 ): String?</ID>
@@ -391,14 +381,10 @@
     <ID>CyclomaticComplexMethod:WorkoutClusterSplitSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutClusterSplitSheet( cluster: WorkoutCluster, viewModel: WorkoutClustersViewModel, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$fun buildTrendSeries( workouts: List&lt;WorkoutData&gt;, clusterSportType: BSportType, metricMode: ClusterTrendMetricMode, timeFormatter: TimeFormatter = TimeFormatter(), speedFormatter: SpeedFormatter = SpeedFormatter(), paceFormatter: PaceFormatter = PaceFormatter() ): ClusterTrendSeries</ID>
     <ID>CyclomaticComplexMethod:WorkoutClustersScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutClustersScreen( viewModel: WorkoutClustersViewModel = viewModel(), summariesViewModel: WorkoutSummariesViewModel = viewModel(), trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(), initialClusterId: Long? = null, isPushed: Boolean = false, onMenuClick: (() -&gt; Unit)? = null, onBackClick: (() -&gt; Unit)? = null, onBackToNav: (() -&gt; Unit)? = null, onNavigateToAdvancedSettings: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
-    <ID>CyclomaticComplexMethod:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$fun deserializeTabs(raw: String?): List&lt;WorkoutDetailTabConfig&gt;</ID>
     <ID>CyclomaticComplexMethod:WorkoutDetailTabbedContent.kt$@Composable private fun RenderWorkoutDetailCardSections( sections: List&lt;WorkoutDetailSectionType&gt;, workoutData: WorkoutData, raceResult: RaceResult? = null, tuningConfig: TuningConfig, detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences(), splitChartData: LapSplitChartData?, selectedLapNr: Long?, onSelectLapNr: (Long?) -&gt; Unit, hrZoneDistribution: ZoneDistributionData?, powerZoneDistribution: ZoneDistributionData?, gradeZoneDistribution: ZoneDistributionData? = null, effectiveHrZoneDisplayMode: ZoneCardDisplayMode, effectivePowerZoneDisplayMode: ZoneCardDisplayMode, effectiveGradeZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, onHrZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onPowerZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onGradeZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit = {}, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, configuredFtp: Int? = null, configuredHrMax: Int? = null, recentSessions: List&lt;HrvSessionThreshold&gt; = emptyList(), isSmoothedStream: Boolean = false, onUpdateFtp: ((Int) -&gt; Unit)? = null, onUpdatePowerThresholds: ((Int, Int?) -&gt; Unit)? = null, onUpdateHrZones: ((Int, Int) -&gt; Unit)? = null, onCalibrateMader: ((Int?, Int?) -&gt; Unit)? = null, activeScrubPath: List&lt;com.atrainingtracker.trainingtracker.ui.map.PathPoint&gt;? = null, photos: List&lt;WorkoutPhotoEntry&gt; = emptyList(), onPhotoClick: ((WorkoutPhotoEntry) -&gt; Unit)? = null, onAddPhotos: ((List&lt;android.net.Uri&gt;) -&gt; Unit)? = null, onSplitLapClick: (() -&gt; Unit)? = null, onMoveBoundaryClick: ((boundaryLapNr: Long) -&gt; Unit)? = null, onLapClick: ((LapData) -&gt; Unit)? = null, activityCarriageTimeline: ActivityCarriageTimeline? = null, workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null, athleteWeightKg: Double? = null, showMmpDensityHeatmap: Boolean? = null, onShowMmpDensityHeatmapChange: ((Boolean) -&gt; Unit)? = null, defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null, onExcludedFromPrsChange: ((Boolean) -&gt; Unit)? = null, lowerContentScope: MapDetailLowerContentScope? = null, onSectionPositioned: ((WorkoutDetailSectionType, Float) -&gt; Unit)? = null )</ID>
     <ID>CyclomaticComplexMethod:WorkoutDetailTabbedContent.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutDetailTabbedContent( workoutData: WorkoutData, tabs: List&lt;WorkoutDetailTabConfig&gt;, availability: WorkoutDetailSectionAvailability, detailPreferences: WorkoutDetailPreferences, tuningConfig: TuningConfig, activeScrubPath: List&lt;PathPoint&gt;?, hasAltitudeData: Boolean, splitChartData: LapSplitChartData?, selectedLapNr: Long?, onSelectLapNr: (Long?) -&gt; Unit, hrZoneDistribution: ZoneDistributionData?, powerZoneDistribution: ZoneDistributionData?, gradeZoneDistribution: ZoneDistributionData? = null, effectiveHrZoneDisplayMode: ZoneCardDisplayMode, effectivePowerZoneDisplayMode: ZoneCardDisplayMode, effectiveGradeZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, onHrZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onPowerZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onGradeZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit = {}, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, configuredFtp: Int? = null, configuredHrMax: Int? = null, recentSessions: List&lt;HrvSessionThreshold&gt; = emptyList(), isSmoothedStream: Boolean = false, onUpdateFtp: ((Int) -&gt; Unit)? = null, onUpdatePowerThresholds: ((Int, Int?) -&gt; Unit)? = null, onUpdateHrZones: ((Int, Int) -&gt; Unit)? = null, onCalibrateMader: ((Int?, Int?) -&gt; Unit)? = null, useStatusBarsPadding: Boolean, onClusterClick: ((Long) -&gt; Unit)?, onEditWorkout: ((Long) -&gt; Unit)?, onChangeCluster: (() -&gt; Unit)? = null, headerActions: @Composable RowScope.() -&gt; Unit, onOpenTabsConfig: () -&gt; Unit, onOpenTabsConfigForTab: ((activeTabId: String) -&gt; Unit)? = null, mapContent: MapContentScope.() -&gt; Unit, mapOverlay: @Composable BoxScope.() -&gt; Unit, mapTopEndActions: (@Composable ColumnScope.() -&gt; Unit)? = null, onMapClick: ((com.google.android.gms.maps.model.LatLng) -&gt; Unit)? = null, onSplitLapClick: (() -&gt; Unit)? = null, onCreateLapClick: ((Double) -&gt; Unit)? = null, onMoveBoundaryClick: ((boundaryLapNr: Long) -&gt; Unit)? = null, onLapClick: ((LapData) -&gt; Unit)? = null, initialAutoShareSnapshot: Boolean = false, onSnapshotComplete: (() -&gt; Unit)? = null, multiSensorOverlays: Map&lt;TelemetryMetricType, List&lt;TelemetrySourceSeries&gt;&gt; = emptyMap(), hiddenCharts: Set&lt;TelemetryChartKind&gt; = emptySet(), onToggleChartVisibility: ((TelemetryChartKind) -&gt; Unit)? = null, chartOrder: List&lt;TelemetryChartKind&gt; = DEFAULT_TELEMETRY_CHART_ORDER, onChartOrderChange: ((List&lt;TelemetryChartKind&gt;) -&gt; Unit)? = null, onResetChartOrder: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, activityCarriageTimeline: ActivityCarriageTimeline? = null, initialSection: WorkoutDetailSectionType? = null, isTabsConfigReady: Boolean = true, isSectionDataLoading: Boolean = false, externalScrubDistance: Double? = null, onScrubDistanceChange: ((Double?) -&gt; Unit)? = null, raceResultOverride: RaceResult? = null, workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null, athleteWeightKg: Double? = null, showMmpDensityHeatmap: Boolean? = null, onShowMmpDensityHeatmapChange: ((Boolean) -&gt; Unit)? = null, defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null, onExcludedFromPrsChange: ((Boolean) -&gt; Unit)? = null )</ID>
     <ID>CyclomaticComplexMethod:WorkoutFilterBottomSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun WorkoutFilterBottomSheet( criteria: WorkoutFilterCriteria, allWorkouts: List&lt;WorkoutData&gt;, onApplyCriteria: (WorkoutFilterCriteria) -&gt; Unit, onClearAll: () -&gt; Unit, onDismissRequest: () -&gt; Unit, activeBSportType: BSportType? = null, knownLocations: List&lt;KnownLocationItem&gt; = emptyList() )</ID>
     <ID>CyclomaticComplexMethod:WorkoutFilterBottomSheet.kt$fun partitionAvailableEquipment( allWorkouts: List&lt;WorkoutData&gt;, activeBSportType: BSportType?, localSportId: Long? ): CategorizedEquipment</ID>
-    <ID>CyclomaticComplexMethod:WorkoutFilterCriteria.kt$WorkoutFilterCriteria$fun matches(workout: WorkoutData): Boolean</ID>
-    <ID>CyclomaticComplexMethod:WorkoutFilterCriteria.kt$WorkoutFilterCriteria$fun toJson(): String</ID>
-    <ID>CyclomaticComplexMethod:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$fun fromJson(jsonStr: String?): WorkoutFilterCriteria</ID>
     <ID>CyclomaticComplexMethod:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$private fun executeBenchmarkQuery( db: SQLiteDatabase, sql: String, selectionArgs: Array&lt;String&gt;?, enforceDurationCeilings: Boolean ): Map&lt;Int, Double&gt;</ID>
     <ID>CyclomaticComplexMethod:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$private fun loadWorkoutPowerSamples( summariesDb: SQLiteDatabase, samplesDb: SQLiteDatabase?, workoutId: Long ): LoadedPowerSamples?</ID>
     <ID>CyclomaticComplexMethod:WorkoutMmpCurveCard.kt$@Composable private fun WorkoutMmpCurveCanvas( uiModel: WorkoutMmpCurveUiModel, showDensityHeatmap: Boolean, isDarkSurface: Boolean, scrubReadout: WorkoutMmpScrubReadout?, onScrubDurationChange: (Double?) -&gt; Unit, referenceLineColor: Color, medianLineColor: Color, goldMarkerColor: Color, goldLabelColor: Color, goldHaloColor: Color, modifier: Modifier = Modifier )</ID>
@@ -432,8 +418,6 @@
     <ID>CyclomaticComplexMethod:ZoneDistributionCalculator.kt$ZoneDistributionCalculator$private fun calculateChordGrade( distances: DoubleArray, altitudes: DoubleArray, targetDist: Double, minChord: Double = MIN_CHORD_DISTANCE_M ): Double</ID>
     <ID>CyclomaticComplexMethod:ZoneGaugeBar.kt$@Composable fun ZoneGaugeBar( state: ZoneGaugeState, modifier: Modifier = Modifier, trackHeight: Dp = 6.dp, showBadge: Boolean = false )</ID>
     <ID>CyclomaticComplexMethod:ZoneGaugeMath.kt$ZoneGaugeMath$fun calculateThresholdMarkers( zoneType: SettingsDataStore.ZoneType, cutoffs: List&lt;Int&gt;, tuningConfig: TuningConfig, ftp: Int? = null, cpWatts: Int? = null, lt1PwrBike: Int? = null, hrMax: Int? = null, lthr: Int? = null, lt1Hr: Int? = null ): List&lt;ZoneThresholdMarker&gt;</ID>
-    <ID>DestructuringDeclarationWithTooManyEntries:SettingsDataStore.kt$SettingsDataStore$val (k1, k2, k3, k4) = if (profile.type == ZoneType.HR_BIKE) { listOf(HR_BIKE_ZONE1_MAX, HR_BIKE_ZONE2_MAX, HR_BIKE_ZONE3_MAX, HR_BIKE_ZONE4_MAX) } else { listOf(HR_RUN_ZONE1_MAX, HR_RUN_ZONE2_MAX, HR_RUN_ZONE3_MAX, HR_RUN_ZONE4_MAX) }</ID>
-    <ID>DestructuringDeclarationWithTooManyEntries:SettingsDataStore.kt$SettingsDataStore$val (k1, k2, k3, k4) = if (zoneType == ZoneType.HR_BIKE) { listOf(HR_BIKE_ZONE1_MAX, HR_BIKE_ZONE2_MAX, HR_BIKE_ZONE3_MAX, HR_BIKE_ZONE4_MAX) } else { listOf(HR_RUN_ZONE1_MAX, HR_RUN_ZONE2_MAX, HR_RUN_ZONE3_MAX, HR_RUN_ZONE4_MAX) }</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:SportTypeSelector.kt$(sport, iconRes, fallbackVector, labelRes)</ID>
     <ID>EmptyFunctionBlock:SensorGridScreen.kt$&lt;no name provided&gt;${}</ID>
     <ID>ForbiddenComment:ControlTrackingViewModel.kt$ControlTrackingViewModel$// TODO: 1. create a tracking repository which sends these boradcasts.</ID>
@@ -455,10 +439,8 @@
     <ID>LargeClass:PolarOfflineGattCoordinator.kt$PolarOfflineGattCoordinator</ID>
     <ID>LargeClass:PolarOnlineStreamingBridge.kt$PolarOnlineStreamingBridge : MyRemoteDeviceRrBeatSourceHrvTelemetryProviderHrSensorHealthProvider</ID>
     <ID>LargeClass:RadarLightController.kt$RadarLightController</ID>
-    <ID>LargeClass:SettingsDataStore.kt$SettingsDataStore</ID>
     <ID>LargeClass:SmartphoneImuCadenceEstimator.kt$SmartphoneImuCadenceEstimator</ID>
     <ID>LargeClass:TrackingViewModel.kt$TrackingViewModel : ViewModel</ID>
-    <ID>LargeClass:TuningPreferencesDataStore.kt$TuningPreferencesDataStore</ID>
     <ID>LargeClass:WorkoutClusterEngine.kt$WorkoutClusterEngine</ID>
     <ID>LongMethod:ANTBikeRadarDevice.kt$ANTBikeRadarDevice$private fun parseTargetsPage(payload: ByteArray, baseId: Int)</ID>
     <ID>LongMethod:ActiveClusterFilterChipsRow.kt$@Composable fun ActiveClusterFilterChipsRow( criteria: ClusterFilterCriteria, onRemoveQuery: () -&gt; Unit, onRemoveEquipment: () -&gt; Unit, onRemoveDistanceRange: () -&gt; Unit = {}, onRemoveElevationRange: () -&gt; Unit = {}, onRemoveMinHitCount: () -&gt; Unit, onRemoveStartLocation: () -&gt; Unit = {}, onClearAll: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
@@ -648,7 +630,6 @@
     <ID>LongMethod:PhoneCarriageClassifier.kt$PhoneCarriageClassifier$@Synchronized fun classify(nowMs: Long = lastEventTimestampMs): PhoneCarriageMode</ID>
     <ID>LongMethod:PhoneCarriageClassifier.kt$PhoneCarriageClassifier$private fun evaluateRawCandidate(nowMs: Long): RawEvaluation</ID>
     <ID>LongMethod:PhoneRawSidecarRecovery.kt$PhoneRawSidecarRecovery$@JvmStatic fun salvageIntoWriter( salvageFile: File?, targetWriter: BufferedWriter, fallbackMetadata: PhoneRawMetadata ): SalvageResult</ID>
-    <ID>LongMethod:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$fun composeOverlay( context: Context, photo: Bitmap, workoutData: WorkoutData ): Bitmap</ID>
     <ID>LongMethod:PolarH10RetrySyncBanner.kt$@Composable fun PolarH10RetrySyncBanner( onSyncNow: () -&gt; Unit, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier, isSyncing: Boolean = false, errorMessage: String? = null, isVeritySense: Boolean = false, isSwimBusy: Boolean = false, isSensorPaired: Boolean = true, outerPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp) )</ID>
     <ID>LongMethod:PolarHrStreamHealthMonitor.kt$PolarHrStreamHealthMonitor$@Synchronized fun onHrSample( hrBpm: Int, contactSupported: Boolean, contactStatus: Boolean, nowMs: Long, isWorkoutActive: Boolean, opticalArtifactRatePercent: Double? ): HrSampleDecision</ID>
     <ID>LongMethod:PolarOnlineStreamingBridge.kt$PolarOnlineStreamingBridge$override fun shutDown(onTeardownComplete: Runnable?)</ID>
@@ -723,8 +704,6 @@
     <ID>LongMethod:SensorSparklineView.kt$@Composable fun SensorSparklineView( samples: List&lt;Float&gt;, modifier: Modifier = Modifier, spanSeconds: Int = 0, lineColor: Color = MaterialTheme.colorScheme.primary, fillGradient: Boolean = true, isPlaceholder: Boolean = false, zoneThresholds: SparklineZoneThresholds? = null, invertYAxis: Boolean = false, yAxisMin: Float? = null, yAxisMax: Float? = null )</ID>
     <ID>LongMethod:SensorStatus.kt$@Composable fun SensorStatus( activeSensors: Set&lt;SensorType&gt;, sourceMapping: Map&lt;SensorType, Long&gt; = emptyMap(), allTelemetry: List&lt;DeviceTelemetry&gt; = emptyList(), allDevices: List&lt;DeviceUiData&gt; = emptyList(), currentAltitude: Double? = null, matchedLocation: LocationCalibrationStatus? = null, onDeviceClick: (Long) -&gt; Unit = {}, onCalibrateAltitude: ((referenceAltitudeMeters: Double, locationName: String?, saveAsKnownLocation: Boolean) -&gt; Unit)? = null, onMenuClick: (() -&gt; Unit)? = null, onSupporterClick: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, isCompactLandscape: Boolean = false )</ID>
     <ID>LongMethod:SensorsGpsFilterSection.kt$@Composable fun SensorsGpsFilterSection( gpsAccuracy: Float, onGpsAccuracyChange: (Float) -&gt; Unit, altitudeWindowSec: Int, onAltitudeWindowChange: (Int) -&gt; Unit, slopeMinSpeed: Float, onSlopeMinSpeedChange: (Float) -&gt; Unit, postWorkoutErtsSmoothingEnabled: Boolean = false, onPostWorkoutErtsSmoothingChange: (Boolean) -&gt; Unit = {}, hrvArtifactGateThresholdPercent: Float = TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT, onHrvArtifactGateThresholdPercentChange: (Float) -&gt; Unit = {}, rawSensorRetentionPolicy: RawSensorRetentionPolicy = TuningPreferencesDefaults.RAW_SENSOR_RETENTION_POLICY, onRawSensorRetentionPolicyChange: (RawSensorRetentionPolicy) -&gt; Unit = {}, recordSmartphoneRawTelemetryEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_RECORD_SMARTPHONE_RAW_TELEMETRY_ENABLED, onRecordSmartphoneRawTelemetryChange: (Boolean) -&gt; Unit = {}, carDrivingReminderEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_ENABLED, onCarDrivingReminderChange: (Boolean) -&gt; Unit = {}, carDrivingReminderAudioEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_AUDIO_ENABLED, onCarDrivingReminderAudioChange: (Boolean) -&gt; Unit = {} )</ID>
-    <ID>LongMethod:SettingsDataStore.kt$SettingsDataStore$private fun mapSettingsSnapshot(prefs: Preferences): SettingsSnapshot</ID>
-    <ID>LongMethod:ShareUtils.kt$internal fun drawFooter( context: Context, canvas: Canvas, width: Int, top: Float, height: Int, colors: ShareThemeColors )</ID>
     <ID>LongMethod:SmartBrakeLightDetector.kt$SmartBrakeLightDetector$@JvmStatic @JvmOverloads fun onLinearAccelerationChanged( ax: Float, ay: Float, az: Float, nowMs: Long = safeElapsedRealtime() )</ID>
     <ID>LongMethod:SpatialRegionEngine.kt$SpatialRegionEngine$fun detectRegions(workouts: List&lt;WorkoutData&gt;): List&lt;SpatialRegion&gt;</ID>
     <ID>LongMethod:SpatialRegionEngine.kt$SpatialRegionEngine$fun detectRegionsFromPaths(paths: List&lt;List&lt;LatLng&gt;&gt;): List&lt;SpatialPathRegion&gt;</ID>
@@ -765,8 +744,6 @@
     <ID>LongMethod:TrackingTabsScreen.kt$@Composable fun TrackingTabsScreen( trackingTabsViewModel: TrackingTabsViewModel, onNavigateToMorningHrv: () -&gt; Unit = {}, isExternalModalActive: Boolean = false )</ID>
     <ID>LongMethod:TrackingViewModel.kt$TrackingViewModel$private fun applySensorData( currentFields: List&lt;SensorFieldState&gt;, allSensorData: List&lt;FilteredSensorData&lt;*&gt;&gt;, activityType: ActivityType ): List&lt;SensorFieldState&gt;</ID>
     <ID>LongMethod:TrackingViewModel.kt$TrackingViewModel$private fun loadSensorFieldStates()</ID>
-    <ID>LongMethod:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$@VisibleForTesting internal fun mapPreferencesToConfig(prefs: Preferences): TuningConfig</ID>
-    <ID>LongMethod:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$suspend fun saveTuningConfig(config: TuningConfig)</ID>
     <ID>LongMethod:TurnPromptBanner.kt$@Composable private fun TurnCueIconsGallery(modifier: Modifier = Modifier)</ID>
     <ID>LongMethod:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun predict( dtSec: Double, gyroYawRateRadPerSec: Double, timestampMs: Long = currentTimestampMs, gyroNoiseScale: Double = 1.0, isStationary: Boolean = false )</ID>
     <ID>LongMethod:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun updateGnssPosition( eastMeters: Double, northMeters: Double, accuracyMeters: Double, timestampMs: Long = currentTimestampMs, isStationary: Boolean = false, decoupleVelocity: Boolean = false ): Boolean</ID>
@@ -787,12 +764,10 @@
     <ID>LongMethod:WorkoutClusterSplitSheet.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutClusterSplitSheet( cluster: WorkoutCluster, viewModel: WorkoutClustersViewModel, onDismiss: () -&gt; Unit, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$fun buildTrendSeries( workouts: List&lt;WorkoutData&gt;, clusterSportType: BSportType, metricMode: ClusterTrendMetricMode, timeFormatter: TimeFormatter = TimeFormatter(), speedFormatter: SpeedFormatter = SpeedFormatter(), paceFormatter: PaceFormatter = PaceFormatter() ): ClusterTrendSeries</ID>
     <ID>LongMethod:WorkoutClustersScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutClustersScreen( viewModel: WorkoutClustersViewModel = viewModel(), summariesViewModel: WorkoutSummariesViewModel = viewModel(), trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(), initialClusterId: Long? = null, isPushed: Boolean = false, onMenuClick: (() -&gt; Unit)? = null, onBackClick: (() -&gt; Unit)? = null, onBackToNav: (() -&gt; Unit)? = null, onNavigateToAdvancedSettings: () -&gt; Unit = {}, modifier: Modifier = Modifier )</ID>
-    <ID>LongMethod:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$fun deserializeTabs(raw: String?): List&lt;WorkoutDetailTabConfig&gt;</ID>
     <ID>LongMethod:WorkoutDetailTabbedContent.kt$@Composable private fun RenderWorkoutDetailCardSections( sections: List&lt;WorkoutDetailSectionType&gt;, workoutData: WorkoutData, raceResult: RaceResult? = null, tuningConfig: TuningConfig, detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences(), splitChartData: LapSplitChartData?, selectedLapNr: Long?, onSelectLapNr: (Long?) -&gt; Unit, hrZoneDistribution: ZoneDistributionData?, powerZoneDistribution: ZoneDistributionData?, gradeZoneDistribution: ZoneDistributionData? = null, effectiveHrZoneDisplayMode: ZoneCardDisplayMode, effectivePowerZoneDisplayMode: ZoneCardDisplayMode, effectiveGradeZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, onHrZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onPowerZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onGradeZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit = {}, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, configuredFtp: Int? = null, configuredHrMax: Int? = null, recentSessions: List&lt;HrvSessionThreshold&gt; = emptyList(), isSmoothedStream: Boolean = false, onUpdateFtp: ((Int) -&gt; Unit)? = null, onUpdatePowerThresholds: ((Int, Int?) -&gt; Unit)? = null, onUpdateHrZones: ((Int, Int) -&gt; Unit)? = null, onCalibrateMader: ((Int?, Int?) -&gt; Unit)? = null, activeScrubPath: List&lt;com.atrainingtracker.trainingtracker.ui.map.PathPoint&gt;? = null, photos: List&lt;WorkoutPhotoEntry&gt; = emptyList(), onPhotoClick: ((WorkoutPhotoEntry) -&gt; Unit)? = null, onAddPhotos: ((List&lt;android.net.Uri&gt;) -&gt; Unit)? = null, onSplitLapClick: (() -&gt; Unit)? = null, onMoveBoundaryClick: ((boundaryLapNr: Long) -&gt; Unit)? = null, onLapClick: ((LapData) -&gt; Unit)? = null, activityCarriageTimeline: ActivityCarriageTimeline? = null, workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null, athleteWeightKg: Double? = null, showMmpDensityHeatmap: Boolean? = null, onShowMmpDensityHeatmapChange: ((Boolean) -&gt; Unit)? = null, defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null, onExcludedFromPrsChange: ((Boolean) -&gt; Unit)? = null, lowerContentScope: MapDetailLowerContentScope? = null, onSectionPositioned: ((WorkoutDetailSectionType, Float) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:WorkoutDetailTabbedContent.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutDetailTabbedContent( workoutData: WorkoutData, tabs: List&lt;WorkoutDetailTabConfig&gt;, availability: WorkoutDetailSectionAvailability, detailPreferences: WorkoutDetailPreferences, tuningConfig: TuningConfig, activeScrubPath: List&lt;PathPoint&gt;?, hasAltitudeData: Boolean, splitChartData: LapSplitChartData?, selectedLapNr: Long?, onSelectLapNr: (Long?) -&gt; Unit, hrZoneDistribution: ZoneDistributionData?, powerZoneDistribution: ZoneDistributionData?, gradeZoneDistribution: ZoneDistributionData? = null, effectiveHrZoneDisplayMode: ZoneCardDisplayMode, effectivePowerZoneDisplayMode: ZoneCardDisplayMode, effectiveGradeZoneDisplayMode: ZoneCardDisplayMode = ZoneCardDisplayMode.COLUMNS, onHrZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onPowerZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit, onGradeZoneDisplayModeChange: (ZoneCardDisplayMode) -&gt; Unit = {}, hrZoneThresholds: HeartRateZoneThresholds? = null, powerZoneThresholds: PowerZoneThresholds? = null, configuredFtp: Int? = null, configuredHrMax: Int? = null, recentSessions: List&lt;HrvSessionThreshold&gt; = emptyList(), isSmoothedStream: Boolean = false, onUpdateFtp: ((Int) -&gt; Unit)? = null, onUpdatePowerThresholds: ((Int, Int?) -&gt; Unit)? = null, onUpdateHrZones: ((Int, Int) -&gt; Unit)? = null, onCalibrateMader: ((Int?, Int?) -&gt; Unit)? = null, useStatusBarsPadding: Boolean, onClusterClick: ((Long) -&gt; Unit)?, onEditWorkout: ((Long) -&gt; Unit)?, onChangeCluster: (() -&gt; Unit)? = null, headerActions: @Composable RowScope.() -&gt; Unit, onOpenTabsConfig: () -&gt; Unit, onOpenTabsConfigForTab: ((activeTabId: String) -&gt; Unit)? = null, mapContent: MapContentScope.() -&gt; Unit, mapOverlay: @Composable BoxScope.() -&gt; Unit, mapTopEndActions: (@Composable ColumnScope.() -&gt; Unit)? = null, onMapClick: ((com.google.android.gms.maps.model.LatLng) -&gt; Unit)? = null, onSplitLapClick: (() -&gt; Unit)? = null, onCreateLapClick: ((Double) -&gt; Unit)? = null, onMoveBoundaryClick: ((boundaryLapNr: Long) -&gt; Unit)? = null, onLapClick: ((LapData) -&gt; Unit)? = null, initialAutoShareSnapshot: Boolean = false, onSnapshotComplete: (() -&gt; Unit)? = null, multiSensorOverlays: Map&lt;TelemetryMetricType, List&lt;TelemetrySourceSeries&gt;&gt; = emptyMap(), hiddenCharts: Set&lt;TelemetryChartKind&gt; = emptySet(), onToggleChartVisibility: ((TelemetryChartKind) -&gt; Unit)? = null, chartOrder: List&lt;TelemetryChartKind&gt; = DEFAULT_TELEMETRY_CHART_ORDER, onChartOrderChange: ((List&lt;TelemetryChartKind&gt;) -&gt; Unit)? = null, onResetChartOrder: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, activityCarriageTimeline: ActivityCarriageTimeline? = null, initialSection: WorkoutDetailSectionType? = null, isTabsConfigReady: Boolean = true, isSectionDataLoading: Boolean = false, externalScrubDistance: Double? = null, onScrubDistanceChange: ((Double?) -&gt; Unit)? = null, raceResultOverride: RaceResult? = null, workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null, athleteWeightKg: Double? = null, showMmpDensityHeatmap: Boolean? = null, onShowMmpDensityHeatmapChange: ((Boolean) -&gt; Unit)? = null, defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null, onExcludedFromPrsChange: ((Boolean) -&gt; Unit)? = null )</ID>
     <ID>LongMethod:WorkoutDetailTabsConfigSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun WorkoutDetailTabsConfigSheet( tabs: List&lt;WorkoutDetailTabConfig&gt;, onTabsChange: (List&lt;WorkoutDetailTabConfig&gt;) -&gt; Unit, onResetDefaults: () -&gt; Unit, onDismiss: () -&gt; Unit, initialSelectedTabId: String? = null )</ID>
     <ID>LongMethod:WorkoutFilterBottomSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable fun WorkoutFilterBottomSheet( criteria: WorkoutFilterCriteria, allWorkouts: List&lt;WorkoutData&gt;, onApplyCriteria: (WorkoutFilterCriteria) -&gt; Unit, onClearAll: () -&gt; Unit, onDismissRequest: () -&gt; Unit, activeBSportType: BSportType? = null, knownLocations: List&lt;KnownLocationItem&gt; = emptyList() )</ID>
-    <ID>LongMethod:WorkoutFilterCriteria.kt$WorkoutFilterCriteria$fun matches(workout: WorkoutData): Boolean</ID>
     <ID>LongMethod:WorkoutList.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun WorkoutList( scrollState: LazyListState, workouts: List&lt;WorkoutData&gt;, isPlayServiceAvailable: Boolean, onExportWorkout: (Long, FileFormat) -&gt; Unit, onSaveAsRoute: (WorkoutData) -&gt; Unit, onDeleteRequest: (Long) -&gt; Unit, onEditWorkout: (Long) -&gt; Unit, onMapClick: (WorkoutData) -&gt; Unit, onSectionClick: ((WorkoutData, WorkoutSectionType) -&gt; Unit)? = null, onShareMapSnapshot: ((WorkoutData) -&gt; Unit)? = null, isCompactView: Boolean, appBarOffsetPx: Int, headerHeightPx: Float, onClusterClick: ((Long) -&gt; Unit)? = null, onMarkFinished: (Long) -&gt; Unit = {}, workoutCardPreferences: WorkoutCardSectionPreferences = WorkoutCardSectionPreferences(), workoutSectionsOrder: List&lt;WorkoutSectionType&gt; = WorkoutSectionType.DEFAULT_ORDER )</ID>
     <ID>LongMethod:WorkoutListActions.kt$@Composable fun WorkoutListActions( isCompactView: Boolean, onToggleCompactView: () -&gt; Unit, sortOrder: WorkoutSortOrder, onSortOrderChange: (WorkoutSortOrder) -&gt; Unit, modifier: Modifier = Modifier, onDeleteOldWorkoutsClicked: (() -&gt; Unit)? = null, onFilterClicked: (() -&gt; Unit)? = null, isFilterActive: Boolean = false, activeFilterCount: Int = 0, tint: Color = MaterialTheme.colorScheme.onPrimaryContainer )</ID>
     <ID>LongMethod:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$@JvmStatic @JvmOverloads fun loadWorkoutMmpSnapshot( summariesDb: SQLiteDatabase?, samplesDb: SQLiteDatabase?, workoutId: Long, nowEpochSec: Long = System.currentTimeMillis() / 1000L ): Snapshot</ID>
@@ -858,8 +833,6 @@
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( context: Context, workoutId: Long, start: LatLng, end: LatLng, apex: LatLng, distance: Double, sportId: Long, workoutName: String?, baseFileName: String, firstTime: String? = null, minLat: Double? = null, minLng: Double? = null, maxLat: Double? = null, maxLng: Double? = null, minAltPos: LatLng? = null, maxAltPos: LatLng? = null )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( context: Context, workoutId: Long, start: LatLng, end: LatLng, apex: LatLng, distance: Double, sportId: Long, workoutName: String?, minLat: Double?, minLng: Double?, maxLat: Double?, maxLng: Double?, minAltPos: LatLng?, maxAltPos: LatLng?, customName: String?, hasCounter: Boolean, customWorkoutName: String? )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( start: LatLng, end: LatLng, apex: LatLng, distance: Double, cluster: WorkoutCluster, workoutName: String?, candidateSportTypes: Set&lt;BSportType&gt;, minAltPos: LatLng?, maxAltPos: LatLng?, preSampledWorkoutStations: List&lt;LatLng&gt;?, minAltValue: Double? = null, maxAltValue: Double? = null )</ID>
-    <ID>LongParameterList:WorkoutDetailTabConfig.kt$WorkoutDetailSectionAvailability.Companion$( workoutData: WorkoutData, showMap: Boolean, hasGpsTrack: Boolean, hasTracklessAltitude: Boolean, hasAltitudeData: Boolean, hasTelemetrySeries: Boolean, hasZonesData: Boolean, hasLapsData: Boolean, hasPhotos: Boolean = true, hasGradeDistribution: Boolean = false, hasPowerCurve: Boolean = false, hasHrvData: Boolean = false, hasActivityCarriageBar: Boolean = false )</ID>
-    <ID>LongParameterList:WorkoutMapLayerModels.kt$( tracks: List&lt;MapTrack&gt;, segments: List&lt;MapSegment&gt;, routes: List&lt;MapRoute&gt;, markers: List&lt;LocationMarker&gt;, lapSegment: List&lt;LatLng&gt;, lapStartMarkerTitle: String, lapEndMarkerTitle: String, enabledTrackTypes: Set&lt;TrackType&gt;, showTechnicalTracks: Boolean )</ID>
     <ID>LongParameterList:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$( context: Context, target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, parsedWorkout: ParsedWorkoutData, rrWritten: Boolean, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, mergeRepo: WorkoutSensorMergeRepository, workoutRepo: WorkoutRepository, @Suppress("UNUSED_PARAMETER") listener: LegacyImportEngine.ProgressListener? )</ID>
     <ID>LongParameterList:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$( context: Context, target: MatchedWorkoutTarget, start: LatLng, end: LatLng, apex: LatLng, points: List&lt;LatLng&gt;, totalDistance: Double, minAltPos: LatLng?, maxAltPos: LatLng?, minAltValue: Double?, maxAltValue: Double?, polyline: String?, mergeRepo: WorkoutSensorMergeRepository )</ID>
     <ID>LongParameterList:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$( target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, persistedStreams: PersistedMergedStreams, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, apex: LatLng?, maxDisp: Double? )</ID>
@@ -986,7 +959,6 @@
     <ID>MagicNumber:CloudProviderSettingsContent.kt$0.8f</ID>
     <ID>MagicNumber:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$1000L</ID>
     <ID>MagicNumber:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$500L</ID>
-    <ID>MagicNumber:ClusterFilterCriteria.kt$ClusterFilterCriteria$200.0</ID>
     <ID>MagicNumber:ClusterTuningContent.kt$0.001f</ID>
     <ID>MagicNumber:ClusterTuningContent.kt$0.01f</ID>
     <ID>MagicNumber:ClusterTuningContent.kt$0.2f</ID>
@@ -1511,29 +1483,6 @@
     <ID>MagicNumber:PhoneRawTelemetryRow.kt$PhoneRawTelemetryRow.Companion$6</ID>
     <ID>MagicNumber:PhoneRawTelemetryRow.kt$PhoneRawTelemetryRow.Companion$7</ID>
     <ID>MagicNumber:PhoneRawTelemetryRow.kt$PhoneRawTelemetryRow.Companion$8</ID>
-    <ID>MagicNumber:PhotoThumbnailSize.kt$PhotoThumbnailSize.LARGE$104</ID>
-    <ID>MagicNumber:PhotoThumbnailSize.kt$PhotoThumbnailSize.MEDIUM$76</ID>
-    <ID>MagicNumber:PhotoThumbnailSize.kt$PhotoThumbnailSize.SMALL$56</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$0.01</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$100</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$1080f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$125</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$1e-7</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$20f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$26f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$28f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$38f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$3f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$42f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$46f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$48f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$4f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$50f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$56f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$5f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$7f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$80f</ID>
-    <ID>MagicNumber:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$8f</ID>
     <ID>MagicNumber:PolarH10RunningDynamicsEstimator.kt$PolarH10RunningDynamicsEstimator$0.08</ID>
     <ID>MagicNumber:PolarH10RunningDynamicsEstimator.kt$PolarH10RunningDynamicsEstimator$0.25</ID>
     <ID>MagicNumber:PolarH10RunningDynamicsEstimator.kt$PolarH10RunningDynamicsEstimator$0.5</ID>
@@ -1814,8 +1763,6 @@
     <ID>MagicNumber:RrArtifactFilter.kt$RrArtifactFilter$4</ID>
     <ID>MagicNumber:SecureZipExtractor.kt$SecureZipExtractor$8192</ID>
     <ID>MagicNumber:SegmentRoutesSection.kt$1000.0</ID>
-    <ID>MagicNumber:SensorFieldStyle.kt$SensorFieldStyle.Companion$0.15f</ID>
-    <ID>MagicNumber:SensorFieldStyle.kt$SensorFieldStyle.Companion$1.5f</ID>
     <ID>MagicNumber:SensorFieldView.kt$0.72f</ID>
     <ID>MagicNumber:SensorFieldView.kt$0.80f</ID>
     <ID>MagicNumber:SensorFieldView.kt$0.88f</ID>
@@ -1856,32 +1803,6 @@
     <ID>MagicNumber:SensorSparklineView.kt$3600</ID>
     <ID>MagicNumber:SensorSparklineView.kt$60</ID>
     <ID>MagicNumber:SensorsGpsFilterSection.kt$10f</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore$1.05</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore$1.20</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore$1.50</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore$10</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore$3</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore$4</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore$5</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore$50</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore.Zone.ZONE_3$3</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore.Zone.ZONE_4$4</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore.Zone.ZONE_5$5</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore.Zone.ZONE_6$6</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore.ZoneType.HR_BIKE$4</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore.ZoneType.HR_BIKE$5</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore.ZoneType.HR_RUN$4</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore.ZoneType.HR_RUN$5</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore.ZoneType.PWR_BIKE$6</ID>
-    <ID>MagicNumber:SettingsDataStore.kt$SettingsDataStore.ZoneType.PWR_BIKE$7</ID>
-    <ID>MagicNumber:ShareUtils.kt$100</ID>
-    <ID>MagicNumber:ShareUtils.kt$125</ID>
-    <ID>MagicNumber:ShareUtils.kt$16f</ID>
-    <ID>MagicNumber:ShareUtils.kt$20f</ID>
-    <ID>MagicNumber:ShareUtils.kt$24f</ID>
-    <ID>MagicNumber:ShareUtils.kt$38f</ID>
-    <ID>MagicNumber:ShareUtils.kt$56</ID>
-    <ID>MagicNumber:ShareUtils.kt$80</ID>
     <ID>MagicNumber:SmartBrakeLightDetector.kt$SmartBrakeLightDetector$0.001f</ID>
     <ID>MagicNumber:SmartBrakeLightDetector.kt$SmartBrakeLightDetector$0.05f</ID>
     <ID>MagicNumber:SmartBrakeLightDetector.kt$SmartBrakeLightDetector$0.1f</ID>
@@ -2081,9 +2002,6 @@
     <ID>MagicNumber:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$1.5</ID>
     <ID>MagicNumber:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$4</ID>
     <ID>MagicNumber:WorkoutClustersScreen.kt$5</ID>
-    <ID>MagicNumber:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$0xFFFF</ID>
-    <ID>MagicNumber:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$3</ID>
-    <ID>MagicNumber:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$4</ID>
     <ID>MagicNumber:WorkoutDetailTabbedContent.kt$0.69</ID>
     <ID>MagicNumber:WorkoutDetailTabbedContent.kt$0.75</ID>
     <ID>MagicNumber:WorkoutDetailTabbedContent.kt$1000L</ID>
@@ -2102,7 +2020,6 @@
     <ID>MagicNumber:WorkoutFilterBottomSheet.kt$5400L</ID>
     <ID>MagicNumber:WorkoutFilterBottomSheet.kt$60L</ID>
     <ID>MagicNumber:WorkoutFilterBottomSheet.kt$7200L</ID>
-    <ID>MagicNumber:WorkoutFilterCriteria.kt$WorkoutFilterCriteria$200.0</ID>
     <ID>MagicNumber:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$1000L</ID>
     <ID>MagicNumber:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$4</ID>
     <ID>MagicNumber:WorkoutMmpCurveCard.kt$0.5f</ID>
@@ -2901,19 +2818,6 @@
     <ID>MaxLineLength:LiveWorkoutCardStateStore.kt$fallbackMatches = { it.sensorLabel == extremaLabels.hrLabel || it.iconResId == R.drawable.ic_heart_rate }</ID>
     <ID>MaxLineLength:LiveWorkoutCardStateStore.kt$val</ID>
     <ID>MaxLineLength:LocationNameResolver.kt$LocationNameResolver$if</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$ContextCompat.registerReceiver(this, mAntAdapterMissingReceiver, IntentFilter("com.atrainingtracker.ADAPTER_NOT_DETECTED"), ContextCompat.RECEIVER_NOT_EXPORTED)</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$ContextCompat.registerReceiver(this, mAntDependencyReceiver, IntentFilter("com.atrainingtracker.ANT_DEPENDENCY_MISSING"), ContextCompat.RECEIVER_NOT_EXPORTED)</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$ContextCompat.registerReceiver(this, mPauseTrackingReceiver, IntentFilter(TrainingApplication.REQUEST_PAUSE_TRACKING), ContextCompat.RECEIVER_NOT_EXPORTED)</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$ContextCompat.registerReceiver(this, mStartTrackingReceiver, mStartTrackingFilter, ContextCompat.RECEIVER_NOT_EXPORTED)</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$ContextCompat.registerReceiver(this, mStopTrackingReceiver, IntentFilter(TrainingApplication.REQUEST_STOP_TRACKING), ContextCompat.RECEIVER_NOT_EXPORTED)</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$ContextCompat.registerReceiver(this, mTrackingStoppedReceiver, IntentFilter(TrackerService.TRACKING_FINISHED_INTENT), ContextCompat.RECEIVER_NOT_EXPORTED)</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.getInstance(this).checkDowngradeReconciliation()</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$effectiveToken = GoogleDriveAuthManager.refreshTokenSync(this@MainActivityWithNavigation).getOrNull()</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$if</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$internal val mConnectionStatusListeners: LinkedList&lt;BANALService.GetBanalServiceInterface.ConnectionStatusListener&gt; = LinkedList()</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation$override</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation.&lt;no name provided&gt;$firstJubileeCelebrationState = MilestoneAutoNamingManager.MilestoneCelebrationData(workoutId, count, sportName)</ID>
-    <ID>MaxLineLength:MainActivityWithNavigation.kt$MainActivityWithNavigation.&lt;no name provided&gt;$val isFirstJubilee = intent?.getBooleanExtra(MilestoneAutoNamingManager.EXTRA_IS_FIRST_JUBILEE, false) ?: false</ID>
     <ID>MaxLineLength:MapFragmentWithTrackViewModel.kt$MapFragmentWithTrackViewModel$if</ID>
     <ID>MaxLineLength:MigrationEngine.kt$MigrationEngine$*</ID>
     <ID>MaxLineLength:MigrationEngine.kt$MigrationEngine$.</ID>
@@ -2951,13 +2855,6 @@
     <ID>MaxLineLength:MultisportTransitionBridge.kt$MultisportTransitionBridge$val isTracking = try { com.atrainingtracker.trainingtracker.TrainingApplication.isTracking() } catch (_: Throwable) { false }</ID>
     <ID>MaxLineLength:MultisportTransitionDetector.kt$MultisportTransitionDetector$CandidateWindowSample(candidateConfirmedActiveMs, anchor.totalDistanceM, candidateCorroboratedMs, anchor)</ID>
     <ID>MaxLineLength:MultisportTransitionDetector.kt$MultisportTransitionDetector$CandidateWindowSample(pendingInitialActiveMs, anchor.totalDistanceM, pendingInitialCorroboratedMs, anchor)</ID>
-    <ID>MaxLineLength:MyPreferenceManager.kt$MyPreferenceManager$* Toggles a single [WorkoutMapSpatialLayer] in the persisted full-screen workout map configuration (`REQ-MAP-069.3`).</ID>
-    <ID>MaxLineLength:MyPreferenceManager.kt$MyPreferenceManager$if (rawMode != null &amp;&amp; rawMode != "BOTH") safeEnumValueOf(rawMode, LapDisplayMode.VISUALIZER_ONLY) else LapDisplayMode.VISUALIZER_ONLY</ID>
-    <ID>MaxLineLength:MyPreferenceManager.kt$MyPreferenceManager$internal val dataStore: DataStore&lt;Preferences&gt; = (context.applicationContext ?: context).backingUserPreferencesDataStore</ID>
-    <ID>MaxLineLength:MyPreferenceManager.kt$MyPreferenceManager$preferences[WORKOUT_DETAIL_TABS_CONFIG] = WorkoutDetailTabConfig.serializeTabs(WorkoutDetailTabConfig.DEFAULT_TABS)</ID>
-    <ID>MaxLineLength:MyPreferenceManager.kt$MyPreferenceManager$val current = preferences[ENABLED_TRACK_TYPES] ?: setOf(com.atrainingtracker.trainingtracker.ui.map.TrackType.BEST.name)</ID>
-    <ID>MaxLineLength:MyPreferenceManager.kt$WorkoutCardSectionPreferences$* Configurable section visibility preferences for detailed workout journal cards (REQ-UI-210 / ATT-1714 / REQ-UI-229 / REQ-UI-240 / REQ-UI-388 / REQ-UI-414.6).</ID>
-    <ID>MaxLineLength:MyPreferenceManager.kt$WorkoutDetailPreferences$* Configurable section visibility preferences for the full-screen Workout Details screen (REQ-UI-240 / ATT-2030 / REQ-UI-388 / REQ-UI-414.6).</ID>
     <ID>MaxLineLength:NavigationSection.kt$distanceFormatter.format_with_units((TuningPreferencesDefaults.DEFAULT_ROUTE_SELECTION_RADIUS_KM * 1000f).toDouble())</ID>
     <ID>MaxLineLength:NavigationSection.kt$valueRange = TuningPreferencesDefaults.MIN_NAVIGATION_CUE_DISMISS_DURATION_SEC.toFloat()..TuningPreferencesDefaults.MAX_NAVIGATION_CUE_DISMISS_DURATION_SEC.toFloat()</ID>
     <ID>MaxLineLength:NavigationSection.kt$valueRange = TuningPreferencesDefaults.MIN_ROUTE_SELECTION_RADIUS_KM..TuningPreferencesDefaults.MAX_ROUTE_SELECTION_RADIUS_KM</ID>
@@ -3034,8 +2931,6 @@
     <ID>MaxLineLength:PhoneCarriageClassifier.kt$PhoneCarriageClassifier$pruneWindows(if (lastEventTimestampMs != Long.MIN_VALUE) max(timestampMs, lastEventTimestampMs) else timestampMs)</ID>
     <ID>MaxLineLength:PhoneCarriageClassifier.kt$PhoneCarriageClassifier$val</ID>
     <ID>MaxLineLength:PhoneRawMetadata.kt$PhoneRawMetadata.Companion$val sessionStartTimeMs = LONG_FIELD["sessionStartTimeMs"]!!.find(json)?.groupValues?.get(1)?.toLongOrNull() ?: 0L</ID>
-    <ID>MaxLineLength:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$(if (workoutData.normalizedPowerWatts != null &amp;&amp; workoutData.normalizedPowerWatts &gt; 0) context.getString(R.string.normalized_power_short) else context.getString(R.string.speed)) to speedOrPowerVal</ID>
-    <ID>MaxLineLength:PhotoTrackOverlayComposer.kt$PhotoTrackOverlayComposer$val radarSummary = workoutData.radarTrafficSummary ?: workoutData.fileBaseName?.let { com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.getInstance(context).getRadarTrafficSummary(it) }</ID>
     <ID>MaxLineLength:PolarH10RetrySyncBanner.kt$@Preview(name = "PolarH10RetrySyncBanner - Unpaired Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)</ID>
     <ID>MaxLineLength:PolarH10RetrySyncBanner.kt$@Preview(name = "PolarVerityRetrySyncBanner - Unpaired Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)</ID>
     <ID>MaxLineLength:PolarH10RunningDynamicsEstimator.kt$PolarH10RunningDynamicsEstimator$val durationSec = (historyTsMs[endIdx % HISTORY_CAPACITY] - historyTsMs[startIdx % HISTORY_CAPACITY]) / MILLIS_PER_SEC</ID>
@@ -3243,7 +3138,6 @@
     <ID>MaxLineLength:SensorDiagnosticBundlePackager.kt$SensorDiagnosticBundlePackager$// 1b. Raw smartphone sidecar (contains GNSS lat/lon rows -&gt; strictly gated by includeGps, REQ-EXP-045.4)</ID>
     <ID>MaxLineLength:SensorDiagnosticBundlePackager.kt$SensorDiagnosticBundlePackager$if</ID>
     <ID>MaxLineLength:SensorDiagnosticBundlePackager.kt$SensorDiagnosticBundlePackager$val phoneSidecarFile = com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.getSidecarFile(context, fileBaseName)</ID>
-    <ID>MaxLineLength:SensorFieldStyle.kt$SensorFieldVariant$*</ID>
     <ID>MaxLineLength:SensorFieldView.kt$* Resolves the typography style for the primary sensor metric value, enforcing configured or default font family and weight (ATT-1264, ATT-1751 / REQ-UI-212).</ID>
     <ID>MaxLineLength:SensorFieldView.kt$.</ID>
     <ID>MaxLineLength:SensorFieldView.kt$// Optional Live Sparkline Graph (REQ-TRK-059, REQ-TRK-082, ATT-1294, ATT-7314, ATT-7522, ATT-7760, ATT-7761)</ID>
@@ -3318,21 +3212,9 @@
     <ID>MaxLineLength:SensorsGpsFilterSection.kt$recordSmartphoneRawTelemetryEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_RECORD_SMARTPHONE_RAW_TELEMETRY_ENABLED</ID>
     <ID>MaxLineLength:SensorsGpsFilterSection.kt$valueRange = TuningPreferencesDefaults.MIN_ALTITUDE_WINDOW_SEC.toFloat()..TuningPreferencesDefaults.MAX_ALTITUDE_WINDOW_SEC.toFloat()</ID>
     <ID>MaxLineLength:SensorsGpsFilterSection.kt$valueRange = TuningPreferencesDefaults.MIN_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT..TuningPreferencesDefaults.MAX_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore$"FTP must be between ${com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MIN_FTP} and ${com.atrainingtracker.trainingtracker.zones.ZoneCalculationMath.MAX_FTP} W, received: $ftp"</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore$*</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore$* Applies the latest zone boundary cutoffs to DataStore preferences without altering display options (REQ-SET-082.2).</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore$* Flow emitting the athlete's Anaerobic Work Capacity ($W'$) in kilojoules (`REQ-UI-399.1`), or `null` when unconfigured.</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore$* Unidirectionally updates or clears the athlete's Anaerobic Work Capacity $W'$ (`KEY_CYCLING_W_PRIME_KJ`) in DataStore (`REQ-UI-399.1`).</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore$* Unidirectionally updates or clears the athlete's Critical Power (`KEY_CYCLING_CP_WATTS`) in DataStore (`REQ-UI-399.1`).</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore$* Unidirectionally updates or clears the athlete's Functional Threshold Power (`KEY_CYCLING_FTP` and `KEY_CYCLING_FTP_UPDATED_AT`) in DataStore (`REQ-UI-391.3`).</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore$* Unidirectionally updates or clears the athlete's Resting Heart Rate (`KEY_HR_REST`) in DataStore (`REQ-UI-391.3`).</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore$/** Atomically persists [ZoneDisplayOptions] across all 5 zone profiles in one DataStore edit (`REQ-UI-2783`, `ATT-9727`). */</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore$}</ID>
-    <ID>MaxLineLength:SettingsDataStore.kt$SettingsDataStore.Companion$// Monetization &amp; Supporter Models (ATT-51, REQ-SET-085, REQ-SET-086, REQ-SET-087, ATT-2308, REQ-REV-004, ATT-1406, REQ-UI-445, ATT-5371)</ID>
     <ID>MaxLineLength:SettingsDataStoreJavaHelper.kt$SettingsDataStoreJavaHelper$*</ID>
     <ID>MaxLineLength:SettingsDataStoreJavaHelper.kt$SettingsDataStoreJavaHelper$* Synchronous bridge to fetch the configured default pool length display unit for swimming FIT export (REQ-SET-107.3).</ID>
     <ID>MaxLineLength:SettingsDataStoreJavaHelper.kt$SettingsDataStoreJavaHelper$val dbManager = com.atrainingtracker.trainingtracker.database.AthleteMetricsDatabaseManager.getInstance(context)</ID>
-    <ID>MaxLineLength:ShareUtils.kt$val textEndX = if (hasEmblem) (totalWidth.toFloat() - margin - emblemSize - 16f) else (totalWidth.toFloat() - margin)</ID>
     <ID>MaxLineLength:SmartBrakeLightDetector.kt$SmartBrakeLightDetector$*</ID>
     <ID>MaxLineLength:SmartRadarLightEngine.kt$SmartRadarLightEngine$* Computes a side-effect-free preview of the automatic target [RadarLightMode] using live threat state (`REQ-CON-059.2`).</ID>
     <ID>MaxLineLength:SmartRadarLightEngine.kt$SmartRadarLightEngine$Log.i(TAG, "SmartRadarLightEngine registered sensor listeners (light=${lightSensor != null}, prox=${proximitySensor != null})")</ID>
@@ -3554,200 +3436,6 @@
     <ID>MaxLineLength:TrackingViewModel.kt$TrackingViewModel$val uniqueHash = Objects.hash(sensorData.sensorType, sensorData.filterType, sensorData.filterConstant, sensorData.deviceName)</ID>
     <ID>MaxLineLength:TrackingViewModel.kt$TrackingViewModel$wPrimeBatteryState = if (isWPrimeBal) fieldWPrimeBatteryState else fieldToUpdate.wPrimeBatteryState</ID>
     <ID>MaxLineLength:TrackingViewModel.kt$TrackingViewModelFactory$return TrackingViewModel(application, trackingViewsRepo, banalServiceRepo, liveSegmentsRepository, routesRepository, viewId) as T</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$RadarEdgeSide$*</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val mapFollowMeBearingSmoothingAlpha: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_BEARING_SMOOTHING_ALPHA</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val mapFollowMeLookaheadPaddingPercent: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_LOOKAHEAD_PADDING_PERCENT</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val postWorkoutErtsSmoothingEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val radarFullScreenMarkerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val recordSmartphoneRawTelemetryEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_RECORD_SMARTPHONE_RAW_TELEMETRY_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val showAerobicEfficiencyInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_AEROBIC_EFFICIENCY_IN_WORKOUT_SUMMARY</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val showCardioPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val showCogganPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_COGGAN_POWER_IN_WORKOUT_SUMMARY</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val showCriticalPowerInWorkoutSummary: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$* Atomically persists whether the first-install permission onboarding flow has been completed or dismissed (REQ-PRI-007 / ATT-4455).</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$* Atomically persists whether the first-time stop tracking coachmark hint has been acknowledged (REQ-UI-367 / ATT-3387).</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$* Atomically persists whether the post-workout background reliability prompt has been dismissed (REQ-PRI-007 / ATT-9638).</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$* Reactive flow emitting whether the first-install permission onboarding flow has been completed or dismissed (REQ-PRI-007 / ATT-4455).</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$* Reactive flow emitting whether the post-workout background reliability prompt has been dismissed (REQ-PRI-007 / ATT-9638).</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$askOnNewClusterDuringImport = prefs[KEY_CLUSTER_ASK_ON_NEW_DURING_IMPORT] ?: TuningPreferencesDefaults.CLUSTER_ASK_ON_NEW_DURING_IMPORT</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$autoFollowUniqueRouteEnabled = prefs[KEY_AUTO_FOLLOW_UNIQUE_ROUTE_ENABLED] ?: TuningPreferencesDefaults.DEFAULT_AUTO_FOLLOW_UNIQUE_ROUTE_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$clusterScoreThreshold = PREF_CLUSTER_SCORE_THRESHOLD.read(prefs, TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$clusterTolAltitudePos = PREF_CLUSTER_TOL_ALTITUDE_POS.read(prefs, TuningPreferencesDefaults.CLUSTER_TOL_ALTITUDE_POS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$clusterTolEndpoints = PREF_CLUSTER_TOL_ENDPOINTS.read(prefs, TuningPreferencesDefaults.CLUSTER_TOL_ENDPOINTS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$clusterUseAltitudePos = prefs[KEY_CLUSTER_USE_ALTITUDE_POS] ?: TuningPreferencesDefaults.CLUSTER_USE_ALTITUDE_POS</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enableAerobicEfficiencyModel = prefs[KEY_ENABLE_AEROBIC_EFFICIENCY_MODEL] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_AEROBIC_EFFICIENCY_MODEL</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enableCardioPowerDynamics = prefs[KEY_ENABLE_CARDIO_POWER_DYNAMICS] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enableCogganPowerMetrics = prefs[KEY_ENABLE_COGGAN_POWER_METRICS] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_COGGAN_POWER_METRICS</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enableCriticalPowerModel = prefs[KEY_ENABLE_CRITICAL_POWER_MODEL] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_CRITICAL_POWER_MODEL</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enableMorningEnergy = prefs[KEY_ENABLE_MORNING_ENERGY] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_ENERGY</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enableMorningSleepAndWellness = prefs[KEY_ENABLE_MORNING_SLEEP_AND_WELLNESS] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_SLEEP_AND_WELLNESS</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enableMuscleSoreness = prefs[KEY_ENABLE_MUSCLE_SORENESS] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_MUSCLE_SORENESS</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enableSleepDurationAndQuality = prefs[KEY_ENABLE_SLEEP_DURATION_AND_QUALITY] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_SLEEP_DURATION_AND_QUALITY</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$hrvArtifactGateThresholdPercent = prefs[KEY_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT] ?: TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$if</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$mapFollowMeLookaheadPaddingPercent = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_LOOKAHEAD_PADDING_PERCENT</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$navigationCueDismissDurationSec = clampNavCueDismiss(prefs[KEY_NAVIGATION_CUE_DISMISS_DURATION_SEC] ?: PREF_NAVIGATION_CUE_DISMISS_DURATION_SEC.default)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$postWorkoutErtsSmoothingEnabled = prefs[KEY_POST_WORKOUT_ERTS_SMOOTHING] ?: TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$prefs[KEY_ENABLE_MORNING_SLEEP_AND_WELLNESS] ?: TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_SLEEP_AND_WELLNESS</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$prefs[KEY_HAS_COMPLETED_PERMISSION_ONBOARDING] ?: TuningPreferencesDefaults.DEFAULT_HAS_COMPLETED_PERMISSION_ONBOARDING</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$prefs[KEY_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT] ?: TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$prefs[KEY_RECORD_SMARTPHONE_RAW_TELEMETRY] ?: TuningPreferencesDefaults.DEFAULT_RECORD_SMARTPHONE_RAW_TELEMETRY_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$prefs[KEY_SHOW_MORNING_CHECK_ON_START_SCREEN] ?: TuningPreferencesDefaults.DEFAULT_SHOW_MORNING_CHECK_ON_START_SCREEN</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$rawSensorRetentionPolicy = safeEnumValueOf(prefs[KEY_RAW_SENSOR_RETENTION_POLICY], TuningPreferencesDefaults.RAW_SENSOR_RETENTION_POLICY)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$recordSmartphoneRawTelemetryEnabled = prefs[KEY_RECORD_SMARTPHONE_RAW_TELEMETRY] ?: TuningPreferencesDefaults.DEFAULT_RECORD_SMARTPHONE_RAW_TELEMETRY_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$return</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$safeEnumValueOf(prefs[KEY_RADAR_FULL_SCREEN_MARKER_STYLE], TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$showAerobicEfficiencyInWorkoutSummary = prefs[KEY_SHOW_AEROBIC_EFFICIENCY_IN_WORKOUT_SUMMARY] ?: TuningPreferencesDefaults.DEFAULT_SHOW_AEROBIC_EFFICIENCY_IN_WORKOUT_SUMMARY</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$showCardioPowerInWorkoutSummary = prefs[KEY_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY] ?: TuningPreferencesDefaults.DEFAULT_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$showCogganPowerInWorkoutSummary = prefs[KEY_SHOW_COGGAN_POWER_IN_WORKOUT_SUMMARY] ?: TuningPreferencesDefaults.DEFAULT_SHOW_COGGAN_POWER_IN_WORKOUT_SUMMARY</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$showCriticalPowerInWorkoutSummary = prefs[KEY_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY] ?: TuningPreferencesDefaults.DEFAULT_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$showMorningCheckOnStartScreen = prefs[KEY_SHOW_MORNING_CHECK_ON_START_SCREEN] ?: TuningPreferencesDefaults.DEFAULT_SHOW_MORNING_CHECK_ON_START_SCREEN</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$suppressAntMissingAdapterDialog = prefs[KEY_SUPPRESS_ANT_MISSING_ADAPTER_DIALOG] ?: TuningPreferencesDefaults.SUPPRESS_ANT_MISSING_ADAPTER_DIALOG</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val clampedMediumDim = clampMediumDim(prefs[KEY_MEDIUM_DIM_FACTOR] ?: PREF_MEDIUM_DIM_FACTOR.default, clampedFullDim)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val climbMinGradient = prefs[KEY_CLIMB_MIN_GRADIENT_PERCENT] ?: TuningPreferencesDefaults.CLIMB_MIN_GRADIENT_PERCENT</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val defaultPoolLengthUnit = safeEnumValueOf(prefs[KEY_DEFAULT_POOL_LENGTH_UNIT], TuningPreferencesDefaults.DEFAULT_POOL_LENGTH_UNIT)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val effectiveEdgeSide = if (config.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) TuningPreferencesDefaults.RADAR_EDGE_SIDE else config.radarEdgeSide</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val effectiveOverlayMode = if (config.radarEdgeSide == RadarEdgeSide.FULL_SCREEN) RadarOverlayMode.SMART_OVERLAY else config.radarOverlayMode</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val maxT2 = (currentT1 - TuningPreferencesDefaults.MIN_DFA_A1_THRESHOLD_GAP).coerceAtLeast(TuningPreferencesDefaults.MIN_DFA_A1_THRESHOLD)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val minT1 = (currentT2 + TuningPreferencesDefaults.MIN_DFA_A1_THRESHOLD_GAP).coerceAtMost(TuningPreferencesDefaults.MAX_DFA_A1_THRESHOLD)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val radarAudioAlertMode = safeEnumValueOf(rawAudioAlertModeStr, TuningPreferencesDefaults.RADAR_AUDIO_ALERT_MODE)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val radarBrakeLightEnabled = prefs[KEY_RADAR_BRAKE_LIGHT_ENABLED] ?: TuningPreferencesDefaults.RADAR_BRAKE_LIGHT_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val radarClosePassThresholdM = prefs[KEY_RADAR_CLOSE_PASS_THRESHOLD] ?: TuningPreferencesDefaults.RADAR_CLOSE_PASS_THRESHOLD_M</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val radarFullScreenMarkerStyle = safeEnumValueOf(rawRadarMarkerStyleStr, TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val radarLaneChangeTickEnabled = prefs[KEY_RADAR_LANE_CHANGE_TICK_ENABLED] ?: TuningPreferencesDefaults.RADAR_LANE_CHANGE_TICK_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val radarPelotonAudioSync = prefs[KEY_RADAR_PELOTON_AUDIO_SYNC] ?: TuningPreferencesDefaults.RADAR_PELOTON_AUDIO_SYNC</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val radarSpatialAudioEnabled = prefs[KEY_RADAR_SPATIAL_AUDIO_ENABLED] ?: TuningPreferencesDefaults.RADAR_SPATIAL_AUDIO_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val radarSpeedPitchModulation = prefs[KEY_RADAR_SPEED_PITCH_MODULATION] ?: TuningPreferencesDefaults.RADAR_SPEED_PITCH_MODULATION</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val radarTrafficOrientation = safeEnumValueOf(rawTrafficOrientationStr, TuningPreferencesDefaults.RADAR_TRAFFIC_ORIENTATION)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$val turnAudioAlertsEnabled = prefs[KEY_TURN_AUDIO_ALERTS_ENABLED] ?: TuningPreferencesDefaults.TURN_AUDIO_ALERTS_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$* Maps follow-me camera preferences to calibrated defaults, ignoring any legacy stored overrides (ATT-3581 / REQ-MAP-050).</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$@Deprecated("Map camera follow-me zoom/tilt/smoothing are permanently hardcoded to calibrated defaults per ATT-3581 / REQ-MAP-050")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$if</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$if (legacyAutoMode) RadarLightControlMode.SMART_AUTOMATION else RadarLightControlMode.FIXED_WORKOUT_MODE</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_ALTITUDE_FILTER_WINDOW = BoundedPref(KEY_ALTITUDE_FILTER_WINDOW, TuningPreferencesDefaults.ALTITUDE_FILTER_WINDOW_SEC, TuningPreferencesDefaults.MIN_ALTITUDE_WINDOW_SEC, TuningPreferencesDefaults.MAX_ALTITUDE_WINDOW_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_BIKE_DEBOUNCE_SEC = BoundedPref(KEY_AUTO_PAUSE_BIKE_DEBOUNCE_SEC, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_BIKE_DEBOUNCE_SEC, TuningPreferencesDefaults.MIN_AUTO_PAUSE_BIKE_DEBOUNCE_SEC, TuningPreferencesDefaults.MAX_AUTO_PAUSE_BIKE_DEBOUNCE_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_BIKE_RESUME_DEBOUNCE_SEC = BoundedPref(KEY_AUTO_PAUSE_BIKE_RESUME_DEBOUNCE_SEC, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_BIKE_RESUME_DEBOUNCE_SEC, TuningPreferencesDefaults.MIN_AUTO_PAUSE_BIKE_RESUME_DEBOUNCE_SEC, TuningPreferencesDefaults.MAX_AUTO_PAUSE_BIKE_RESUME_DEBOUNCE_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_BIKE_SPEED_THRESHOLD = BoundedPref(KEY_AUTO_PAUSE_BIKE_SPEED_THRESHOLD, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_BIKE_SPEED_THRESHOLD_METRIC, TuningPreferencesDefaults.MIN_AUTO_PAUSE_SPEED_THRESHOLD, TuningPreferencesDefaults.MAX_AUTO_PAUSE_SPEED_THRESHOLD)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_DEBOUNCE_SEC = BoundedPref(KEY_AUTO_PAUSE_DEBOUNCE_SEC, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_DEBOUNCE_SEC, TuningPreferencesDefaults.MIN_AUTO_PAUSE_DEBOUNCE_SEC, TuningPreferencesDefaults.MAX_AUTO_PAUSE_DEBOUNCE_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_OTHER_DEBOUNCE_SEC = BoundedPref(KEY_AUTO_PAUSE_OTHER_DEBOUNCE_SEC, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_OTHER_DEBOUNCE_SEC, TuningPreferencesDefaults.MIN_AUTO_PAUSE_OTHER_DEBOUNCE_SEC, TuningPreferencesDefaults.MAX_AUTO_PAUSE_OTHER_DEBOUNCE_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_OTHER_RESUME_DEBOUNCE_SEC = BoundedPref(KEY_AUTO_PAUSE_OTHER_RESUME_DEBOUNCE_SEC, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_OTHER_RESUME_DEBOUNCE_SEC, TuningPreferencesDefaults.MIN_AUTO_PAUSE_OTHER_RESUME_DEBOUNCE_SEC, TuningPreferencesDefaults.MAX_AUTO_PAUSE_OTHER_RESUME_DEBOUNCE_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_OTHER_SPEED_THRESHOLD = BoundedPref(KEY_AUTO_PAUSE_OTHER_SPEED_THRESHOLD, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_OTHER_SPEED_THRESHOLD_METRIC, TuningPreferencesDefaults.MIN_AUTO_PAUSE_SPEED_THRESHOLD, TuningPreferencesDefaults.MAX_AUTO_PAUSE_SPEED_THRESHOLD)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_RUN_DEBOUNCE_SEC = BoundedPref(KEY_AUTO_PAUSE_RUN_DEBOUNCE_SEC, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_RUN_DEBOUNCE_SEC, TuningPreferencesDefaults.MIN_AUTO_PAUSE_RUN_DEBOUNCE_SEC, TuningPreferencesDefaults.MAX_AUTO_PAUSE_RUN_DEBOUNCE_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_RUN_RESUME_DEBOUNCE_SEC = BoundedPref(KEY_AUTO_PAUSE_RUN_RESUME_DEBOUNCE_SEC, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_RUN_RESUME_DEBOUNCE_SEC, TuningPreferencesDefaults.MIN_AUTO_PAUSE_RUN_RESUME_DEBOUNCE_SEC, TuningPreferencesDefaults.MAX_AUTO_PAUSE_RUN_RESUME_DEBOUNCE_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_RUN_SPEED_THRESHOLD = BoundedPref(KEY_AUTO_PAUSE_RUN_SPEED_THRESHOLD, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_RUN_SPEED_THRESHOLD_METRIC, TuningPreferencesDefaults.MIN_AUTO_PAUSE_SPEED_THRESHOLD, TuningPreferencesDefaults.MAX_AUTO_PAUSE_SPEED_THRESHOLD)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_AUTO_PAUSE_SPEED_THRESHOLD_KMH = BoundedPref(KEY_AUTO_PAUSE_SPEED_THRESHOLD_KMH, TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_SPEED_THRESHOLD_KMH, TuningPreferencesDefaults.MIN_AUTO_PAUSE_SPEED_THRESHOLD_KMH, TuningPreferencesDefaults.MAX_AUTO_PAUSE_SPEED_THRESHOLD_KMH)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_CLUSTER_SCORE_THRESHOLD = BoundedPref(KEY_CLUSTER_SCORE_THRESHOLD, TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD, TuningPreferencesDefaults.MIN_CLUSTER_SCORE_THRESHOLD, TuningPreferencesDefaults.MAX_CLUSTER_SCORE_THRESHOLD)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_CLUSTER_TOL_ALTITUDE_POS = BoundedPref(KEY_CLUSTER_TOL_ALTITUDE_POS, TuningPreferencesDefaults.CLUSTER_TOL_ALTITUDE_POS, TuningPreferencesDefaults.MIN_CLUSTER_TOL_ALTITUDE_POS, TuningPreferencesDefaults.MAX_CLUSTER_TOL_ALTITUDE_POS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_CLUSTER_TOL_APEX = BoundedPref(KEY_CLUSTER_TOL_APEX, TuningPreferencesDefaults.CLUSTER_TOL_APEX, TuningPreferencesDefaults.MIN_CLUSTER_TOL_APEX, TuningPreferencesDefaults.MAX_CLUSTER_TOL_APEX)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_CLUSTER_TOL_DISTANCE = BoundedPref(KEY_CLUSTER_TOL_DISTANCE, TuningPreferencesDefaults.CLUSTER_TOL_DISTANCE, TuningPreferencesDefaults.MIN_CLUSTER_TOL_DISTANCE, TuningPreferencesDefaults.MAX_CLUSTER_TOL_DISTANCE)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_CLUSTER_TOL_ENDPOINTS = BoundedPref(KEY_CLUSTER_TOL_ENDPOINTS, TuningPreferencesDefaults.CLUSTER_TOL_ENDPOINTS, TuningPreferencesDefaults.MIN_CLUSTER_TOL_ENDPOINTS, TuningPreferencesDefaults.MAX_CLUSTER_TOL_ENDPOINTS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_DEFAULT_POOL_LENGTH_METERS = BoundedPref(KEY_DEFAULT_POOL_LENGTH_METERS, TuningPreferencesDefaults.DEFAULT_POOL_LENGTH_METERS, TuningPreferencesDefaults.MIN_POOL_LENGTH_METERS, TuningPreferencesDefaults.MAX_POOL_LENGTH_METERS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_DFA_A1_THRESHOLD_T1 = BoundedPref(KEY_DFA_A1_THRESHOLD_T1, TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1, TuningPreferencesDefaults.MIN_DFA_A1_THRESHOLD, TuningPreferencesDefaults.MAX_DFA_A1_THRESHOLD)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_DFA_A1_THRESHOLD_T2 = BoundedPref(KEY_DFA_A1_THRESHOLD_T2, TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2, TuningPreferencesDefaults.MIN_DFA_A1_THRESHOLD, TuningPreferencesDefaults.MAX_DFA_A1_THRESHOLD)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_DOWNWARD_DELAY_SEC = BoundedPref(KEY_DOWNWARD_DELAY_SEC, TuningPreferencesDefaults.DOWNWARD_DELAY_SEC, TuningPreferencesDefaults.MIN_DOWNWARD_DELAY_SEC, TuningPreferencesDefaults.MAX_DOWNWARD_DELAY_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_ELEVATION_SMOOTHING_SIGMA_METERS = BoundedPref(KEY_ELEVATION_SMOOTHING_SIGMA_METERS, TuningPreferencesDefaults.DEFAULT_ELEVATION_SMOOTHING_SIGMA_METERS, TuningPreferencesDefaults.MIN_ELEVATION_SMOOTHING_SIGMA_METERS, TuningPreferencesDefaults.MAX_ELEVATION_SMOOTHING_SIGMA_METERS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_FULL_DIM_FACTOR = BoundedPref(KEY_FULL_DIM_FACTOR, TuningPreferencesDefaults.FULL_DIM_FACTOR, TuningPreferencesDefaults.MIN_FULL_DIM_FACTOR, TuningPreferencesDefaults.MAX_FULL_DIM_FACTOR)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_GPS_ACCURACY_THRESHOLD = BoundedPref(KEY_GPS_ACCURACY_THRESHOLD, TuningPreferencesDefaults.GPS_ACCURACY_THRESHOLD_M, TuningPreferencesDefaults.MIN_GPS_ACCURACY_M, TuningPreferencesDefaults.MAX_GPS_ACCURACY_M)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT = BoundedPref(KEY_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT, TuningPreferencesDefaults.DEFAULT_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT, TuningPreferencesDefaults.MIN_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT, TuningPreferencesDefaults.MAX_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_MEDIUM_DIM_FACTOR = BoundedPref(KEY_MEDIUM_DIM_FACTOR, TuningPreferencesDefaults.MEDIUM_DIM_FACTOR, TuningPreferencesDefaults.MIN_MEDIUM_DIM_FACTOR, TuningPreferencesDefaults.MAX_MEDIUM_DIM_FACTOR)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_MORNING_CHECK_CUTOFF_HOUR = BoundedPref(KEY_MORNING_CHECK_CUTOFF_HOUR, TuningPreferencesDefaults.DEFAULT_MORNING_CHECK_CUTOFF_HOUR, TuningPreferencesDefaults.MIN_MORNING_CHECK_CUTOFF_HOUR, TuningPreferencesDefaults.MAX_MORNING_CHECK_CUTOFF_HOUR)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_NAVIGATION_CUE_DISMISS_DURATION_SEC = BoundedPref(KEY_NAVIGATION_CUE_DISMISS_DURATION_SEC, TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_DISMISS_DURATION_SEC, TuningPreferencesDefaults.MIN_NAVIGATION_CUE_DISMISS_DURATION_SEC, TuningPreferencesDefaults.MAX_NAVIGATION_CUE_DISMISS_DURATION_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_NAVIGATION_CUE_TRANSPARENCY = BoundedPref(KEY_NAVIGATION_CUE_TRANSPARENCY, TuningPreferencesDefaults.DEFAULT_NAVIGATION_CUE_TRANSPARENCY, TuningPreferencesDefaults.MIN_NAVIGATION_CUE_TRANSPARENCY, TuningPreferencesDefaults.MAX_NAVIGATION_CUE_TRANSPARENCY)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_OFF_ROUTE_CORRIDOR_THRESHOLD = BoundedPref(KEY_OFF_ROUTE_CORRIDOR_THRESHOLD, TuningPreferencesDefaults.OFF_ROUTE_CORRIDOR_THRESHOLD_METERS, TuningPreferencesDefaults.MIN_OFF_ROUTE_CORRIDOR_THRESHOLD_METERS, TuningPreferencesDefaults.MAX_OFF_ROUTE_CORRIDOR_THRESHOLD_METERS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_PACE_CEILING_MIN_KM = BoundedPref(KEY_PACE_CEILING_MIN_KM, TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM, TuningPreferencesDefaults.MIN_PACE_CEILING_MIN_KM, TuningPreferencesDefaults.MAX_PACE_CEILING_MIN_KM)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_RADAR_ALERT_VOLUME = BoundedPref(KEY_RADAR_ALERT_VOLUME, TuningPreferencesDefaults.RADAR_ALERT_VOLUME, 10, 100)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_ROUTE_SELECTION_RADIUS_KM = BoundedPref(KEY_ROUTE_SELECTION_RADIUS_KM, TuningPreferencesDefaults.DEFAULT_ROUTE_SELECTION_RADIUS_KM, TuningPreferencesDefaults.MIN_ROUTE_SELECTION_RADIUS_KM, TuningPreferencesDefaults.MAX_ROUTE_SELECTION_RADIUS_KM)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_SENSOR_FIELD_BORDER_CONTRAST = BoundedPref(KEY_SENSOR_FIELD_BORDER_CONTRAST, TuningPreferencesDefaults.SENSOR_FIELD_BORDER_CONTRAST, TuningPreferencesDefaults.MIN_SENSOR_FIELD_BORDER_CONTRAST, TuningPreferencesDefaults.MAX_SENSOR_FIELD_BORDER_CONTRAST)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_SENSOR_FIELD_BORDER_THICKNESS = BoundedPref(KEY_SENSOR_FIELD_BORDER_THICKNESS, TuningPreferencesDefaults.SENSOR_FIELD_BORDER_THICKNESS, TuningPreferencesDefaults.MIN_SENSOR_FIELD_BORDER_THICKNESS, TuningPreferencesDefaults.MAX_SENSOR_FIELD_BORDER_THICKNESS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_SENSOR_FIELD_CORNER_RADIUS = BoundedPref(KEY_SENSOR_FIELD_CORNER_RADIUS, TuningPreferencesDefaults.SENSOR_FIELD_CORNER_RADIUS, TuningPreferencesDefaults.MIN_SENSOR_FIELD_CORNER_RADIUS, TuningPreferencesDefaults.MAX_SENSOR_FIELD_CORNER_RADIUS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_SLOPE_FLAT = BoundedPref(KEY_SLOPE_FLAT, TuningPreferencesDefaults.SLOPE_FLAT_THRESHOLD, TuningPreferencesDefaults.MIN_SLOPE_FLAT, TuningPreferencesDefaults.MAX_SLOPE_FLAT)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_SLOPE_MIN_SPEED = BoundedPref(KEY_SLOPE_MIN_SPEED, TuningPreferencesDefaults.SLOPE_MIN_SPEED_MPS, TuningPreferencesDefaults.MIN_SLOPE_SPEED_MPS, TuningPreferencesDefaults.MAX_SLOPE_SPEED_MPS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_SLOPE_STEEP = BoundedPref(KEY_SLOPE_STEEP, TuningPreferencesDefaults.SLOPE_STEEP_THRESHOLD, TuningPreferencesDefaults.MIN_SLOPE_STEEP, TuningPreferencesDefaults.MAX_SLOPE_STEEP)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_TURN_CUE_COUNTDOWN_DISTANCE = BoundedPref(KEY_TURN_CUE_COUNTDOWN_DISTANCE, TuningPreferencesDefaults.TURN_CUE_COUNTDOWN_DISTANCE_METERS, TuningPreferencesDefaults.MIN_TURN_CUE_COUNTDOWN_DISTANCE_METERS, TuningPreferencesDefaults.MAX_TURN_CUE_COUNTDOWN_DISTANCE_METERS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$internal val PREF_WAKEUP_DURATION_SEC = BoundedPref(KEY_WAKEUP_DURATION_SEC, TuningPreferencesDefaults.WAKEUP_DURATION_SEC, TuningPreferencesDefaults.MIN_WAKEUP_SEC, TuningPreferencesDefaults.MAX_WAKEUP_SEC)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_FOLLOW_UNIQUE_ROUTE_ENABLED: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_auto_follow_unique_route_enabled")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_BIKE_DEBOUNCE_SEC: Preferences.Key&lt;Int&gt; = intPreferencesKey("tuning_auto_pause_bike_debounce_sec")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_BIKE_ENABLED: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_auto_pause_bike_enabled")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_BIKE_RESUME_DEBOUNCE_SEC: Preferences.Key&lt;Int&gt; = intPreferencesKey("tuning_auto_pause_bike_resume_debounce_sec")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_BIKE_SPEED_THRESHOLD: Preferences.Key&lt;Int&gt; = intPreferencesKey("tuning_auto_pause_bike_speed_threshold")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_OTHER_DEBOUNCE_SEC: Preferences.Key&lt;Int&gt; = intPreferencesKey("tuning_auto_pause_other_debounce_sec")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_OTHER_ENABLED: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_auto_pause_other_enabled")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_OTHER_RESUME_DEBOUNCE_SEC: Preferences.Key&lt;Int&gt; = intPreferencesKey("tuning_auto_pause_other_resume_debounce_sec")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_OTHER_SPEED_THRESHOLD: Preferences.Key&lt;Int&gt; = intPreferencesKey("tuning_auto_pause_other_speed_threshold")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_RUN_DEBOUNCE_SEC: Preferences.Key&lt;Int&gt; = intPreferencesKey("tuning_auto_pause_run_debounce_sec")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_RUN_ENABLED: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_auto_pause_run_enabled")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_RUN_RESUME_DEBOUNCE_SEC: Preferences.Key&lt;Int&gt; = intPreferencesKey("tuning_auto_pause_run_resume_debounce_sec")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_RUN_SPEED_THRESHOLD: Preferences.Key&lt;Int&gt; = intPreferencesKey("tuning_auto_pause_run_speed_threshold")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_AUTO_PAUSE_SPEED_THRESHOLD_KMH: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_auto_pause_speed_threshold_kmh")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_CLIMB_MIN_GRADIENT_PERCENT: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_climb_min_gradient_percent")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_CLUSTER_ASK_ON_NEW_DURING_IMPORT: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_cluster_ask_on_new_during_import")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_CLUSTER_TOL_ALTITUDE_POS: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_cluster_tol_altitude_pos")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_CLUSTER_USE_ALTITUDE_POS: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_cluster_use_altitude_pos")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_CLUSTER_USE_SPORT_TYPE: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_cluster_use_sport_type")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_DEFAULT_POOL_LENGTH_METERS: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_default_pool_length_meters")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_DEFAULT_POOL_LENGTH_UNIT: Preferences.Key&lt;String&gt; = stringPreferencesKey("tuning_default_pool_length_unit")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_ELEVATION_SMOOTHING_SIGMA_METERS: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_elevation_smoothing_sigma_meters")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_ELEVATION_X_AXIS_DOMAIN: Preferences.Key&lt;String&gt; = stringPreferencesKey("tuning_elevation_x_axis_domain")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_ENABLE_AEROBIC_EFFICIENCY_MODEL: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_enable_aerobic_efficiency_model")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_ENABLE_CARDIO_POWER_DYNAMICS: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_enable_cardio_power_dynamics")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_ENABLE_COGGAN_POWER_METRICS: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_enable_coggan_power_metrics")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_ENABLE_CRITICAL_POWER_MODEL: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_enable_critical_power_model")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_ENABLE_MORNING_SLEEP_AND_WELLNESS: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_enable_morning_sleep_and_wellness")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_ENABLE_MUSCLE_SORENESS: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_enable_muscle_soreness")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_ENABLE_SLEEP_DURATION_AND_QUALITY: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_enable_sleep_duration_and_quality")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_HAS_COMPLETED_PERMISSION_ONBOARDING: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_has_completed_permission_onboarding")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_has_dismissed_background_reliability_prompt")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_HAS_SEEN_STOP_TRACKING_HINT: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_has_seen_stop_tracking_hint")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_HRV_ARTIFACT_GATE_THRESHOLD_PERCENT: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_hrv_artifact_gate_threshold_percent")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_NAVIGATION_CUE_DISMISS_DURATION_SEC: Preferences.Key&lt;Int&gt; = intPreferencesKey("tuning_navigation_cue_dismiss_duration_sec")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_OFF_ROUTE_CORRIDOR_THRESHOLD: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_off_route_corridor_threshold")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_POST_WORKOUT_ERTS_SMOOTHING: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_post_workout_erts_smoothing")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_BRAKE_LIGHT_ENABLED: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_radar_brake_light_enabled")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_CLOSE_PASS_THRESHOLD: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_radar_close_pass_threshold_m")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_FULL_SCREEN_MARKER_STYLE: Preferences.Key&lt;String&gt; = stringPreferencesKey("tuning_radar_full_screen_marker_style")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_LANE_CHANGE_TICK_ENABLED: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_radar_lane_change_tick_enabled")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_LIGHT_CONTROL_MODE: Preferences.Key&lt;String&gt; = stringPreferencesKey("tuning_radar_light_control_mode")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_LIGHT_DEFAULT_MODE: Preferences.Key&lt;String&gt; = stringPreferencesKey("tuning_radar_light_default_mode")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_PELOTON_AUDIO_SYNC: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_radar_peloton_audio_sync")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_SMART_URBAN_MUTE: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_radar_smart_urban_mute")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_SPATIAL_AUDIO_ENABLED: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_radar_spatial_audio_enabled")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_SPEED_PITCH_MODULATION: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_radar_speed_pitch_modulation")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RADAR_TRAFFIC_ORIENTATION: Preferences.Key&lt;String&gt; = stringPreferencesKey("tuning_radar_traffic_orientation")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RAW_SENSOR_RETENTION_POLICY: Preferences.Key&lt;String&gt; = stringPreferencesKey("tuning_raw_sensor_retention_policy")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_RECORD_SMARTPHONE_RAW_TELEMETRY: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_record_smartphone_raw_telemetry")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_ROUTE_SELECTION_RADIUS_KM: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_route_selection_radius_km")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_SENSOR_FIELD_BORDER_CONTRAST: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_sensor_field_border_contrast")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_SENSOR_FIELD_BORDER_THICKNESS: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_sensor_field_border_thickness")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_SENSOR_FIELD_CORNER_RADIUS: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_sensor_field_corner_radius")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_SHOW_AEROBIC_EFFICIENCY_IN_WORKOUT_SUMMARY: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_show_aerobic_efficiency_in_workout_summary")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_SHOW_CARDIO_POWER_IN_WORKOUT_SUMMARY: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_show_cardio_power_in_workout_summary")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_SHOW_COGGAN_POWER_IN_WORKOUT_SUMMARY: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_show_coggan_power_in_workout_summary")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_show_critical_power_in_workout_summary")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_SHOW_MORNING_CHECK_ON_START_SCREEN: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_show_morning_check_on_start_screen")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_START_IN_AUTO_PAUSE_ENABLED: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_start_in_auto_pause_enabled")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_SUPPRESS_ANT_MISSING_ADAPTER_DIALOG: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_suppress_ant_missing_adapter_dialog")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_TELEMETRY_X_AXIS_DOMAIN: Preferences.Key&lt;String&gt; = stringPreferencesKey("tuning_telemetry_x_axis_domain")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_TURN_AUDIO_ALERTS_ENABLED: Preferences.Key&lt;Boolean&gt; = booleanPreferencesKey("tuning_turn_audio_alerts_enabled")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val KEY_TURN_CUE_COUNTDOWN_DISTANCE: Preferences.Key&lt;Float&gt; = floatPreferencesKey("tuning_turn_cue_countdown_distance")</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val bikeDebounce = PREF_AUTO_PAUSE_BIKE_DEBOUNCE_SEC.read(prefs, legacyDebounce ?: PREF_AUTO_PAUSE_BIKE_DEBOUNCE_SEC.default)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val bikeEnabled = prefs[KEY_AUTO_PAUSE_BIKE_ENABLED] ?: TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_BIKE_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val bikeThreshold = PREF_AUTO_PAUSE_BIKE_SPEED_THRESHOLD.read(prefs, legacyThreshold ?: PREF_AUTO_PAUSE_BIKE_SPEED_THRESHOLD.default)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val otherDebounce = PREF_AUTO_PAUSE_OTHER_DEBOUNCE_SEC.read(prefs, legacyDebounce ?: PREF_AUTO_PAUSE_OTHER_DEBOUNCE_SEC.default)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val otherEnabled = prefs[KEY_AUTO_PAUSE_OTHER_ENABLED] ?: TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_OTHER_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val otherThreshold = PREF_AUTO_PAUSE_OTHER_SPEED_THRESHOLD.read(prefs, legacyThreshold ?: PREF_AUTO_PAUSE_OTHER_SPEED_THRESHOLD.default)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val runDebounce = PREF_AUTO_PAUSE_RUN_DEBOUNCE_SEC.read(prefs, legacyDebounce ?: PREF_AUTO_PAUSE_RUN_DEBOUNCE_SEC.default)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val runEnabled = prefs[KEY_AUTO_PAUSE_RUN_ENABLED] ?: TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_RUN_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val runThreshold = PREF_AUTO_PAUSE_RUN_SPEED_THRESHOLD.read(prefs, legacyThreshold ?: PREF_AUTO_PAUSE_RUN_SPEED_THRESHOLD.default)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$val startInAutoPauseEnabled = prefs[KEY_START_IN_AUTO_PAUSE_ENABLED] ?: TuningPreferencesDefaults.DEFAULT_START_IN_AUTO_PAUSE_ENABLED</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion.&lt;no name provided&gt;$PREF_CLUSTER_SCORE_THRESHOLD.write(mutable, sp.getFloat(TrainingApplication.SP_CLUSTER_SCORE_THRESHOLD, TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD))</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion.&lt;no name provided&gt;$PREF_CLUSTER_TOL_ALTITUDE_POS.write(mutable, sp.getFloat(TrainingApplication.SP_CLUSTER_TOL_ALTITUDE_POS, TuningPreferencesDefaults.CLUSTER_TOL_ALTITUDE_POS))</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion.&lt;no name provided&gt;$PREF_CLUSTER_TOL_APEX.write(mutable, sp.getFloat(TrainingApplication.SP_CLUSTER_TOL_APEX, TuningPreferencesDefaults.CLUSTER_TOL_APEX))</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion.&lt;no name provided&gt;$PREF_CLUSTER_TOL_DISTANCE.write(mutable, sp.getFloat(TrainingApplication.SP_CLUSTER_TOL_DISTANCE, TuningPreferencesDefaults.CLUSTER_TOL_DISTANCE))</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion.&lt;no name provided&gt;$PREF_CLUSTER_TOL_ENDPOINTS.write(mutable, sp.getFloat(TrainingApplication.SP_CLUSTER_TOL_ENDPOINTS, TuningPreferencesDefaults.CLUSTER_TOL_ENDPOINTS))</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion.&lt;no name provided&gt;$if</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion.&lt;no name provided&gt;$mutable[KEY_CLUSTER_USE_ALTITUDE_POS] = sp.getBoolean(TrainingApplication.SP_CLUSTER_USE_ALTITUDE_POS, TuningPreferencesDefaults.CLUSTER_USE_ALTITUDE_POS)</ID>
-    <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion.&lt;no name provided&gt;$mutable[KEY_CLUSTER_USE_SPORT_TYPE] = sp.getBoolean(TrainingApplication.SP_CLUSTER_USE_SPORT_TYPE, TuningPreferencesDefaults.CLUSTER_USE_SPORT_TYPE)</ID>
     <ID>MaxLineLength:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$val</ID>
     <ID>MaxLineLength:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$val maxStationaryJump = max(MIN_STATIONARY_GNSS_JUMP_GATE_METERS, accuracyMeters * STATIONARY_GNSS_ACCURACY_GATE_FACTOR)</ID>
     <ID>MaxLineLength:VehicleDrivingAlertManager.kt$VehicleDrivingAlertManager.Companion$if (notificationManager.getNotificationChannel(NOTIFICATION_CHANNEL_VEHICLE_DRIVING_ALERT) != null) return</ID>
@@ -3792,17 +3480,6 @@
     <ID>MaxLineLength:WorkoutData.kt$WorkoutData$* Determines whether this workout represents a point-to-point (A-&gt;B) route rather than a closed loop (REQ-SET-097.5, ATT-7315).</ID>
     <ID>MaxLineLength:WorkoutData.kt$WorkoutData$// --- 2b. Anaerobic Battery (W'bal), Aerobic Efficiency &amp; Power Training Summary (REQ-UI-399.3, REQ-UI-400.3, REQ-UI-402.1) ---</ID>
     <ID>MaxLineLength:WorkoutData.kt$WorkoutData$com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.distanceBetween(startLatLng, endLatLng) &gt;= 150f</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailSectionAvailability.Companion$* Computes [WorkoutDetailSectionAvailability] from workout domain data and computed telemetry flags (`REQ-UI-408.4`).</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailSectionType$*</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig$*</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig$* Deduplicated sections list with [WorkoutDetailSectionType.MAP] strictly pinned at index `0` whenever present (`REQ-UI-408.3`).</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$*</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$* Normalizes [sections] by removing duplicates and pinning [WorkoutDetailSectionType.MAP] at index `0` whenever present.</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$if</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$val</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$val lapsIndex = mutable.indexOfFirst { it.id == "tab_laps_segments" || it.preset == WorkoutDetailTabPreset.LAPS_AND_SEGMENTS }</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$val zonesIndex = mutable.indexOfFirst { it.id == "tab_zones" || it.preset == WorkoutDetailTabPreset.ZONES }</ID>
-    <ID>MaxLineLength:WorkoutDetailTabConfig.kt$WorkoutDetailTabLayoutMode$*</ID>
     <ID>MaxLineLength:WorkoutDetailTabbedContent.kt$*</ID>
     <ID>MaxLineLength:WorkoutDetailTabbedContent.kt$// respecting configured tab section order for ACTIVITY_CARRIAGE_BAR, ELEVATION &amp; CHARTS (REQ-UI-2795, REQ-UI-2796)</ID>
     <ID>MaxLineLength:WorkoutDetailTabbedContent.kt$if</ID>
@@ -3822,15 +3499,6 @@
     <ID>MaxLineLength:WorkoutFilterBottomSheet.kt$KnownLocationItem(2L, "Vacation Spot", 500.0, 100, LatLng(47.5, 12.0), 2, false, ElevationSource.GPS_FALLBACK)</ID>
     <ID>MaxLineLength:WorkoutFilterBottomSheet.kt$mutableStateOf(FilterFormattingUtils.formatElevationInputValue(criteria.maxElevationGainMeters, elevationMultiplier))</ID>
     <ID>MaxLineLength:WorkoutFilterBottomSheet.kt$mutableStateOf(FilterFormattingUtils.formatElevationInputValue(criteria.minElevationGainMeters, elevationMultiplier))</ID>
-    <ID>MaxLineLength:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$maxDistanceMeters = if (json.has("maxDistanceMeters")) json.optDouble("maxDistanceMeters") else null</ID>
-    <ID>MaxLineLength:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$maxElevationGainMeters = if (json.has("maxElevationGainMeters")) json.optDouble("maxElevationGainMeters") else null</ID>
-    <ID>MaxLineLength:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$minDistanceMeters = if (json.has("minDistanceMeters")) json.optDouble("minDistanceMeters") else null</ID>
-    <ID>MaxLineLength:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$minElevationGainMeters = if (json.has("minElevationGainMeters")) json.optDouble("minElevationGainMeters") else null</ID>
-    <ID>MaxLineLength:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$safeEnumValueOfOrNull&lt;BSportType&gt;(json.optString("bSportType").trim().uppercase(), "WorkoutFilterCriteria")</ID>
-    <ID>MaxLineLength:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$safeEnumValueOfOrNull&lt;WorkoutSource&gt;(json.optString("source").trim().uppercase(), "WorkoutFilterCriteria")</ID>
-    <ID>MaxLineLength:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$startLocationName = if (json.has("startLocationName")) json.optString("startLocationName") else null</ID>
-    <ID>MaxLineLength:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$startLocationRadiusM = if (json.has("startLocationRadiusM")) json.optDouble("startLocationRadiusM") else null</ID>
-    <ID>MaxLineLength:WorkoutMapLayerModels.kt$*</ID>
     <ID>MaxLineLength:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$if</ID>
     <ID>MaxLineLength:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries.Snapshot$get() = sessionPeaks.values.any { it.isFinite() &amp;&amp; it &gt; 0.0 &amp;&amp; it &lt;= PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS }</ID>
     <ID>MaxLineLength:WorkoutMmpCurveCard.kt$// 5. Solid Session MMP Max Curve (full resolution when densityGrid available, anchored cleanly through benchmark peaks)</ID>
@@ -3932,7 +3600,6 @@
     <ID>MaxLineLength:ZoneDistributionCard.kt$*</ID>
     <ID>MaxLineLength:ZoneDistributionCard.kt$// Bottom Mode Switcher: Centered below chart for ample breathing room (ATT-1959 / ATT-3390 / ATT-3771 / ATT-3773)</ID>
     <ID>MaxLineLength:ZoneDistributionCard.kt$val isColumns = effectiveDisplayMode == ZoneCardDisplayMode.COLUMNS || effectiveDisplayMode == ZoneCardDisplayMode.FIVE_ZONES</ID>
-    <ID>MaxLineLength:ZoneDistributionModels.kt$LinearHistogramBin$* Individual frequency bin for uniform linear marginal histograms on non-zoned telemetry and elevation graphs (REQ-UI-446).</ID>
     <ID>MaxLineLength:ZoneDistributionStackedBar.kt$*</ID>
     <ID>MaxLineLength:ZoneDistributionStackedBar.kt$color = if (isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = textAlpha)</ID>
     <ID>MaxLineLength:ZoneDistributionStackedBar.kt$if</ID>
@@ -3948,9 +3615,6 @@
     <ID>MaxLineLength:ZonePreviewComponents.kt$val isOutOfRange = (minAllowed != null &amp;&amp; currentValue &lt; minAllowed) || (maxAllowed != null &amp;&amp; currentValue &gt; maxAllowed)</ID>
     <ID>MaxLineLength:ZoneValidator.kt$ZoneValidator$"Non-monotonic heart rate boundaries: Z${i + 1} ($v bpm) must be at least 1 bpm greater than Z$i ($prev bpm)"</ID>
     <ID>MayBeConst:ControlTrackingViewModel.kt$ControlTrackingViewModel.Companion$val TAG = "ControlTrackingViewModel"</ID>
-    <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val EXTRA_RESUME_INTERRUPTED_WORKOUT = "com.atrainingtracker.EXTRA_RESUME_INTERRUPTED_WORKOUT"</ID>
-    <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val SELECTED_FRAGMENT = "SELECTED_FRAGMENT"</ID>
-    <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val SELECTED_FRAGMENT_ID = "SELECTED_FRAGMENT_ID"</ID>
     <ID>NestedBlockDepth:AuthCredentialsStore.kt$AuthCredentialsStore$@JvmStatic fun sanitizeAfterRestore(context: Context)</ID>
     <ID>NestedBlockDepth:AuthCredentialsStore.kt$AuthCredentialsStore$@JvmStatic fun sanitizeStagedPreferencesDirectory(stagingPrefsDir: File)</ID>
     <ID>NestedBlockDepth:AutoImportManager.kt$AutoImportManager$private suspend fun processCloudEntries( context: Context, sourceLabel: String, entries: List&lt;CloudFileItem&gt;, existingSnapshot: ExistingWorkoutsSnapshot, tempDir: File, format: String, syncHealthConnect: Boolean, uploadToStrava: Boolean, counters: SyncCounters, downloader: suspend (Context, CloudFileItem, File) -&gt; Boolean )</ID>
@@ -4007,7 +3671,6 @@
     <ID>NestedBlockDepth:KnownLocationsViewModel.kt$KnownLocationsViewModel$@VisibleForTesting internal fun groupSportStartsByLocation( locations: List&lt;KnownLocationItem&gt;, workouts: List&lt;WorkoutData&gt; ): Map&lt;Long, SportStartsCount&gt;</ID>
     <ID>NestedBlockDepth:LegacyImportEngine.kt$LegacyImportEngine$internal fun schedulePostImportCommunityUpload( context: Context, workoutId: Long, baseFileName: String, exportManager: ExportManager = ExportManager(context) )</ID>
     <ID>NestedBlockDepth:LegacyImportEngine.kt$LegacyImportEngine$private suspend fun recalculateStats( context: Context, workoutId: Long, baseFileName: String, points: List&lt;LatLng&gt;, altitudes: List&lt;Double&gt;, distances: List&lt;Double&gt;, bSportType: BSportType, foundSensors: Set&lt;SensorType&gt; = emptySet(), parsedLaps: List&lt;ParsedLap&gt; = emptyList(), workoutNotes: String? = null, workoutName: String? = null, firstTime: String? = null, lastTime: String? = null, minAltPos: LatLng? = null, maxAltPos: LatLng? = null, listener: ProgressListener? = null, sessionNormalizedPowerWatts: Double? = null, sessionIntensityFactor: Double? = null, sessionTss: Double? = null, sessionWorkKj: Double? = null )</ID>
-    <ID>NestedBlockDepth:MainActivityWithNavigation.kt$MainActivityWithNavigation$@VisibleForTesting(otherwise = VisibleForTesting.PRIVATE) internal fun handleIntent(intent: Intent?)</ID>
     <ID>NestedBlockDepth:MapInitialLocationResolver.kt$MapInitialLocationResolver$private fun getSystemLastKnownLocation(context: Context): LatLng?</ID>
     <ID>NestedBlockDepth:MigrationEngine.kt$MigrationEngine$fun performFullRestore(context: Context, backupFile: File, listener: ProgressListener? = null): Boolean</ID>
     <ID>NestedBlockDepth:MigrationEngine.kt$MigrationEngine$fun validateBackupArchive(tempDir: File): ValidationResult</ID>
@@ -4053,7 +3716,6 @@
     <ID>NestedBlockDepth:TcxParser.kt$TcxParser$fun parseStreaming(inputStream: InputStream, listener: TcxStreamListener): Result&lt;Unit&gt;</ID>
     <ID>NestedBlockDepth:TcxWorkoutParser.kt$TcxWorkoutParser$override fun parse(stream: InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
     <ID>NestedBlockDepth:TrackingViewModel.kt$TrackingViewModel$private fun applySensorData( currentFields: List&lt;SensorFieldState&gt;, allSensorData: List&lt;FilteredSensorData&lt;*&gt;&gt;, activityType: ActivityType ): List&lt;SensorFieldState&gt;</ID>
-    <ID>NestedBlockDepth:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$@Suppress("DEPRECATION") @VisibleForTesting internal fun migrateLegacyRadarLightPreferences(prefs: MutablePreferences)</ID>
     <ID>NestedBlockDepth:WorkoutClusterCorridorDetector.kt$ClusterPreviewStationCache$fun getOrCompute(clusterId: Long, previewPaths: List&lt;String&gt;): List&lt;List&lt;LatLng&gt;&gt;</ID>
     <ID>NestedBlockDepth:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$@JvmStatic fun backfillAltitudeExtrema(context: Context, db: SQLiteDatabase)</ID>
     <ID>NestedBlockDepth:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$private fun executeBenchmarkQuery( db: SQLiteDatabase, sql: String, selectionArgs: Array&lt;String&gt;?, enforceDurationCeilings: Boolean ): Map&lt;Int, Double&gt;</ID>
@@ -4093,7 +3755,6 @@
     <ID>NewLineAtEndOfFile:SensorFieldView.kt$com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldView.kt</ID>
     <ID>NewLineAtEndOfFile:SensorGridScreen.kt$com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreen.kt</ID>
     <ID>NewLineAtEndOfFile:SensorStatus.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorStatus.kt</ID>
-    <ID>NewLineAtEndOfFile:SettingsDataStore.kt$com.atrainingtracker.trainingtracker.settings.SettingsDataStore.kt</ID>
     <ID>NewLineAtEndOfFile:SettingsDataStoreJavaHelper.kt$com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.kt</ID>
     <ID>NewLineAtEndOfFile:SimpleSensorData.kt$com.atrainingtracker.banalservice.devices.SimpleSensorData.kt</ID>
     <ID>NewLineAtEndOfFile:SportData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.SportData.kt</ID>
@@ -4109,12 +3770,6 @@
     <ID>NewLineAtEndOfFile:WorkoutDiff.kt$com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDiff.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutSummariesViewModel.kt$com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutSummary.kt$com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummary.kt</ID>
-    <ID>ProtectedMemberInFinalClass:MainActivityWithNavigation.kt$MainActivityWithNavigation$@Deprecated("Replaced by non-blocking checkSensorBatteryAfterWorkout (ATT-2192)") protected fun checkBatteryStatus()</ID>
-    <ID>ProtectedMemberInFinalClass:MainActivityWithNavigation.kt$MainActivityWithNavigation$protected fun getActivityType(): ActivityType</ID>
-    <ID>ProtectedMemberInFinalClass:MainActivityWithNavigation.kt$MainActivityWithNavigation$protected lateinit var mTrainingApplication: TrainingApplication</ID>
-    <ID>ProtectedMemberInFinalClass:MainActivityWithNavigation.kt$MainActivityWithNavigation$protected val mDrawerController: NavigationDrawerController = NavigationDrawerController(DEFAULT_SELECTED_FRAGMENT_ID, R.string.tab_start)</ID>
-    <ID>ProtectedMemberInFinalClass:MainActivityWithNavigation.kt$MainActivityWithNavigation$protected var mBanalServiceComm: BANALService.BANALServiceComm? = null</ID>
-    <ID>ProtectedMemberInFinalClass:MainActivityWithNavigation.kt$MainActivityWithNavigation$protected var mSelectedFragmentId: Int = DEFAULT_SELECTED_FRAGMENT_ID</ID>
     <ID>ReturnCount:ANTBikeLightDevice.kt$ANTBikeLightDevice$fun decodeBroadcastData(payload: ByteArray?, senderDeviceNumber: Int? = null)</ID>
     <ID>ReturnCount:ANTBikeLightDevice.kt$ANTBikeLightDevice$fun isDeviceAcceptable(senderDeviceNumber: Int?): Boolean</ID>
     <ID>ReturnCount:ANTBikeRadarDevice.kt$ANTBikeRadarDevice$private fun computeOverallThreatLevel(targets: List&lt;RadarTarget&gt;): ThreatLevel</ID>
@@ -4152,7 +3807,6 @@
     <ID>ReturnCount:ClimbsDatabaseManager.kt$ClimbsDatabaseManager.Companion$private fun parseDoubleRange(str: String, start: Int, end: Int): Double?</ID>
     <ID>ReturnCount:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$suspend fun downloadDropboxWithRetry( dbxClient: DbxClientV2, pathLower: String, targetFile: File, maxRetries: Int = 3, delayFn: suspend (Long) -&gt; Unit = ::delay ): Boolean</ID>
     <ID>ReturnCount:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$suspend fun downloadGoogleDriveWithRetry( driveClient: GoogleDriveClient, fileId: String, targetFile: File, maxRetries: Int = 3, delayFn: suspend (Long) -&gt; Unit = ::delay ): Boolean</ID>
-    <ID>ReturnCount:ClusterFilterCriteria.kt$ClusterFilterCriteria$fun matches( cluster: WorkoutCluster, linkedEquipment: Set&lt;String&gt; = emptySet(), elevationGainMeters: Double? = null ): Boolean</ID>
     <ID>ReturnCount:CropWorkoutMath.kt$CropWorkoutMath$fun isCropValid( startIndex: Int, endIndex: Int, totalPoints: Int, durationSec: Double, minIndexStep: Int = 1 ): Boolean</ID>
     <ID>ReturnCount:CropWorkoutMath.kt$CropWorkoutMath$fun recalculateLineDistance(latLngs: List&lt;LatLng?&gt;, startIndex: Int): List&lt;Double&gt;</ID>
     <ID>ReturnCount:DatabaseBackfillManager.kt$DatabaseBackfillManager$@JvmStatic fun hasPendingBackfills(context: Context): Boolean</ID>
@@ -4275,9 +3929,6 @@
     <ID>ReturnCount:LiveWorkoutCardStateStore.kt$LiveWorkoutCardStateStore.Companion$private fun extractRoundedLong(values: ContentValues, key: String): Long?</ID>
     <ID>ReturnCount:LiveWorkoutCardStateStore.kt$LiveWorkoutCardStateStore.Companion$private fun extractSensorSample(values: ContentValues, sensorType: SensorType): Double?</ID>
     <ID>ReturnCount:LocationNameResolver.kt$LocationNameResolver$@VisibleForTesting fun formatAddressName(address: Address): String?</ID>
-    <ID>ReturnCount:MainActivityWithNavigation.kt$MainActivityWithNavigation$@VisibleForTesting(otherwise = VisibleForTesting.PRIVATE) internal fun checkGpsEnabledIfPermitted()</ID>
-    <ID>ReturnCount:MainActivityWithNavigation.kt$MainActivityWithNavigation$fun navigateToDrawerItem(itemId: Int): Boolean</ID>
-    <ID>ReturnCount:MainActivityWithNavigation.kt$MainActivityWithNavigation$override fun onPreferenceStartScreen(preferenceFragmentCompat: PreferenceFragmentCompat, preferenceScreen: PreferenceScreen): Boolean</ID>
     <ID>ReturnCount:MapInitialLocationResolver.kt$MapInitialLocationResolver$fun isValidCoordinate(latitude: Double, longitude: Double): Boolean</ID>
     <ID>ReturnCount:MapInitialLocationResolver.kt$MapInitialLocationResolver$fun resolveAuthenticLocationOrNull( context: Context, liveLocation: LatLng? = null, knownLocationsDb: KnownLocationsDatabaseManager? = null, workoutSummariesDb: WorkoutSummariesDatabaseManager? = null ): LatLng?</ID>
     <ID>ReturnCount:MapInitialLocationResolver.kt$MapInitialLocationResolver$private fun getSystemLastKnownLocation(context: Context): LatLng?</ID>
@@ -4289,7 +3940,6 @@
     <ID>ReturnCount:MultisportLapCoordinator.kt$MultisportLapCoordinator$fun reconcileWorkoutSamplesOnFinalization(context: Context, baseFileName: String?)</ID>
     <ID>ReturnCount:MultisportLapCoordinator.kt$MultisportLapCoordinator$private fun applyTransitionWindowsToTable( db: SQLiteDatabase, table: String, windows: List&lt;CommittedTransitionWindow&gt; )</ID>
     <ID>ReturnCount:MultisportTransitionBridge.kt$MultisportTransitionBridge$@JvmStatic fun fromIntent(intent: Intent?): MultisportTransitionEvent?</ID>
-    <ID>ReturnCount:MyPreferenceManager.kt$internal fun parseZoneCardDisplayMode( rawMode: String?, defaultMode: ZoneCardDisplayMode ): ZoneCardDisplayMode</ID>
     <ID>ReturnCount:OfflineMapCatalog.kt$OfflineMapCatalog$@JvmStatic fun isTrustedMapsforgeDirectoryUrl(url: String?): Boolean</ID>
     <ID>ReturnCount:OfflineMapCatalog.kt$OfflineMapCatalog$@JvmStatic fun isTrustedMapsforgeUrl(url: String?): Boolean</ID>
     <ID>ReturnCount:OfflineMapCatalog.kt$OfflineMapCatalog$@JvmStatic fun recommendRegions( latitude: Double? = null, longitude: Double? = null, locale: Locale = Locale.getDefault(), catalogRegions: List&lt;OfflineMapRegion&gt; = ALL_REGIONS, maxResults: Int = 4 ): OfflineMapRecommendationResult</ID>
@@ -4409,14 +4059,11 @@
     <ID>ReturnCount:ReturnCorridorSnapper.kt$ReturnCorridorSnapper$@JvmStatic fun snapActiveRoute( currentLat: Double, currentLng: Double, route: RouteWithPath, isReverseReturn: Boolean, homeDestination: HomeDestination? = null ): CorridorSnapResult</ID>
     <ID>ReturnCount:ReturnCorridorSnapper.kt$ReturnCorridorSnapper$@JvmStatic fun snapToCorridor( currentLat: Double, currentLng: Double, currentAltitude: Double = 0.0, activeRoute: RouteWithPath? = null, homeDestination: HomeDestination? = null, savedRoutes: List&lt;RouteWithPath&gt; = emptyList(), forceReverseReturn: Boolean = false ): CorridorSnapResult?</ID>
     <ID>ReturnCount:ReturnNavigationRepository.kt$ReturnNavigationRepository$@Synchronized private fun recalculateNavigationMetrics( currentLocation: LatLng? = banalRepository.currentLocation.value )</ID>
-    <ID>ReturnCount:RouteFilterCriteria.kt$RouteFilterCriteria$fun matches(route: RouteWithPath): Boolean</ID>
     <ID>ReturnCount:RoutesRepository.kt$RoutesRepository$private fun fetchAuthenticatedAthleteId(accessToken: String): Int</ID>
     <ID>ReturnCount:RrArtifactFilter.kt$RrArtifactFilter$private fun classifyBeat( rr: Double, dRR: Double, mRR: Double, nextDRR: Double, prevDRR: Double, th1: Double, th2: Double, med: Double, nextRR: Double? = null, prevRR: Double? = null ): Int</ID>
     <ID>ReturnCount:SafDirectoryScanner.kt$SafDirectoryScanner$private suspend fun scanDirectoryRecursive( directory: DocumentFile, targetFormat: String, currentDepth: Int, maxDepth: Int, visitedUris: MutableSet&lt;Uri&gt;, result: MutableList&lt;Pair&lt;String, Uri&gt;&gt;, cancelSignal: (() -&gt; Boolean)? )</ID>
     <ID>ReturnCount:SampleClockSynchronizer.kt$SampleClockSynchronizer$private fun drainPendingLocked( initFuture: CompletableFuture&lt;Void&gt;, dbExecutor: Executor, initError: Throwable? ): List&lt;Pair&lt;(Throwable) -&gt; Unit, Throwable&gt;&gt;</ID>
-    <ID>ReturnCount:SegmentFilterCriteria.kt$SegmentFilterCriteria$fun matches(segment: SegmentWithPath): Boolean</ID>
     <ID>ReturnCount:SensorFieldState.kt$fun packVisibleRowsForLandscape( fields: List&lt;SensorFieldState&gt;, tuningConfig: TuningConfig? = null, screenMode: ScreenMode = ScreenMode.TRACKING, isLandscape: Boolean = false, showMap: Boolean = false ): List&lt;List&lt;SensorFieldState&gt;&gt;</ID>
-    <ID>ReturnCount:SensorFieldStyle.kt$SensorFieldStyle.Companion$fun resolveBorder( borderThickness: Dp, borderContrast: Float, isDarkTheme: Boolean, isSelectedForMove: Boolean = false ): BorderStroke?</ID>
     <ID>ReturnCount:SensorQuotaReconciliationManager.kt$SensorQuotaReconciliationManager$fun checkDowngradeReconciliation(): Boolean</ID>
     <ID>ReturnCount:SensorQuotaReconciliationManager.kt$SensorQuotaReconciliationManager$fun determineRecommendedUnpairDeviceId(pairedDevices: List&lt;DeviceUiData&gt;): Long</ID>
     <ID>ReturnCount:SensorQuotaReconciliationManager.kt$SensorQuotaReconciliationManager$fun parseLastSeenTimestamp(lastSeen: String?): Long</ID>
@@ -4489,7 +4136,6 @@
     <ID>ReturnCount:TcxWorkoutParser.kt$TcxWorkoutParser$override fun parse(stream: InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
     <ID>ReturnCount:TelemetryChartGestures.kt$TelemetryChartSearch$fun findFloorIndex( points: List&lt;PathPoint&gt;, targetValue: Double, isTimeDomain: Boolean = false ): Int</ID>
     <ID>ReturnCount:TelemetryChartGestures.kt$TelemetryChartSearch$fun findLowerBoundIndex( points: List&lt;PathPoint&gt;, targetValue: Double, isTimeDomain: Boolean = false ): Int</ID>
-    <ID>ReturnCount:TelemetryChartOrder.kt$fun moveTelemetryChartInOrder( fullOrder: List&lt;TelemetryChartKind&gt;, visibleAvailableOrder: List&lt;TelemetryChartKind&gt;, fromAvailableIndex: Int, toAvailableIndex: Int ): List&lt;TelemetryChartKind&gt;</ID>
     <ID>ReturnCount:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$fun calculateGradeHistogram( gradeSegments: List&lt;Pair&lt;Double, Long&gt;&gt;, binWidth: Int = DEFAULT_GRADE_BIN_WIDTH ): TelemetryHistogramData?</ID>
     <ID>ReturnCount:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$fun calculatePowerHistogram( samples: List&lt;ZoneSample&gt;, thresholds: PowerZoneThresholds, binWidth: Int = DEFAULT_POWER_BIN_WIDTH ): TelemetryHistogramData?</ID>
     <ID>ReturnCount:TelemetryHistogramCalculator.kt$TelemetryHistogramCalculator$fun calculateTailCutoff( bins: List&lt;TelemetryHistogramBin&gt;, totalDuration: Long, thresholds: PowerZoneThresholds, binWidth: Int, dataMax: Int ): Int?</ID>
@@ -4501,8 +4147,6 @@
     <ID>ReturnCount:TrackingSparklineResolver.kt$TrackingSparklineResolver$fun resolveSparklineZoneThresholds( sensorType: SensorType?, sportType: BSportType, graphColor: String?, tuningConfig: TuningConfig, signalQuality: HrvSignalQualityStatus?, totalWPrimeKj: Double, zoneTypeResolver: (SensorType, BSportType) -&gt; SettingsDataStore.ZoneType?, zoneCutoffsResolver: (SettingsDataStore.ZoneType) -&gt; List&lt;Int&gt; ): SparklineZoneThresholds?</ID>
     <ID>ReturnCount:TrackingTabsScreen.kt$internal suspend fun navigateToPagerTarget( tabIndex: Int, screenMode: ScreenMode, currentPageCount: () -&gt; Int, pageCountFlow: Flow&lt;Int&gt;, onUpdateLastKnownPage: (Int) -&gt; Unit, animateScrollToPage: suspend (Int) -&gt; Unit, scrollToPage: suspend (Int) -&gt; Unit, timeoutMs: Long = 2000L ): Boolean</ID>
     <ID>ReturnCount:TrackingViewModel.kt$TrackingViewModel$private fun calculateZoneColor( sensorData: FilteredSensorData&lt;*&gt;, activityType: ActivityType ): Color</ID>
-    <ID>ReturnCount:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$@VisibleForTesting fun resolveRadarLightDefaultMode(prefs: Preferences): RadarLightMode</ID>
-    <ID>ReturnCount:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion.&lt;no name provided&gt;$override suspend fun shouldMigrate(currentData: Preferences): Boolean</ID>
     <ID>ReturnCount:TurnByTurnNavigationEngine.kt$TurnByTurnNavigationEngine$@Synchronized fun onLocationChanged( locLat: Double, locLng: Double, tuningConfig: TuningConfig = TuningConfig() ): TurnNavigationState</ID>
     <ID>ReturnCount:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun updateGnssPosition( eastMeters: Double, northMeters: Double, accuracyMeters: Double, timestampMs: Long = currentTimestampMs, isStationary: Boolean = false, decoupleVelocity: Boolean = false ): Boolean</ID>
     <ID>ReturnCount:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$fun updateSpeed(speedMps: Double, variance: Double, timestampMs: Long = currentTimestampMs): Boolean</ID>
@@ -4524,11 +4168,6 @@
     <ID>ReturnCount:WorkoutClusterRepository.kt$WorkoutClusterRepository$private suspend fun healUntrimmedClusterNames( clusters: List&lt;WorkoutCluster&gt;, shouldAbortWrite: () -&gt; Boolean = { false } ): List&lt;WorkoutCluster&gt;</ID>
     <ID>ReturnCount:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$internal fun computeScalingBounds(sortedValues: List&lt;Double&gt;): Triple&lt;Double, Double, Boolean&gt;</ID>
     <ID>ReturnCount:WorkoutClusterTrendMath.kt$WorkoutClusterTrendMath$internal fun percentile(sortedValues: List&lt;Double&gt;, p: Double): Double</ID>
-    <ID>ReturnCount:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig$fun requiresHorizontalGestureIsolation( availability: WorkoutDetailSectionAvailability, detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences(), isTouchingInteractiveCanvas: Boolean = true, touchXDp: Float? = null, screenWidthDp: Float? = null, edgeSwipeGutterDp: Float = 32f ): Boolean</ID>
-    <ID>ReturnCount:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$fun deserializeTabs(raw: String?): List&lt;WorkoutDetailTabConfig&gt;</ID>
-    <ID>ReturnCount:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$fun moveSectionInTab( tabs: List&lt;WorkoutDetailTabConfig&gt;, tabIndex: Int, fromSectionIndex: Int, toSectionIndex: Int ): List&lt;WorkoutDetailTabConfig&gt;</ID>
-    <ID>ReturnCount:WorkoutDetailTabConfig.kt$WorkoutDetailTabConfig.Companion$fun resolveTabIndexForSectionOrNull( visibleTabs: List&lt;WorkoutDetailTabConfig&gt;, targetSection: WorkoutDetailSectionType?, availability: WorkoutDetailSectionAvailability? = null, detailPreferences: WorkoutDetailPreferences = WorkoutDetailPreferences() ): Int?</ID>
-    <ID>ReturnCount:WorkoutFilterCriteria.kt$WorkoutFilterCriteria$fun matches(workout: WorkoutData): Boolean</ID>
     <ID>ReturnCount:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$@JvmStatic @JvmOverloads fun loadWorkoutMmpSnapshot( summariesDb: SQLiteDatabase?, samplesDb: SQLiteDatabase?, workoutId: Long, nowEpochSec: Long = System.currentTimeMillis() / 1000L ): Snapshot</ID>
     <ID>ReturnCount:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$private fun loadWorkoutPowerSamples( summariesDb: SQLiteDatabase, samplesDb: SQLiteDatabase?, workoutId: Long ): LoadedPowerSamples?</ID>
     <ID>ReturnCount:WorkoutMmpCurveModels.kt$WorkoutMmpCurveMath$fun buildUiModel( snapshot: WorkoutMmpBenchmarkQueries.Snapshot?, referenceMode: MmpReferenceMode = MmpReferenceMode.ALL_TIME, athleteWeightKg: Double? = null ): WorkoutMmpCurveUiModel?</ID>
@@ -4540,7 +4179,6 @@
     <ID>ReturnCount:WorkoutPhotoManager.kt$WorkoutPhotoManager$private fun isSafePhotoIdentifier(uniqueId: String): Boolean</ID>
     <ID>ReturnCount:WorkoutPostProcessingService.kt$WorkoutPostProcessingService$override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int</ID>
     <ID>ReturnCount:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector.Companion$@JvmStatic fun resolvePrimaryCauseCategory(entries: List&lt;DiagnosticErrorEntry&gt;): DiagnosticCategory</ID>
-    <ID>ReturnCount:WorkoutSectionType.kt$WorkoutSectionType.Companion$fun fromSerializedString(serialized: String?): List&lt;WorkoutSectionType&gt;</ID>
     <ID>ReturnCount:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$fun alignIncomingSamples( existingTimeline: List&lt;ExistingSampleAnchor&gt;, incomingPoints: List&lt;IncomingSamplePoint&gt;, eligibleSensors: Set&lt;SensorType&gt;, toleranceMs: Long = DEFAULT_ALIGNMENT_TOLERANCE_MS ): List&lt;MergedRowUpdate&gt;</ID>
     <ID>ReturnCount:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$fun hasOverlappingRrBeats( rrIntervals: List&lt;WorkoutRrInterval&gt;, existingTimeline: List&lt;ExistingSampleAnchor&gt;, toleranceMs: Long = DEFAULT_ALIGNMENT_TOLERANCE_MS ): Boolean</ID>
     <ID>ReturnCount:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$internal fun findNearestTimestampIndex( sortedTimestamps: LongArray, targetMs: Long, toleranceMs: Long = DEFAULT_ALIGNMENT_TOLERANCE_MS ): Int</ID>
@@ -4569,7 +4207,6 @@
     <ID>SwallowedException:BackupImportSecurityTest.kt$BackupImportSecurityTest$e: UnsupportedOperationException</ID>
     <ID>SwallowedException:BaseOAuthCallbackActivityDeletionContractTest.kt$BaseOAuthCallbackActivityDeletionContractTest$e: ClassNotFoundException</ID>
     <ID>SwallowedException:BatterySaverController.kt$BatterySaverController$e: Exception</ID>
-    <ID>SwallowedException:CockpitTypography.kt$CockpitTypography$t: Throwable</ID>
     <ID>SwallowedException:ControlTrackingScreen.kt$e2: Exception</ID>
     <ID>SwallowedException:ControlTrackingScreen.kt$e3: Exception</ID>
     <ID>SwallowedException:ControlTrackingScreen.kt$e: Exception</ID>
@@ -4593,7 +4230,6 @@
     <ID>SwallowedException:LiveSegmentsRepositoryConcurrencyTest.kt$LiveSegmentsRepositoryConcurrencyTest$t: Throwable</ID>
     <ID>SwallowedException:LocalizationTestCacheTest.kt$LocalizationTestCacheTest$e: UnsupportedOperationException</ID>
     <ID>SwallowedException:LocalizationTestCacheTest.kt$LocalizationTestCacheTest$t: Throwable</ID>
-    <ID>SwallowedException:MainActivityWithNavigation.kt$MainActivityWithNavigation$e: Throwable</ID>
     <ID>SwallowedException:MilestoneAutoNamingManager.kt$MilestoneAutoNamingManager$e: Exception</ID>
     <ID>SwallowedException:PeriodMapUtils.kt$e: Exception</ID>
     <ID>SwallowedException:PeriodSummaryCard.kt$e: Exception</ID>
@@ -4605,7 +4241,6 @@
     <ID>SwallowedException:RoutesViewModel.kt$RoutesViewModel$e: Exception</ID>
     <ID>SwallowedException:SafDirectoryScanner.kt$SafDirectoryScanner$e: Exception</ID>
     <ID>SwallowedException:SensorQuotaReconciliationManager.kt$SensorQuotaReconciliationManager$e: Throwable</ID>
-    <ID>SwallowedException:SettingsDataStore.kt$SettingsDataStore$e: IllegalArgumentException</ID>
     <ID>SwallowedException:SettingsDataStoreBaselinesTest.kt$SettingsDataStoreBaselinesTest$e: IllegalArgumentException</ID>
     <ID>SwallowedException:SportTypeReconciliationHelper.kt$SportTypeReconciliationHelper$e: Exception</ID>
     <ID>SwallowedException:StravaHelper.kt$StravaHelper$e: Exception</ID>
@@ -4615,7 +4250,6 @@
     <ID>SwallowedException:TrackingTabsScreen.kt$e: Throwable</ID>
     <ID>SwallowedException:TuningPreferencesCockpitTypographyTest.kt$TuningPreferencesCockpitTypographyTest$e: IllegalArgumentException</ID>
     <ID>SwallowedException:WorkoutClusterEngine.kt$WorkoutClusterEngine$e: Exception</ID>
-    <ID>SwallowedException:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$e: Exception</ID>
     <ID>SwallowedException:WorkoutPhotoManager.kt$WorkoutPhotoManager$e: Exception</ID>
     <ID>SwallowedException:WorkoutRecordingErrorCollector.kt$WorkoutRecordingErrorCollector.Companion$e: Exception</ID>
     <ID>SwallowedException:WorkoutRepositoryCropTest.kt$WorkoutRepositoryCropTest$e: Exception</ID>
@@ -4652,7 +4286,6 @@
     <ID>TooGenericExceptionCaught:BikeBellAudioSynthesizer.kt$BikeBellAudioSynthesizer$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:BulkImportBatchContext.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:CloudWorkoutSourceScanner.kt$CloudWorkoutSourceScanner$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:CockpitTypography.kt$CockpitTypography$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:ControlTrackingScreen.kt$e2: Exception</ID>
     <ID>TooGenericExceptionCaught:ControlTrackingScreen.kt$e3: Exception</ID>
     <ID>TooGenericExceptionCaught:ControlTrackingScreen.kt$e: Exception</ID>
@@ -4703,8 +4336,6 @@
     <ID>TooGenericExceptionCaught:LegacyImportEngine.kt$LegacyImportEngine$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:LifecycleUtils.kt$LifecycleUtils$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:LocationNameResolver.kt$LocationNameResolver$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:MainActivityWithNavigation.kt$MainActivityWithNavigation$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:MainActivityWithNavigation.kt$MainActivityWithNavigation$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:MigrationEngine.kt$MigrationEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:MigrationEngine.kt$MigrationEngine$swapError: Exception</ID>
     <ID>TooGenericExceptionCaught:MilestoneAutoNamingManager.kt$MilestoneAutoNamingManager$e: Exception</ID>
@@ -4771,7 +4402,6 @@
     <ID>TooGenericExceptionCaught:WorkoutClusterEngine.kt$WorkoutClusterEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterRepository.kt$WorkoutClusterRepository$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:WorkoutDeletionCoordinator.kt$WorkoutDeletionCoordinator$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:WorkoutFilterCriteria.kt$WorkoutFilterCriteria.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutMmpBenchmarkQueries.kt$WorkoutMmpBenchmarkQueries$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutPhotoManager.kt$WorkoutPhotoManager$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutPostProcessingCoordinator.kt$WorkoutPostProcessingCoordinator$t: Throwable</ID>
@@ -4793,10 +4423,8 @@
     <ID>TooManyFunctions:PolarOfflineGattCoordinator.kt$PolarOfflineGattCoordinator</ID>
     <ID>TooManyFunctions:PolarVeritySenseOfflineController.kt$PolarVeritySenseOfflineController</ID>
     <ID>TooManyFunctions:RoutesDatabaseManager.kt$RoutesDatabaseManager</ID>
-    <ID>TooManyFunctions:SettingsDataStore.kt$SettingsDataStore</ID>
     <ID>TooManyFunctions:TrackingTabsViewModel.kt$TrackingTabsViewModel : AndroidViewModel</ID>
     <ID>TooManyFunctions:TrackingViewModel.kt$TrackingViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:TuningPreferencesDataStore.kt$TuningPreferencesDataStore</ID>
     <ID>TooManyFunctions:WorkoutClusterEngine.kt$WorkoutClusterEngine</ID>
     <ID>TooManyFunctions:WorkoutClusterRepository.kt$WorkoutClusterRepository</ID>
     <ID>TooManyFunctions:WorkoutClustersViewModel.kt$WorkoutClustersViewModel : BaseMappableListViewModel</ID>
@@ -4812,7 +4440,6 @@
     <ID>UnusedParameter:ImportEngine.kt$ImportEngine$context: Context</ID>
     <ID>UnusedParameter:LapSplitAndMoveCalculator.kt$LapSplitAndMoveCalculator$updatedSamples: List&lt;CropSamplePoint&gt;? = null</ID>
     <ID>UnusedParameter:LapSplitAndMoveCalculator.kt$LapSplitAndMoveCalculator$workoutId: Long</ID>
-    <ID>UnusedParameter:MainActivityWithNavigation.kt$MainActivityWithNavigation$scrollToWorkoutId: Long?</ID>
     <ID>UnusedParameter:PeriodBarGraph.kt$periodType: PeriodType</ID>
     <ID>UnusedParameter:PolarOfflineGattCoordinator.kt$PolarOfflineGattCoordinator$features: Set&lt;PolarBleApi.PolarBleSdkFeature&gt;</ID>
     <ID>UnusedParameter:RadarSpatialAudioMath.kt$RadarSpatialAudioMath$trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND</ID>
@@ -4822,11 +4449,6 @@
     <ID>UnusedParameter:SwimWorkoutAdjustCard.kt$workoutId: Long</ID>
     <ID>UnusedParameter:TrackOnMapScreen.kt$climbs: List&lt;Climb&gt; = emptyList()</ID>
     <ID>UnusedParameter:TrackOnMapScreen.kt$knownLocations: List&lt;KnownLocationItem&gt; = emptyList()</ID>
-    <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$angle: Float</ID>
-    <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enabled: Boolean</ID>
-    <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$percent: Float</ID>
-    <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$zoom: Float</ID>
-    <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$prefs: Preferences</ID>
     <ID>UnusedParameter:WorkoutAutoNamingHelper.kt$WorkoutAutoNamingHelper$context: Context</ID>
     <ID>UnusedParameter:WorkoutClustersScreen.kt$modifier: Modifier = Modifier</ID>
     <ID>UnusedParameter:WorkoutDetailTabbedContent.kt$splitChartData: LapSplitChartData?</ID>
@@ -4991,5 +4613,7 @@
     <ID>WildcardImport:ZonePreviewComponents.kt$import androidx.compose.foundation.layout.*</ID>
     <ID>WildcardImport:ZonePreviewComponents.kt$import androidx.compose.material3.*</ID>
     <ID>WildcardImport:ZonePreviewComponents.kt$import androidx.compose.runtime.*</ID>
+    <ID>TooManyFunctions:SettingsDataStore.kt$SettingsDataStore</ID>
+    <ID>TooManyFunctions:TuningPreferencesDataStore.kt$TuningPreferencesDataStore</ID>
   </CurrentIssues>
 </SmellBaseline>

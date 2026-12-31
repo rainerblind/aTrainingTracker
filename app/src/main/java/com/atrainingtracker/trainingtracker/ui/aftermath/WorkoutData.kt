@@ -25,6 +25,8 @@ import com.atrainingtracker.trainingtracker.database.ClusterWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.database.CorridorWorkoutInput
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.database.WorkoutSummaryUpdate
+import com.atrainingtracker.trainingtracker.helpers.PhotoOverlayWorkoutInfo
+import com.atrainingtracker.trainingtracker.settings.FilterableWorkout
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
 import com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad
 import com.atrainingtracker.trainingtracker.repositories.DeletableWorkoutSnapshot
@@ -76,13 +78,13 @@ data class WorkoutData(
     override val fileBaseName: String?,
     override val workoutName: String,
     override val sportId: Long,
-    val sportName: String,
+    override val sportName: String,
     override val bSportType: BSportType,
-    val startTimeS: Long,
-    val formattedDate: String,
+    override val startTimeS: Long,
+    override val formattedDate: String,
     val formattedTime: String,
-    val localDateTime: LocalDateTime,
-    val equipmentName: String?,
+    override val localDateTime: LocalDateTime,
+    override val equipmentName: String?,
     override val equipmentId: Long,
     override val commute: Boolean,
     override val trainer: Boolean,
@@ -99,17 +101,17 @@ data class WorkoutData(
 
     override val totalDistance: Double,
     val maxDisplacement: Double?,
-    val activeTimeSec: Long,
+    override val activeTimeSec: Long,
     val totalTimeSec: Long,
-    val avgSpeedMps: Double,
-    val ascentMeters: Long,
+    override val avgSpeedMps: Double,
+    override val ascentMeters: Long,
     val descentMeters: Long,
     val minAltitude: Double?,
     val maxAltitude: Double?,
     val minAltitudeLatLng: LatLng? = null,
     val maxAltitudeLatLng: LatLng? = null,
     val maxDisplacementLatLng: LatLng? = null,
-    val startLatLng: LatLng? = null,
+    override val startLatLng: LatLng? = null,
     val endLatLng: LatLng? = null,
 
     override val description: String?,
@@ -147,7 +149,7 @@ data class WorkoutData(
     val aerobicDecouplingPct: Double? = null,
     val isPowerBasedEfficiency: Boolean = true,
     val isAerobicDecouplingHighDrift: Boolean = false,
-    val normalizedPowerWatts: Double? = null,
+    override val normalizedPowerWatts: Double? = null,
     val intensityFactor: Double? = null,
     val tss: Double? = null,
     val trainingLoad: ResolvedTrainingLoad? = null,
@@ -171,7 +173,7 @@ data class WorkoutData(
 
     // Per-workout transient Health Connect sync flag (REQ-REV-014.1 / ATT-7669)
     val syncToHealthConnect: Boolean? = null
-) : WorkoutSummaryUpdate, CorridorWorkoutInput, DeletableWorkoutSnapshot {
+) : WorkoutSummaryUpdate, CorridorWorkoutInput, DeletableWorkoutSnapshot, PhotoOverlayWorkoutInfo, FilterableWorkout {
 
     override fun toClusterWorkoutSnapshot(): ClusterWorkoutSnapshot = ClusterWorkoutSnapshot(
         id = id,

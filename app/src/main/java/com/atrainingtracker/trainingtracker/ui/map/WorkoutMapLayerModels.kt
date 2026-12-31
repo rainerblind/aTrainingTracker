@@ -24,93 +24,35 @@ import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.MapType
 
-/**
- * Toggleable spatial overlay layers available in the full-screen workout map mode (`REQ-MAP-069.3`).
- */
-enum class WorkoutMapSpatialLayer {
-    PRIMARY_TRACK,
-    SEGMENTS,
-    ROUTES,
-    MARKERS,
-    CLIMBS,
-    LAP_HIGHLIGHTS,
-    PHOTOS;
-
-    companion object {
-        /**
-         * Sensible default spatial overlays for fresh installations or unconfigured preferences
-         * (`REQ-MAP-069.3`, `REQ-MAP-079.1`).
-         * Excludes [CLIMBS] by default (mirroring [GeneralMapLayer.DEFAULT_ENABLED]) to prevent visual clutter
-         * until explicitly toggled on by the athlete; includes [PHOTOS] so geotagged or interpolated
-         * workout photo thumbnail markers appear in full-screen workout map mode out of the box.
-         */
-        @JvmField
-        val DEFAULT_ENABLED: Set<WorkoutMapSpatialLayer> = setOf(
-            PRIMARY_TRACK,
-            SEGMENTS,
-            ROUTES,
-            MARKERS,
-            LAP_HIGHLIGHTS,
-            PHOTOS
-        )
-    }
-}
+typealias WorkoutMapSpatialLayer = com.atrainingtracker.trainingtracker.settings.WorkoutMapSpatialLayer
+typealias WorkoutBaseMapType = com.atrainingtracker.trainingtracker.settings.WorkoutBaseMapType
+typealias WorkoutMapLayerConfig = com.atrainingtracker.trainingtracker.settings.WorkoutMapLayerConfig
 
 /**
- * Mutually exclusive base-map tile styles available in the full-screen workout map mode (`REQ-MAP-069.3`).
+ * Maps a domain [WorkoutBaseMapType] to the Google Maps Compose [MapType] (`REQ-ARC-012.2`).
  */
-enum class WorkoutBaseMapType(val mapType: MapType) {
-    NORMAL(MapType.NORMAL),
-    TERRAIN(MapType.TERRAIN),
-    SATELLITE(MapType.SATELLITE),
-    HYBRID(MapType.HYBRID);
-
-    companion object {
-        val DEFAULT: WorkoutBaseMapType = TERRAIN
-
-        /**
-         * Returns the theme-appropriate default base-map style when no explicit user override is
-         * persisted (`REQ-MAP-021`, `REQ-MAP-069.3`): [NORMAL] (with `DarkMapStyle`) in dark/AMOLED
-         * mode to prevent bright daytime glare, and [TERRAIN] in light mode.
-         */
-        fun defaultForTheme(isDark: Boolean): WorkoutBaseMapType =
-            if (isDark) NORMAL else TERRAIN
+val WorkoutBaseMapType.mapType: MapType
+    get() = when (this) {
+        WorkoutBaseMapType.NORMAL -> MapType.NORMAL
+        WorkoutBaseMapType.TERRAIN -> MapType.TERRAIN
+        WorkoutBaseMapType.SATELLITE -> MapType.SATELLITE
+        WorkoutBaseMapType.HYBRID -> MapType.HYBRID
     }
-}
 
 /**
- * Persisted configuration for full-screen workout map spatial overlays and base-map type (`REQ-MAP-069.3`).
- *
- * When [baseMapType] is `null` (unset), [effectiveBaseMapType] follows the active theme default
- * ([WorkoutBaseMapType.defaultForTheme]). Once the athlete explicitly selects a base map type,
- * that explicit choice takes precedence in both light and dark modes.
+ * Returns true when any spatial layer, base-map type, or technical track differs from defaults,
+ * used to highlight the floating Layers action button (`REQ-MAP-069.3`).
  */
-data class WorkoutMapLayerConfig(
-    val enabledLayers: Set<WorkoutMapSpatialLayer> = WorkoutMapSpatialLayer.DEFAULT_ENABLED,
-    val baseMapType: WorkoutBaseMapType? = null
-) {
-    /**
-     * Resolves the active [WorkoutBaseMapType] respecting explicit persisted selections and
-     * falling back to the theme-appropriate default when [baseMapType] is unset (`REQ-MAP-021`).
-     */
-    fun effectiveBaseMapType(isDark: Boolean): WorkoutBaseMapType =
-        baseMapType ?: WorkoutBaseMapType.defaultForTheme(isDark)
-
-    /**
-     * Returns true when any spatial layer, base-map type, or technical track differs from defaults,
-     * used to highlight the floating Layers action button (`REQ-MAP-069.3`).
-     */
-    fun hasCustomOverrides(
-        enabledTrackTypes: Set<TrackType> = setOf(TrackType.BEST),
-        showTechnicalTracks: Boolean = false,
-        isDark: Boolean = false
-    ): Boolean {
-        val hasExtraTechnicalTracks = showTechnicalTracks && enabledTrackTypes.any { it != TrackType.BEST }
-        val effectiveBase = effectiveBaseMapType(isDark)
-        return enabledLayers != WorkoutMapSpatialLayer.DEFAULT_ENABLED ||
-            effectiveBase != WorkoutBaseMapType.defaultForTheme(isDark) ||
-            hasExtraTechnicalTracks
-    }
+fun WorkoutMapLayerConfig.hasCustomOverrides(
+    enabledTrackTypes: Set<TrackType> = setOf(TrackType.BEST),
+    showTechnicalTracks: Boolean = false,
+    isDark: Boolean = false
+): Boolean {
+    val hasExtraTechnicalTracks = showTechnicalTracks && enabledTrackTypes.any { it != TrackType.BEST }
+    val effectiveBase = effectiveBaseMapType(isDark)
+    return enabledLayers != WorkoutMapSpatialLayer.DEFAULT_ENABLED ||
+        effectiveBase != WorkoutBaseMapType.defaultForTheme(isDark) ||
+        hasExtraTechnicalTracks
 }
 
 /**
@@ -152,9 +94,10 @@ fun resolveOptionalTechnicalTrackTypes(
  * Pure, unit-testable resolver matching Workout Details' spatial overlays (`REQ-MAP-069.3`):
  * - Always renders the recorded/primary workout track (`TrackType.BEST`, or the first available track).
  * - Adds enabled optional technical track sources (`GPS`, `FUSED`, `ATT_FUSED`) when [showTechnicalTracks] is true.
- * - Automatically renders Workout Details overlays (`segments`, `routes`, `markers` + lap start/end markers, `lapHighlight`),
- *   keeping `knownLocations` and `climbs` empty to match `TrackOnMapScreen` 1:1.
+ * - Automatically renders Workout Details overlays (`segments`, `routes`, `markers` + lap start/end markers,
+ *   `lapHighlight`), keeping `knownLocations` and `climbs` empty to match `TrackOnMapScreen` 1:1.
  */
+@Suppress("LongParameterList")
 fun resolveFullscreenWorkoutMapContent(
     tracks: List<MapTrack>,
     segments: List<MapSegment>,

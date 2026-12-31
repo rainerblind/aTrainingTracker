@@ -59,6 +59,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.RunningDynamicsMetricRa
 import com.atrainingtracker.trainingtracker.ui.aftermath.RunningDynamicsSummary
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionAvailability
+import com.atrainingtracker.trainingtracker.ui.aftermath.fromWorkoutState
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabPreset

@@ -101,6 +101,7 @@ import com.atrainingtracker.trainingtracker.settings.TelemetryGraphColorPreferen
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.LocalCockpitTypography
+import com.atrainingtracker.trainingtracker.ui.tracking.typography.asFontWeight
 
 
 typealias ViewSize = com.atrainingtracker.trainingtracker.database.ViewSize

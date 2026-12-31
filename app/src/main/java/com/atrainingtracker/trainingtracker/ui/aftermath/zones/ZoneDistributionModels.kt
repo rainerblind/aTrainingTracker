@@ -51,7 +51,8 @@ data class ZoneTimeEntry(
 }
 
 /**
- * Individual frequency bin for uniform linear marginal histograms on non-zoned telemetry and elevation graphs (REQ-UI-446).
+ * Individual frequency bin for uniform linear marginal histograms on non-zoned telemetry
+ * and elevation graphs (REQ-UI-446).
  */
 data class LinearHistogramBin(
     val binIndex: Int,
@@ -114,22 +115,9 @@ data class TelemetryHistogramData(
 }
 
 /**
- * Display modes for zone distribution cards (REQ-UI-372).
+ * Compatibility typealias preserving legacy `ui.aftermath.zones` imports (`REQ-ARC-012.2`).
  */
-enum class ZoneCardDisplayMode {
-    STACKED_BAR,
-    COLUMNS,
-    HISTOGRAM,
-    @Deprecated("Legacy alias for COLUMNS", ReplaceWith("COLUMNS"))
-    FIVE_ZONES;
-
-    /**
-     * Resolves the effective display mode enforcing Tier 3 domain fallback (REQ-UI-372.8):
-     * If HISTOGRAM is requested but fine-grained histogram telemetry is unavailable, falls back to COLUMNS.
-     */
-    fun resolveWithHistogramFallback(hasHistogram: Boolean): ZoneCardDisplayMode =
-        if (this == HISTOGRAM && !hasHistogram) COLUMNS else this
-}
+typealias ZoneCardDisplayMode = com.atrainingtracker.trainingtracker.settings.ZoneCardDisplayMode
 
 /**
  * Aggregate time distribution data for a workout (5 zones for HR/Pace, 7 zones for Cycling Power),

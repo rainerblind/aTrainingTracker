@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.7  
+**Version**: 1.0.9  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 4
+**Total Tests**: 5
 
 ---
 
@@ -70,6 +70,24 @@
   4. *Production Hygiene, SQL Identifier Quoting & Detekt Baseline Ratchet Verification (`TST-ARC-011.4`, `RepositoriesArchitectureHardeningTest.kt`, `MultisportLapCoordinatorTest.kt`, `:app:detekt`, `check_static_analysis_baselines.py`)*:
      • Verify `EquipmentRepository.equipmentList` returns `List<EquipmentDbHelper.EquipmentData>` with zero unchecked cast warnings; verify `MultisportLapSamplesRepositoryHelper` propagates `CancellationException` and `Error` out of `queryLastFiniteAltitude` (returning `Double.NaN` only on `Exception`) and executes idempotently quoted SQLite table identifiers across `ALTER TABLE` / `UPDATE` transitions (including hyphenated/special table names and pre-quoted `getTableName` outputs in Robolectric SQLite); verify `:app:detekt` passes (`0` unbaselined issues) with strictly reduced `app/detekt-baseline.xml` (`5,050 -> 5,028`, `-22` pruned) and `check_static_analysis_baselines.py --require-pmd` exit `0`. Tag `@Tst("TST-ARC-011.4")`.
 
+### TST-ARC-012: **`app-core` Dead Island Excision, Upward `ui.*` Decoupling, Core Monolith Decomposition & Static Analysis Ratchet Verification Suite (`ATT-10221`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review, Emulator Smoke
+- **Requirement(s)**: `REQ-ARC-012` (`REQ-ARC-012.1`, `REQ-ARC-012.2`, `REQ-ARC-012.3`, `REQ-ARC-012.4`)
+- **Component**: `AppCoreArchitectureHardeningTest.kt`, `MainActivityWithNavigationInteropTest.kt`, `ArchitectureConformanceContractTest.kt`, `DeadCodeEliminationContractTest.kt`, `tools/test_check_static_analysis_baselines.py`
+- **Jira**: `ATT-10221`
+- **Test Description**:
+  1. *Dead Island Excision, PMD Cleanup & Deduplication Parity Verification (`TST-ARC-012.1`, `AppCoreArchitectureHardeningTest.kt`, `MainActivityWithNavigationInteropTest.kt`, `:app:pmdMain`)*:
+     • Verify via classpath reflection (`Class.forName`) that `views.SensorArrayAdapter` and `fragments.mapFragments.Roughness` are absent, and that `MainActivityWithNavigation` no longer declares `mTrainingApplication` or implements `PreferenceFragmentCompat.OnPreferenceStartScreenCallback`; verify `MyHelper.string2Double` matches `LocaleNumberParser.parseFiniteDoubleOrNull` across `.`/`,` decimals, whitespace, signs, and invalid inputs (`0.0` fallback); verify `BikeBellAudioSynthesizer.EXTERNAL_DEVICE_TYPES` and `RadarAudioSynthesizer.EXTERNAL_DEVICE_TYPES` equal canonical `AudioOutputDeviceTypes.EXTERNAL_DEVICE_TYPES`. Tag `@Tst("TST-ARC-012.1")`.
+  2. *Upward `ui.*` Layer Inversion Elimination & Observer Dispatch Verification (`TST-ARC-012.2`, `ArchitectureConformanceContractTest.kt`, `AppCoreArchitectureHardeningTest.kt`)*:
+     • Verify `ArchitectureConformanceContractTest` enforces zero `com.atrainingtracker.*.ui.*` imports/FQCNs in `MyPreferenceManager.kt`, `TuningPreferencesDataStore.kt`, `PhotoTrackOverlayComposer.kt`, and `ShareUtils.kt`; verify `TuningPreferencesDataStore` observer registration (`registerConfigObserver`/`unregisterConfigObserver`) replays current config immediately on registration, dispatches updates on `syncCachedConfig()`, stops notifying after unregistration, and updates `SmartBrakeLightDetector`/`RadarLightController` strictly via the bootstrap observer wired by `AppBootstrapCoordinator`; verify `PhotoOverlayWorkoutInfo` compatibility with `WorkoutData` and `LauncherIconVariant` compatibility across `monetization` and `ui.branding` typealias. Tag `@Tst("TST-ARC-012.2")`.
+  3. *Core Monolith Decomposition & Extracted Collaborator Parity Verification (`TST-ARC-012.3`, `AppCoreArchitectureHardeningTest.kt`, `MainActivityWithNavigationInteropTest.kt`, `SettingsDataStore*Test.kt`, `TuningPreferencesDataStore*Test.kt`, `TrainingApplication*Test.kt`)*:
+     • Verify `TuningPreferencesDataStore.kt`, `TrainingApplication.java`, `SettingsDataStore.kt`, and `MainActivityWithNavigation.kt` are each strictly `< 1,500` LoC with `0` semicolon-packed lines; verify extracted delegates (`TuningConfigCodec`, `AppBootstrapCoordinator`, `TrainingLegacyPrefsDelegate`, `SettingsDataStoreKeys`, `SensorBatteryMonitorDelegate`) preserve round-trip persistence, null-safe static `SharedPreferences` reads, and battery deduplication/alert behavior; verify live `emulator-5554` cold launch of `MainActivityWithNavigation` boots cleanly with `0` crashes (`logcat`) and inspected screenshot (`Rule 8.5`). Tag `@Tst("TST-ARC-012.3")`.
+  4. *Detekt & PMD Baseline Monotonic Ratchet Verification (`TST-ARC-012.4`, `:app:detekt`, `:app:pmdMain`, `tools/check_static_analysis_baselines.py`, `tools/test_check_static_analysis_baselines.py`)*:
+     • Verify `:app:detekt` (`0` unbaselined issues) with strictly reduced `app/detekt-baseline.xml` (`4,989 -> 4,613`, `-376`), `0` PMD violations across all slice Java files (`TrainingApplication.java`, `TrainingLegacyPrefsDelegate.java`, `MyHelper.java`) with `app/pmd-baseline.xml` reduced by `-3` (`50 -> 47`), `python3 tools/check_static_analysis_baselines.py --require-pmd --base-ref sprint/2026-12-31_01_Früh` exit `0`, and `python3 -m unittest tools/test_check_static_analysis_baselines.py` (`9/9`) PASS. Tag `@Tst("TST-ARC-012.4")`.
+
 ---
 
 ### TST-PRO-194: **Per-Ticket Slow-Corpus Replay Deferral, Daily Tier-2 Slow-Corpus Trigger & Non-UI Transitive `ui/**` Robolectric Cap Verification Suite (`ATT-11087`)** [Verified]
@@ -104,3 +122,5 @@
 | `1.0.5` | 2026-12-31 | Lane 3 Author (`ATT-11087`, `--as agent1`) | `ATT-11087` | Added `[Planned]` `TST-PRO-194` (`TST-PRO-194.1`–`.4`, symmetric with `REQ-PRO-194` in `req_process_stability_part3.md` `v1.0.177`, lean behavioral smoke tests per `Rule 8.10.3`) verifying per-ticket slow-corpus replay deferral & `--include-slow-corpus`, Daily Tier-2 automatic cumulative slow-corpus trigger in `baseline_manager.py`, pure non-UI transitive `ui/**` Robolectric cap & `--full-transitive-ui`, and `:app:compilePlayDebugUnitTestKotlin` compile-parity fallback + telemetry. |
 | `1.0.6` | 2026-12-31 | Lane 3 Author (`ATT-11087`, `--as agent1`) | `ATT-11087` | Gate 3 (`ATT-11090`) Rev 1 hardening of `[Planned]` `TST-PRO-194.3` & `.4` (symmetric with `REQ-PRO-194` `v1.0.178`): added explicit behavioral verification that `activities/` and `res/values*/` diffs are NOT treated as pure non-UI (while preserving `is_ui_touching()`), pre-early-return empty-`test_classes` compile-parity check, and canonical `sprint-planner/SKILL.md` (`L136`) isolated `--cmd-timeout 2400` Daily Tier-2 slow-corpus check. |
 | `1.0.7` | 2026-12-31 | Lane 3 Author (`ATT-11087`, `--as agent1`) | `ATT-11087` | Promoted `TST-PRO-194` (`TST-PRO-194.1`–`.4`, symmetric with `REQ-PRO-194` `v1.0.179`, `@tst`-linked in `tools/test_auto_gate.py` & `tools/test_baseline_manager.py`) to `[Verified]` after `150/150` Python unit tests PASS (`test_auto_gate.py` `96/96` + `test_baseline_manager.py` `54/54`), `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11087/`). |
+| `1.0.8` | 2026-12-31 | Lane 2 Author (`ATT-10221`, `--as agent1`) | `ATT-10221` | Added `[Planned]` `TST-ARC-012` (`TST-ARC-012.1`–`.4`, symmetric with `REQ-ARC-012` in `req_process_stability_part3.md` `v1.0.177`) verifying `app-core` dead island excision & PMD/duplication cleanup, zero upward `ui.*` imports & radar observer dispatch, `< 1,500`-LoC monolith decomposition + live `emulator-5554` cold launch, and Detekt/PMD baseline ratcheting. |
+| `1.0.9` | 2026-12-31 | Lane 2 Author (`ATT-10221`, `--as agent1`) | `ATT-10221` | Promoted `TST-ARC-012` (`TST-ARC-012.1`–`.4`, symmetric with `REQ-ARC-012` `v1.0.178`) to `[Verified]` after targeted unit/contract tests PASS (`AppCoreArchitectureHardeningTest`, `ArchitectureConformanceContractTest`, `DeadCodeEliminationContractTest`, `DataStoreHotPathContractTest`, `MainActivityWithNavigationInteropTest`, `MainActivityBatteryAlertLifecycleTest`, `MainActivityLifecycleTest`, `ShareUtilsTest`, `PhotoTrackOverlayComposerTest`, `TrainingApplicationStravaSyncTest`, `settings/*`, `audio/*`, `EditDeviceDialogRadarLightTest`), `:app:detekt` PASS (`4,989 -> 4,613`, `-376`), PMD slice violations = `0` (`50 -> 47`, `-3`), `9/9` `test_check_static_analysis_baselines.py` PASS, live `emulator-5554` cold-launch smoke (`0` crashes, `01_emulator_smoke.png` `720x1600`, `110 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10221/`. |

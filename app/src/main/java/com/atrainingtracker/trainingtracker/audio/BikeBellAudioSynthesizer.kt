@@ -62,18 +62,7 @@ class BikeBellAudioSynthesizer(
         const val ROLL_RESTORE_DELAY_MS: Long = 150L
 
         /** External audio output device types requiring explicit routing to built-in speaker. */
-        val EXTERNAL_DEVICE_TYPES: Set<Int> = setOf(
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_BLE_BROADCAST,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-            AudioDeviceInfo.TYPE_HEARING_AID
-        )
+        val EXTERNAL_DEVICE_TYPES: Set<Int> = AudioOutputDeviceTypes.EXTERNAL_DEVICE_TYPES
 
         // Resonant modal frequencies for authentic brass bell dome (REQ-UI-421.4, ATT-5282)
         const val HUM_FREQ: Double = 1020.0

@@ -18,25 +18,4 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.photos
 
-import androidx.annotation.StringRes
-import com.atrainingtracker.R
-
-/**
- * Configurable thumbnail display sizes for workout photo strips (REQ-UI-414.6 / ATT-5474).
- *
- * - [SMALL]: 56dp compact thumbnail
- * - [MEDIUM]: 76dp standard thumbnail (default)
- * - [LARGE]: 104dp high-visibility thumbnail
- */
-enum class PhotoThumbnailSize(
-    val dpSize: Int,
-    @StringRes val labelRes: Int
-) {
-    SMALL(56, R.string.settings_workout_photos_size_small),
-    MEDIUM(76, R.string.settings_workout_photos_size_medium),
-    LARGE(104, R.string.settings_workout_photos_size_large);
-
-    companion object {
-        val DEFAULT = MEDIUM
-    }
-}
+typealias PhotoThumbnailSize = com.atrainingtracker.trainingtracker.settings.PhotoThumbnailSize

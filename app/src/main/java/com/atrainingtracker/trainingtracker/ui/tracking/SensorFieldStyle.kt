@@ -18,7 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
@@ -31,50 +30,13 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
 /**
- * Design specifications and configurable styling variants for cockpit sensor fields (REQ-UI-258, ATT-2058, REQ-UI-276, ATT-2456).
- * Enables user selection and live evaluation in Expert Settings across corner radii,
- * card elevation, border thickness, border contrast, and inter-tile grid spacing while preserving production defaults.
+ * Compatibility typealias preserving legacy `ui.tracking` imports after relocating
+ * [SensorFieldVariant] to `com.atrainingtracker.trainingtracker.settings` (`REQ-ARC-012.2`).
  */
-enum class SensorFieldVariant(@StringRes val titleResId: Int) {
-    CLASSIC_SEAMLESS(R.string.sensor_field_variant_v0),
-    OUTLINED_TILES(R.string.sensor_field_variant_v1),
-    ELEVATED_CARDS(R.string.sensor_field_variant_v2),
-    SOFT_CAPSULES(R.string.sensor_field_variant_v3);
-
-    val displayName: String
-        get() = when (this) {
-            CLASSIC_SEAMLESS -> "Classic Seamless Grid"
-            OUTLINED_TILES -> "Modern Outlined Sport Tiles"
-            ELEVATED_CARDS -> "Elevated Sports Cards"
-            SOFT_CAPSULES -> "Soft Accent Capsules"
-        }
-
-    companion object {
-        // Backward-compatibility aliases
-        val VARIANT_0_BASELINE = CLASSIC_SEAMLESS
-        val VARIANT_1_OUTLINED_TILES = OUTLINED_TILES
-        val VARIANT_2_ELEVATED_CARDS = ELEVATED_CARDS
-        val VARIANT_3_CAPSULES = SOFT_CAPSULES
-
-        /**
-         * Safely decodes a persisted variant name from DataStore preferences.
-         * Gracefully maps legacy enum names to new canonical enum values.
-         */
-        fun fromStorage(name: String?): SensorFieldVariant {
-            return when (name) {
-                "CLASSIC_SEAMLESS", "VARIANT_0_BASELINE" -> CLASSIC_SEAMLESS
-                "OUTLINED_TILES", "VARIANT_1_OUTLINED_TILES" -> OUTLINED_TILES
-                "ELEVATED_CARDS", "VARIANT_2_ELEVATED_CARDS" -> ELEVATED_CARDS
-                "SOFT_CAPSULES", "VARIANT_3_CAPSULES" -> SOFT_CAPSULES
-                else -> CLASSIC_SEAMLESS
-            }
-        }
-    }
-}
+typealias SensorFieldVariant = com.atrainingtracker.trainingtracker.settings.SensorFieldVariant
 
 @Stable
 data class SensorFieldStyle(
@@ -89,6 +51,9 @@ data class SensorFieldStyle(
         @Composable get() = CardDefaults.cardElevation(defaultElevation = defaultElevation)
 
     companion object {
+        private const val THICKNESS_PADDING_MULTIPLIER = 1.5f
+        private const val CORNER_PADDING_MULTIPLIER = 0.15f
+
         val Variant0_Baseline = SensorFieldStyle(
             shape = RectangleShape,
             gridSpacing = 0.dp,
@@ -149,18 +114,15 @@ data class SensorFieldStyle(
             borderContrast: Float,
             isDarkTheme: Boolean,
             isSelectedForMove: Boolean = false
-        ): BorderStroke? {
-            if (isSelectedForMove) {
-                return BorderStroke(2.dp, TTColor.SensorActiveBorder)
+        ): BorderStroke? = when {
+            isSelectedForMove -> BorderStroke(2.dp, TTColor.SensorActiveBorder)
+            borderThickness <= 0.dp -> null
+            else -> {
+                val subtleColor = if (isDarkTheme) TTColor.SensorBorderDark else TTColor.SensorBorderLight
+                val maxContrastColor = if (isDarkTheme) Color.White else Color.Black
+                val t = borderContrast.coerceIn(0f, 1f)
+                BorderStroke(borderThickness, lerp(subtleColor, maxContrastColor, t))
             }
-            if (borderThickness <= 0.dp) {
-                return null
-            }
-            val subtleColor = if (isDarkTheme) TTColor.SensorBorderDark else TTColor.SensorBorderLight
-            val maxContrastColor = if (isDarkTheme) Color.White else Color.Black
-            val t = borderContrast.coerceIn(0f, 1f)
-            val color = lerp(subtleColor, maxContrastColor, t)
-            return BorderStroke(borderThickness, color)
         }
 
         /**
@@ -179,8 +141,12 @@ data class SensorFieldStyle(
             if (variant == SensorFieldVariant.CLASSIC_SEAMLESS && cornerRadius <= 0.dp && borderThickness <= 1.0.dp) {
                 return 0.dp
             }
-            val thicknessPadding = (borderThickness - 1.0.dp).coerceAtLeast(0.dp) * 1.5f
-            val cornerPadding = if (cornerRadius > 0.dp) (cornerRadius * 0.15f).coerceAtLeast(1.dp) else 0.dp
+            val thicknessPadding = (borderThickness - 1.0.dp).coerceAtLeast(0.dp) * THICKNESS_PADDING_MULTIPLIER
+            val cornerPadding = if (cornerRadius > 0.dp) {
+                (cornerRadius * CORNER_PADDING_MULTIPLIER).coerceAtLeast(1.dp)
+            } else {
+                0.dp
+            }
             val computed = baseStyle.gridSpacing.coerceAtLeast(2.dp) + thicknessPadding + cornerPadding
             return computed.coerceIn(2.dp, 12.dp)
         }
