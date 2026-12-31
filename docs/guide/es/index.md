@@ -2,7 +2,7 @@
 
 [Deutsch](../de/index.md) | [English](../en/index.md) | [Español](../es/index.md) | [Français](../fr/index.md) | [Italiano](../it/index.md) | [日本語](../ja/index.md) | [Nederlands](../nl/index.md) | [Polski](../pl/index.md) | [Português](../pt/index.md)
 
-Bienvenido a la guía oficial en español de **aTrainingTracker**. Este manual te acompaña por todas las funciones, opciones de configuración y métricas científicas de entrenamiento de la aplicación.
+Bienvenido a la guía oficial en español de **aTrainingTracker**: **para quienes buscan una app que haga mucho más que contar pasos y analizar el sueño**. Tanto si sales a tu primera carrera de 5 km o paseo en bici solo con tu móvil como si entrenas con sensores para una gran fondo, un maratón o un Ironman, este manual te acompaña paso a paso.
 
 ---
 
@@ -24,7 +24,7 @@ Bienvenido a la guía oficial en español de **aTrainingTracker**. Este manual t
    - Modo oscuro AMOLED, barras de zona y atenuación dinámica inteligente
    - Timbre electrónico de bicicleta integrado
 5. [Capítulo 5: Mapas, rutas GPX, perfiles de elevación y Strava Live Segments](05-maps-routes-climbs-segments.md)
-   - Importar y seguir rutas GPX (*Follow Track*)
+   - Mapas vectoriales OpenStreetMap sin conexión (*Ciclismo y gravel* y *Carrera y senderos* con sombreado), Google Maps y rutas GPX (*Follow Track*)
    - Perfil de elevación interactivo con colores de pendiente y categorías de montaña
    - Strava Live Segments en tiempo real con comparación frente a PR y KOM
 6. [Capítulo 6: Rutas favoritas y agrupación automática](06-automatic-route-clustering.md)

@@ -8,9 +8,14 @@
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 5.1 Importar rotas GPX e navegação no mapa
+## 5.1 Mapas OpenStreetMap offline, Google Maps e navegação GPX
 
-Segue percursos planeados com orientação visual fiável no Google Maps:
+Segue percursos planeados no **Google Maps** ou totalmente sem rede móvel com mapas vetoriais regionais **OpenStreetMap offline**:
+
+- **OpenStreetMap offline e estilos por modalidade**:
+  - Transfere pacotes regionais `.map` com **relevo sombreado topográfico (DEM)** diretamente na app para navegação 100% offline na serra.
+  - **Ciclismo e gravel (*Cycling & Gravel*)**: Destaca ciclovias, piso asfaltado face a estradões de terra e curvas de nível.
+  - **Corrida e trilhos (*Running & Trails*)**: Realça caminhos pedonais, trilhos florestais e singletracks, permitindo alternar a qualquer momento para o Google Maps (Mapa, Terreno ou Satélite).
 
 - **Importação simples de rotas**:
   - Carrega ficheiros `.gpx` diretamente das Transferências, aplicações de mensagens ou portais (Komoot, Strava, RideWithGPS) para **Rotas**.

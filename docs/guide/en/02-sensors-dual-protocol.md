@@ -19,7 +19,7 @@
   - Cycling Rearview Radar & Smart Tail Lights (BLE V1/V2 & ANT+ `0x28`/`0x23`)
   - Running Dynamics & Footpods (BLE RSC & ANT+ Stride), temperature sensors, and BLE iTPMS tire pressure sensors
 - **Scanning & Management**:
-  Open **All Sensors** (*Alle Sensoren*) from the navigation drawer (tabs *Connected* / *Paired* / *Known*). The app automatically scans for active transmitters in range and can periodically retry lost sensors with exponential backoff. Use the toggle switches to connect or disconnect individual sensors effortlessly, and tap the `+` button to pair new devices.
+  Open **All Sensors** from the navigation drawer (tabs *Connected* / *Paired* / *Known*). The app automatically scans for active transmitters in range and can periodically retry lost sensors with exponential backoff. Use the toggle switches to connect or disconnect individual sensors effortlessly, and tap the `+` button to pair new devices.
 
 </td>
 <td width="35%" valign="top" align="center">

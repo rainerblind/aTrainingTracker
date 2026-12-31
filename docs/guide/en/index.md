@@ -2,7 +2,7 @@
 
 [Deutsch](../de/index.md) | [English](../en/index.md) | [Español](../es/index.md) | [Français](../fr/index.md) | [Italiano](../it/index.md) | [日本語](../ja/index.md) | [Nederlands](../nl/index.md) | [Polski](../pl/index.md) | [Português](../pt/index.md)
 
-Welcome to the official **aTrainingTracker** User Guide. This comprehensive reference walks you through all features, configuration options, and sports science metrics offered by the application.
+Welcome to the official **aTrainingTracker** User Guide—**for everyone who wants an app that does much more than just count steps and analyze sleep**. Whether you are heading out for your very first 5K or weekend bike ride with just your smartphone, or training systematically with external sensors for a Gran Fondo, Marathon, or Ironman, this guide walks you through every feature and setting.
 
 ---
 
@@ -24,7 +24,7 @@ Welcome to the official **aTrainingTracker** User Guide. This comprehensive refe
    - AMOLED dark mode, zone gauges, and intelligent Auto-Dimmer
    - Integrated Electronic Bike Bell
 5. [Chapter 5: Maps, GPX Routes, Climb Profiles & Strava Live Segments](05-maps-routes-climbs-segments.md)
-   - Importing and following GPX routes (*Follow Track*)
+   - Offline OpenStreetMap vector styles (*Cycling & Gravel* and *Running & Trails* with hillshading), Google Maps & GPX routes (*Follow Track*)
    - Interactive zoomable elevation profiles with gradient coloring
    - Real-time Strava Live Segments with PR / KOM / Goal comparisons
 6. [Chapter 6: Route Clustering & Automated Intelligence ("Lieblingsstrecken")](06-automatic-route-clustering.md)

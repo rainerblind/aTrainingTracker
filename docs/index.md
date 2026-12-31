@@ -2,7 +2,9 @@
 
 Welcome to the official **aTrainingTracker** User Guide!
 
-aTrainingTracker is an open-source, privacy-first athletic computer and telemetry tracking application for Android. It combines high-performance multi-protocol sensor connectivity (BLE + native ANT+), Cycling Rearview Radar & Smart Tail Light control, Polar H10/Verity Sense offline backup & 200 Hz IMU dynamics, unified ATT-Fused 3D odometry & barometric EKF/ERTS smoothing, real-time HRV & DFA α1 threshold analytics, Strava Live Segments, automated *Lieblingsstrecken* route clustering, and full Coggan/Skiba sports science analytics into an intuitive, customizable cockpit.
+**For everyone who wants an app that does much more than just count steps and analyze sleep.** Whether you are heading out for your very first 5K or weekend bike ride with just your smartphone, or training systematically with external sensors for a Gran Fondo, Marathon, or Ironman—**aTrainingTracker** grows effortlessly with you.
+
+Started in 2011 by an independent endurance athlete and modernized for V5.0.0, this open-source, privacy-first Android bike and multisport computer combines an **easily customizable live cockpit** (with battery-saving **AMOLED Black** and **zone-colored tile backgrounds**), **Bluetooth LE + native ANT+** dual-protocol sensors, **Top-Down 2D Cycling Rearview Radar & Smart Tail Light** control, **Google Maps & sport-specific Offline OpenStreetMap** vector maps (*Cycling & Gravel* and *Running & Trails* with hillshading), automated ***Lieblingsstrecken*** favorite route clustering, **Strava Live Segments**, Polar H10/Verity Sense offline flash backup & 200 Hz Running Dynamics, real-time **HRV & DFA α1** aerobic threshold tracking, and full sports science analytics (**Weighted Power**, **Relative Intensity**, **Training Load**, **Fitness / Fatigue / Form**).
 
 ---
 
@@ -42,6 +44,8 @@ aTrainingTracker is an open-source, privacy-first athletic computer and telemetr
 
 ## Key Highlights & Philosophy
 
+- **Easy Start & Individually Configurable Cockpit**: Press Start and track right away using only your phone, or build your own layout per sport in seconds with battery-saving AMOLED pure black (`#000000`), dynamic zone-colored tile backgrounds, 5-minute live sparklines, and an integrated bike bell.
+- **Offline OpenStreetMap Styles & Google Maps**: Navigate GPX routes and Strava Live Segments on Google Maps or download regional **Offline OpenStreetMap** vector maps with DEM hillshading and sport-specific styles (*Cycling & Gravel* and *Running & Trails*).
 - **100% Local Data Ownership & Free Core**: Your workout records and GPS tracks reside securely on your own device in an open SQLite database. Recording, maps, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external BLE/ANT+ sensor, and offline GPX/TCX/FIT exports are 100% free and ad-free; optional Pay-What-You-Want Supporter plans unlock unlimited external sensors.
-- **Dual-Protocol Hardware, Radar & Polar Ecosystem**: Connect Bluetooth LE and native ANT+ sensors seamlessly with failover, Cycling Rearview Radar (BLE V1/V2 & ANT+ `0x28`/`0x23`), Polar H10/Verity Sense offline flash backfill, 200 Hz IMU running dynamics, and unified ATT-Fused 3D sensor fusion.
-- **Professional Sports Science & HRV Analytics**: Calculate Weighted Power ($\text{WP}$), Relative Intensity ($\text{RI}$), Training Load ($\text{Load}$), Skiba Anaerobic Work Capacity balance ($W'_{\text{bal}}$), real-time HRV & DFA $\alpha_1$ aerobic thresholds, and longitudinal Training Load & Form (Fitness, Fatigue, Form).
+- **Dual-Protocol Hardware, Top-Down Radar & Polar Ecosystem**: Connect Bluetooth LE and native ANT+ sensors seamlessly with automatic failover, 2D Top-Down Cycling Rearview Radar & Smart Tail Light (BLE V1/V2 & ANT+ `0x28`/`0x23`), Polar H10/Verity Sense offline flash backfill, 200 Hz IMU running dynamics, and unified ATT-Fused 3D sensor fusion.
+- **Sports Science & Live HRV Analytics**: Track Weighted Power ($\text{WP}$), Relative Intensity ($\text{RI}$), Training Load ($\text{Load}$), Skiba Anaerobic Work Capacity balance ($W'_{\text{bal}}$), real-time HRV & DFA $\alpha_1$ aerobic thresholds, and longitudinal Training Load & Form (Fitness, Fatigue, Form).

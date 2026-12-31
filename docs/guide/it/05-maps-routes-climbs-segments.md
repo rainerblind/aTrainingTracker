@@ -8,9 +8,14 @@
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 5.1 Importare percorsi GPX e navigazione su mappa
+## 5.1 Mappe OpenStreetMap offline, Google Maps e navigazione GPX
 
-Segui i tracciati pianificati con un orientamento visivo affidabile su Google Maps:
+Segui i percorsi pianificati su **Google Maps** oppure completamente offline grazie alle mappe vettoriali regionali **OpenStreetMap offline**:
+
+- **OpenStreetMap offline e stili dedicati allo sport**:
+  - Scarica pacchetti regionali `.map` con **ombreggiatura topografica dei rilievi (DEM)** direttamente nell'app per orientarti al 100% senza rete in montagna.
+  - **Ciclismo & Gravel (*Cycling & Gravel*)**: Evidenzia piste ciclabili, fondo asfaltato o sterrato e curve di livello.
+  - **Corsa & Sentieri (*Running & Trails*)**: Mette in risalto sentieri escursionistici, singletrack e percorsi nel bosco, affiancando in ogni momento Google Maps (Stradale, Rilievo o Satellite).
 
 - **Importazione rapida dei percorsi**:
   - Carica file `.gpx` direttamente da Download, app di messaggistica o portali (Komoot, Strava, RideWithGPS) in **Percorsi**.

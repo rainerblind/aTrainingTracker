@@ -10,7 +10,7 @@
 
 ## 4.1 Grilles d'affichage et configuration du cockpit
 
-Le cockpit en direct d'**aTrainingTracker** s'adapte intégralement à vos préférences de lecture et à votre support de cintre via son éditeur visuel :
+Le cockpit en direct d'**aTrainingTracker** se configure facilement et individuellement pour chaque sport selon vos habitudes de lecture et votre support de cintre :
 
 - **Éditeur de lignes et de colonnes** :
   - Les **boutons `+` bleus** permettent d'ajouter des lignes ou de diviser une ligne en 1, 2, 3 tuiles de données ou plus côte à côte.
@@ -41,7 +41,7 @@ Le cockpit en direct d'**aTrainingTracker** s'adapte intégralement à vos préf
 Pour préserver la batterie lors des longues sorties sans être ébloui :
 
 - **Économiseur de batterie AMOLED** : Utilise un noir profond (`#000000`) dans les tuiles pendant l'enregistrement pour réduire nettement la consommation des écrans OLED.
-- **Jauges de zones colorées** : Les zones actuelles de fréquence cardiaque et de puissance s'affichent directement sous les valeurs principales (de Z1 gris à Z7 rouge foncé) pour contrôler votre effort d'un coup d'œil.
+- **Fonds de tuiles colorés par zone et jauges** : Votre zone actuelle de fréquence cardiaque et de puissance peut colorer **tout l'arrière-plan de la tuile** (ainsi que la jauge inférieure ou les barres latérales) selon la palette à 7 zones (**Z1 vert clair, Z2 vert, Z3 ambre/orange, Z4 rouge, Z5 violet, Z6 marron, Z7 noir / blanc en thème sombre**), lisible instantanément du coin de l'œil.
 - **Atténuation dynamique de l'écran (*Auto-Dimmer*)** :
   - En mode Automatique, le rétroéclairage baisse à allure régulière pour économiser l'énergie.
   - Dès qu'un moment important survient — forte pente, franchissement d'un seuil FC/puissance, changement de direction imminent ou approche d'un segment — l'écran retrouve instantanément sa pleine luminosité.

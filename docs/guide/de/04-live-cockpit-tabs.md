@@ -10,7 +10,7 @@
 
 ## 4.1 Rasterlayouts & Cockpit-Konfiguration
 
-Das Live-Cockpit von **aTrainingTracker** lässt sich über den visuellen Editor vollständig an deine persönlichen Sehgewohnheiten und Lenkerhalterungen anpassen:
+Das Live-Cockpit von **aTrainingTracker** lässt sich pro Sportart ganz einfach und individuell an deine Vorlieben und deine Lenkerhalterung anpassen:
 
 - **Zeilen- & Spalten-Editor**:
   - Über die blauen **`+`-Buttons** fügst du neue Zeilen hinzu oder teilst Zeilen in 1, 2, 3 oder mehr nebeneinander liegende Datenfelder auf.
@@ -22,7 +22,7 @@ Das Live-Cockpit von **aTrainingTracker** lässt sich über den visuellen Editor
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/04_tab_layout_config.png"><img src="../img/04_tab_layout_config.png" width="240" alt="Cockpit-Konfiguration & Raster-Editor" /></a>
+  <a href="../img/de/04_tab_layout_config.png"><img src="../img/de/04_tab_layout_config.png" width="240" alt="Cockpit-Konfiguration & Raster-Editor" /></a>
   <br/><sub><em>Visueller Layout-Editor mit Zeilen- & Spalten-Buttons</em></sub>
 </td>
 </tr>
@@ -41,14 +41,14 @@ Das Live-Cockpit von **aTrainingTracker** lässt sich über den visuellen Editor
 Damit dein Smartphone-Display auch auf langen Ausfahrten durchhält und nicht blendet:
 
 - **AMOLED-Dunkelmodus**: Schont bei OLED-Displays den Akku durch echtes Tiefschwarz (`#000000`) im Cockpit während des Trainings.
-- **Farbcodierte Zonenbalken**: Aktuelle Herzfrequenz- und Leistungszonen werden direkt unter den Live-Messwerten visualisiert (Z1 Grau bis Z7 Dunkelrot), sodass du deine Intensität im Augenwinkel kontrollieren kannst.
+- **Zonen-Hintergrundfarben & Zonenbalken**: Deine aktuelle Herzfrequenz- und Leistungszone lässt sich nicht nur als Zonenbalken unter dem Messwert, sondern optional auch vollflächig als **Kachel-Hintergrundfarbe** (oder Seitenbalken) darstellen – mit klarer 7-Zonen-Farbskala (**Z1 Hellgrün, Z2 Grün, Z3 Gelb/Orange, Z4 Rot, Z5 Violett, Z6 Braun, Z7 Schwarz bzw. Weiß im Dunkelmodus**).
 - **Intelligente Display-Helligkeit (*Auto-Dimmer*)**:
   - Im Auto-Modus dimmt das Display die Hintergrundbeleuchtung bei gleichmäßiger Fahrt automatisch ab.
   - Sobald ein wichtiger Trainingsmoment eintritt – wie steile Anstiege, Überschreiten hoher HF-/Watt-Schwellen, bevorstehende Abbiegehinweise oder Segmentstarts –, blendet das Display automatisch wieder voll auf.
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/04_cockpit_tuning.png"><img src="../img/04_cockpit_tuning.png" width="240" alt="Display- & Auto-Dimmer-Einstellungen" /></a>
+  <a href="../img/de/04_cockpit_tuning.png"><img src="../img/de/04_cockpit_tuning.png" width="240" alt="Display- & Auto-Dimmer-Einstellungen" /></a>
   <br/><sub><em>Einstellungen für AMOLED-Dunkelmodus & Auto-Dimmer</em></sub>
 </td>
 </tr>
@@ -72,7 +72,7 @@ Um Spaziergänger oder andere Radfahrer frühzeitig und freundlich zu warnen, oh
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/01_cockpit_standard.png"><img src="../img/01_cockpit_standard.png" width="240" alt="Integrierte Fahrradklingel" /></a>
+  <a href="../img/de/01_cockpit_standard.png"><img src="../img/de/01_cockpit_standard.png" width="240" alt="Integrierte Fahrradklingel" /></a>
   <br/><sub><em>Orangener Klingel-Button im Live-Cockpit</em></sub>
 </td>
 </tr>

@@ -2,7 +2,7 @@
 
 [Deutsch](../de/index.md) | [English](../en/index.md) | [Español](../es/index.md) | [Français](../fr/index.md) | [Italiano](../it/index.md) | [日本語](../ja/index.md) | [Nederlands](../nl/index.md) | [Polski](../pl/index.md) | [Português](../pt/index.md)
 
-**aTrainingTracker** 公式日本語ユーザーガイドへようこそ。本ガイドでは、アプリの全機能、設定項目、およびスポーツ科学に基づくトレーニング指標についてわかりやすく解説します。
+**aTrainingTracker** 公式日本語ユーザーガイドへようこそ。**ただ歩数を数えて睡眠を分析するだけのアプリでは物足りないすべての人へ**——スマホ1台で気軽に始める最初のランニングや週末ライドから、外部センサーを駆使したマラソン、グランフォンド、アイアンマン（Ironman）挑戦まで、本ガイドがあらゆる機能と設定をわかりやすく解説します。
 
 ---
 
@@ -24,7 +24,7 @@
    - AMOLED ダークモード、ゾーンゲージ＆動的画面減光
    - 内蔵電子自転車ベル
 5. [第5章：地図・GPXルート・高低図＆Stravaライブセグメント](05-maps-routes-climbs-segments.md)
-   - GPX ルートのインポートとルート案内（*Follow Track*）
+   - オフライン OpenStreetMap ベクター地図（陰影起伏付きの *バイク＆グラベル*／*ラン＆トレイル* スタイル）、Google Maps ＆ GPX ルート案内（*Follow Track*）
    - 勾配カラー付きインタラクティブ高低図＆登坂カテゴリー
    - リアルタイム Strava ライブセグメント（PR／KOM 比較）
 6. [第6章：お気に入りルート＆自動クラスタリング](06-automatic-route-clustering.md)

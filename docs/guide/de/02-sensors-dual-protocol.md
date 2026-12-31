@@ -23,7 +23,7 @@
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/02_sensor_pairing.png"><img src="../img/02_sensor_pairing.png" width="240" alt="Sensor-Kopplung & Übersicht" /></a>
+  <a href="../img/de/02_sensor_pairing.png"><img src="../img/de/02_sensor_pairing.png" width="240" alt="Sensor-Kopplung & Übersicht" /></a>
   <br/><sub><em>Übersicht aller bekannten & gekoppelten Sensoren</em></sub>
 </td>
 </tr>
@@ -47,7 +47,7 @@ Reine GPS-Höhenmessungen unterliegen atmosphärischen und geometrischen Schwank
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/02_altitude_calibration.png"><img src="../img/02_altitude_calibration.png" width="240" alt="Barometrische Höhenkalibrierung" /></a>
+  <a href="../img/de/02_altitude_calibration.png"><img src="../img/de/02_altitude_calibration.png" width="240" alt="Barometrische Höhenkalibrierung" /></a>
   <br/><sub><em>Dialog zur manuellen & ortsbasierten Höhenkalibrierung</em></sub>
 </td>
 </tr>
@@ -71,7 +71,7 @@ Wenn mehrere Sensoren für denselben Messwert verfügbar sind (z. B. Wattmessung
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/02_dual_protocol.png"><img src="../img/02_dual_protocol.png" width="240" alt="Dual-Protokoll-Sensorliste & Akku-Monitoring" /></a>
+  <a href="../img/de/02_dual_protocol.png"><img src="../img/de/02_dual_protocol.png" width="240" alt="Dual-Protokoll-Sensorliste & Akku-Monitoring" /></a>
   <br/><sub><em>BLE- & ANT+-Sensoren, ATT-Fused, Radar & Batteriestatus</em></sub>
 </td>
 </tr>
@@ -103,7 +103,7 @@ Ab Version 5.0.0 integriert **aTrainingTracker** vollwertige Unterstützung für
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/02_radar_light_sheet.png"><img src="../img/02_radar_light_sheet.png" width="240" alt="Radar Smart-Overlay & Rücklicht-Steuerung" /></a>
+  <a href="../img/de/02_radar_light_sheet.png"><img src="../img/de/02_radar_light_sheet.png" width="240" alt="Radar Smart-Overlay & Rücklicht-Steuerung" /></a>
   <br/><sub><em>2D-Radar-Smart-Overlay mit Rücklicht- & Audio-Schlummern-Sheet</em></sub>
 </td>
 </tr>
@@ -139,7 +139,7 @@ Der virtuelle 3D-Sensor **ATT-Fused** vereint horizontale Odometrie und vertikal
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/02_att_fused_config.png"><img src="../img/02_att_fused_config.png" width="240" alt="ATT-Fused 3D-Konfiguration" /></a>
+  <a href="../img/de/02_att_fused_config.png"><img src="../img/de/02_att_fused_config.png" width="240" alt="ATT-Fused 3D-Konfiguration" /></a>
   <br/><sub><em>Konfiguration von ATT-Fused (Position, Tempo, Höhe & Steigung)</em></sub>
 </td>
 </tr>

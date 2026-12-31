@@ -8,9 +8,14 @@
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 5.1 Importowanie tras GPX i nawigacja na mapie
+## 5.1 Mapy offline OpenStreetMap, Google Maps i nawigacja GPX
 
-Pokonuj zaplanowane trasy pewnie i wygodnie dzięki czytelnej nawigacji na Google Maps:
+Pokonuj zaplanowane trasy na **Google Maps** lub całkowicie bez zasięgu sieci dzięki regionalnym mapom wektorowym **Offline OpenStreetMap**:
+
+- **Offline OpenStreetMap i style map dopasowane do sportu**:
+  - Pobieraj regionalne pakiety `.map` z **cieniowaniem rzeźby terenu (DEM)** bezpośrednio w aplikacji, zyskując w 100% niezależną nawigację offline w górach i lasach.
+  - **Rower i gravel (*Cycling & Gravel*)**: Wyraźnie wyróżnia ścieżki rowerowe, nawierzchnie asfaltowe i szutrowe oraz poziomice.
+  - **Bieg i szlaki (*Running & Trails*)**: Eksponuje ścieżki piesze, singletracki i leśne dukty, z możliwością przełączenia w dowolnej chwili na Google Maps (Mapa, Teren lub Satelita).
 
 - **Prosty import tras**:
   - Wczytuj pliki `.gpx` prosto z Pobranych, komunikatorów lub serwisów tras (Komoot, Strava, RideWithGPS) do sekcji **Trasy**.

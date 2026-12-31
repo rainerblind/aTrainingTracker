@@ -10,7 +10,7 @@
 
 ## 1.1 The Start Tab & Sport Selection
 
-When you open **aTrainingTracker**, you begin on the primary **Start** tab:
+When you open **aTrainingTracker**, you begin right on the **Start** tab—ready to press Start immediately with just your smartphone, or pair external sensors from casual rides and 5Ks all the way up to a Marathon or Ironman:
 
 - **Sensor Status Bar (at the top)**: Gives you an instant overview of which internal and external telemetry sources are active (elapsed time, GPS fix, altitude, storage, plus speed, cadence, heart rate, and power once connected).
 - **Known Locations**: If you launch a workout at a saved reference location (e.g. *"Home detected"*), the app automatically calibrates the barometric altimeter to the stored true elevation.
@@ -69,7 +69,7 @@ During your workout, **aTrainingTracker** handles stops and pauses seamlessly:
 - **Resume or Stop**: Once paused, the first tab is labeled **Pause** and displays two large action buttons:
   - **Resume (Play)**: Resumes active recording.
   - **Stop (Square)**: Terminates the session, saves the workout immediately into the local SQLite database, and initiates automatic background export.
-- **Live Strava Segments**: When approaching a starred Strava segment (e.g. *"Zum Bäcker – Anpirschen"*), a live segment countdown card with distance remaining and gradient profile automatically slides in at the bottom.
+- **Live Sensor Status & Segments**: Even while paused, the *Pause* tab continues showing your connected sensors and calibration status at a glance; out on the road, approaching Strava Live Segments also slide up automatically in the cockpit (see Chapter 5.3).
 
 </td>
 <td width="35%" valign="top" align="center">

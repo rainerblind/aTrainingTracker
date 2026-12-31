@@ -10,7 +10,7 @@
 
 ## 4.1 Diseños en cuadrícula y configuración de cabina
 
-La cabina en vivo de **aTrainingTracker** se adapta por completo a tus preferencias visuales y al soporte del manillar mediante su editor visual:
+La cabina en vivo de **aTrainingTracker** se configura de forma muy sencilla e individual para cada deporte según tus preferencias y tu soporte de manillar:
 
 - **Editor de filas y columnas**:
   - Con los **botones `+` azules** añades nuevas filas o divides cualquier fila en 1, 2, 3 o más casillas de datos paralelas.
@@ -41,7 +41,7 @@ La cabina en vivo de **aTrainingTracker** se adapta por completo a tus preferenc
 Para maximizar la autonomía de la batería en rutas largas sin deslumbramientos:
 
 - **Ahorro de batería AMOLED**: Emplea negro puro (`#000000`) en las casillas durante el entrenamiento, reduciendo el consumo en pantallas OLED.
-- **Barras indicadoras de zona por colores**: Las zonas actuales de frecuencia cardíaca y potencia se muestran directamente bajo las métricas principales (de Z1 gris a Z7 rojo oscuro) para controlar tu intensidad de reojo.
+- **Fondos de casilla y barras por zona**: Tu zona actual de frecuencia cardíaca y potencia puede colorear tanto la barra inferior como el **fondo completo de la casilla** (o barras laterales) con la paleta de 7 zonas (**Z1 verde claro, Z2 verde, Z3 ámbar/naranja, Z4 rojo, Z5 morado, Z6 marrón y Z7 negro / blanco en modo oscuro**), ideal para controlar la intensidad de reojo.
 - **Atenuación dinámica de pantalla (*Auto-Dimmer*)**:
   - En modo Automático, la pantalla atenúa el brillo en tramos llanos y constantes para ahorrar batería.
   - En cuanto llega un momento clave —como una rampa exigente, superar umbrales altos de FC o vatios, un giro próximo o el inicio de un segmento—, la pantalla vuelve automáticamente al brillo máximo.

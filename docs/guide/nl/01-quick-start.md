@@ -10,7 +10,7 @@
 
 ## 1.1 Het tabblad Start & sportselectie
 
-Wanneer je **aTrainingTracker** opent, begin je direct op het eerste tabblad **Start**:
+Wanneer je **aTrainingTracker** opent, begin je direct op het tabblad **Start** – klaar om meteen met alleen je smartphone te vertrekken, of met gekoppelde sensoren te trainen van je eerste 5 km tot een marathon of Ironman:
 
 - **Sensorstatusbalk (helemaal bovenaan)**: Toont in één oogopslag welke interne en externe sensoren actief zijn (trainingstijd, GPS, hoogte, opslag en – zodra verbonden – snelheid, cadans, hartslag en vermogen).
 - **Favoriete locaties**: Start je op een opgeslagen referentiepunt (bijv. *'Thuis gedetecteerd'*), dan kalibreert de app de barometrische hoogtemeter automatisch op de opgeslagen hoogte.
@@ -69,7 +69,7 @@ Onderweg regelt **aTrainingTracker** verkeerslichten en pauzes vanzelf:
 - **Hervatten of stoppen (`Stop`)**: Zodra de training gepauzeerd is, heet het eerste tabblad **Pauze** en toont het twee grote knoppen naast elkaar:
   - **Hervatten (Play)**: Hervat de opname.
   - **Stop (Vierkant)**: Beëindigt de training, slaat de sessie direct op in de lokale SQLite-database en start afhankelijk van je instellingen de automatische export.
-- **Strava Live Segmenten in beeld**: Nader je onderweg een gemarkeerd Strava-segment (hieronder: *'Zum Bäcker – Nadert'*), dan schuift onderaan automatisch de live segmentweergave met afteller en hoogteprofiel omhoog.
+- **Live sensorstatus & segmenten**: Zelfs tijdens een pauze toont het tabblad *Pauze* overzichtelijk je verbonden sensoren en hoogtekalibratie; onderweg schuiven naderende Strava Live Segmenten bovendien automatisch onderin de cockpit omhoog (zie hoofdstuk 5.3).
 
 </td>
 <td width="35%" valign="top" align="center">

@@ -10,7 +10,7 @@
 
 ## 4.1 Rasterindeling & cockpitconfiguratie
 
-De live-cockpit van **aTrainingTracker** pas je met de visuele editor volledig aan jouw leesvoorkeur en stuurhouder aan:
+De live-cockpit van **aTrainingTracker** stel je per sport heel eenvoudig en individueel samen voor jouw leesvoorkeur en stuurhouder:
 
 - **Rijen- & kolommeneditor**:
   - Met de blauwe **`+`-knoppen** voeg je nieuwe rijen toe of splits je een rij in 1, 2, 3 of meer datavelden naast elkaar.
@@ -41,7 +41,7 @@ De live-cockpit van **aTrainingTracker** pas je met de visuele editor volledig a
 Zodat je scherm ook tijdens lange ritten goed leesbaar blijft zonder batterij te verspillen:
 
 - **AMOLED-batterijbesparing**: Gebruikt diepzwart (`#000000`) in de tegels tijdens het trainen en verlaagt het stroomverbruik op OLED-schermen.
-- **Kleurgecodeerde zonebalken**: Actuele hartslag- en vermogenszones staan direct onder de hoofdwaarden (Z1 grijs tot Z7 donkerrood), zodat je vanuit je ooghoek je intensiteit ziet.
+- **Zone-achtergrondkleuren & zonebalken**: Je actuele hartslag- en vermogenszone kan niet alleen als balk onder de waarde, maar ook als **volledige tegelachtergrond** (of zijbalk) meekleuren volgens het 7-zonepalet (**Z1 lichtgroen, Z2 groen, Z3 amber/oranje, Z4 rood, Z5 paars, Z6 bruin, Z7 zwart / wit in donkere modus**).
 - **Dynamisch scherm dimmen (*Auto-Dimmer*)**:
   - In de Auto-modus dimt de achtergrondverlichting bij gelijkmatig tempo om energie te besparen.
   - Zodra een belangrijk moment aanbreekt – een steile klim, het overschrijden van HF-/wattagedrempels, naderende afslagen of het begin van een segment – licht het scherm automatisch weer volledig op.

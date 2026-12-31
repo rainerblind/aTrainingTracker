@@ -10,7 +10,7 @@
 
 ## 1.1 La pestaña Inicio y selección de deporte
 
-Al abrir **aTrainingTracker**, empiezas directamente en la pestaña principal **Inicio**:
+Al abrir **aTrainingTracker**, empiezas directamente en la pestaña **Inicio**: puedes pulsar Play al instante solo con tu teléfono o vincular sensores desde tus primeros rodajes hasta un maratón o un Ironman:
 
 - **Barra de estado de sensores (arriba)**: Te muestra de un vistazo qué fuentes internas y externas están activas (tiempo de entrenamiento, GPS, altitud, almacenamiento y, en cuanto se conecten, velocidad, cadencia, frecuencia cardíaca y potencia).
 - **Ubicaciones favoritas**: Si empiezas un entrenamiento en un punto de referencia guardado (p. ej. *«Casa detectado»*), la aplicación calibra automáticamente el altímetro barométrico con la elevación exacta almacenada.
@@ -69,7 +69,7 @@ Durante la sesión, **aTrainingTracker** gestiona automáticamente tus paradas e
 - **Reanudar o detener (`Detener`)**: En pausa, la primera pestaña pasa a llamarse **Pausa** y muestra dos grandes botones juntos:
   - **Reanudar (Play)**: Continúa la grabación del entrenamiento.
   - **Detener (Cuadrado)**: Finaliza la sesión, guarda el entrenamiento al instante en la base de datos SQLite local e inicia la exportación automática configurada.
-- **Strava Live Segments a la vista**: Al acercarte a un segmento destacado de Strava (en la imagen inferior: *«Zum Bäcker – Aproximándose»*), se despliega automáticamente abajo la tarjeta de segmento en vivo con cuenta atrás y perfil de altitud.
+- **Estado de sensores y segmentos en vivo**: Incluso durante una pausa, la pestaña *Pausa* muestra de un vistazo tus sensores conectados y la altitud calibrada; en marcha, los Strava Live Segments también aparecen automáticamente en la cabina (consulta el Capítulo 5.3).
 
 </td>
 <td width="35%" valign="top" align="center">

@@ -10,7 +10,7 @@
 
 ## 1.1 L'onglet Démarrer et la sélection du sport
 
-Lorsque vous ouvrez **aTrainingTracker**, vous arrivez directement sur le premier onglet **Démarrer** :
+Lorsque vous ouvrez **aTrainingTracker**, vous arrivez directement sur l'onglet **Démarrer** — prêt à partir immédiatement avec votre seul smartphone ou à connecter vos capteurs, du footing détente jusqu'au marathon ou à l'Ironman :
 
 - **Barre d'état des capteurs (tout en haut)** : Indique d'un coup d'œil les sources internes et externes actives (temps écoulé, signal GPS, altitude, stockage, puis vitesse, cadence, fréquence cardiaque et puissance dès connexion).
 - **Lieux favoris** : Si vous lancez une séance depuis un point de référence enregistré (ex. *« Maison détecté »*), l'application étalonne automatiquement l'altimètre barométrique sur l'altitude exacte mémorisée.
@@ -69,7 +69,7 @@ Pendant votre sortie, **aTrainingTracker** gère automatiquement les arrêts aux
 - **Reprendre ou arrêter (`Arrêter`)** : Une fois en pause, le premier onglet affiche **Pause** et deux grands boutons côte à côte :
   - **Reprendre (Play)** : Relance l'enregistrement en cours.
   - **Arrêter (Carré)** : Clôture la séance, enregistre immédiatement le fichier dans la base SQLite locale et lance les exportations automatiques configurées.
-- **Strava Live Segments à l'écran** : À l'approche d'un segment favori Strava (ci-dessous : *« Zum Bäcker – Approche »*), la carte de compte à rebours et le profil d'altitude s'affichent automatiquement en bas de l'écran.
+- **État des capteurs et segments en direct** : Même en pause, l'onglet *Pause* affiche en temps réel vos capteurs connectés et l'altitude étalonnée ; sur la route, les Strava Live Segments s'affichent également automatiquement en bas du cockpit (voir Chapitre 5.3).
 
 </td>
 <td width="35%" valign="top" align="center">

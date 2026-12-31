@@ -105,11 +105,21 @@ class TestOnlineUserGuideContract(unittest.TestCase):
                 if not fn.endswith(".md"):
                     continue
                 fp = os.path.join(root, fn)
+                rel_dir = os.path.basename(root)
+                expected_prefix = "../img/de/" if rel_dir == "de" else "../img/"
                 with open(fp, "r", encoding="utf-8") as fh:
                     text = fh.read()
                 refs = md_re.findall(text) + html_re.findall(text)
                 for ref in refs:
-                    self.assertTrue(ref.startswith("../img/"), f"Image '{ref}' in {fp} must reference shared ../img/")
+                    self.assertTrue(
+                        ref.startswith(expected_prefix),
+                        f"Image '{ref}' in {fp} must start with '{expected_prefix}'",
+                    )
+                    if rel_dir != "de":
+                        self.assertFalse(
+                            ref.startswith("../img/de/"),
+                            f"Non-DE locale {rel_dir} must use English ../img/<file>, got '{ref}'",
+                        )
                     resolved = os.path.realpath(os.path.join(root, ref))
                     self.assertTrue(
                         os.path.isfile(resolved) and os.path.getsize(resolved) > 0,
@@ -127,9 +137,22 @@ class TestOnlineUserGuideContract(unittest.TestCase):
         self.assertGreaterEqual(checked, 90)
 
         img_dir = _repo_path("docs/guide/img")
-        imgs = [f for f in os.listdir(img_dir) if f.endswith((".png", ".jpg")) and os.path.isfile(os.path.join(img_dir, f))]
-        self.assertTrue(imgs)
-        oversized = [f for f in imgs if os.path.getsize(os.path.join(img_dir, f)) > 1_000_000]
+        en_imgs = sorted(
+            f for f in os.listdir(img_dir) if f.endswith((".png", ".jpg")) and os.path.isfile(os.path.join(img_dir, f))
+        )
+        de_img_dir = os.path.join(img_dir, "de")
+        self.assertTrue(os.path.isdir(de_img_dir), "Missing German screenshot directory docs/guide/img/de/")
+        de_imgs_on_disk = sorted(
+            f for f in os.listdir(de_img_dir) if f.endswith((".png", ".jpg")) and os.path.isfile(os.path.join(de_img_dir, f))
+        )
+        self.assertTrue(en_imgs)
+        self.assertEqual(en_imgs, de_imgs_on_disk, "EN (docs/guide/img/) and DE (docs/guide/img/de/) screenshot sets must match 1:1")
+        oversized = []
+        for sub, files in (("", en_imgs), ("de", de_imgs_on_disk)):
+            for f in files:
+                rel_f = os.path.join(sub, f) if sub else f
+                if os.path.getsize(os.path.join(img_dir, rel_f)) > 1_000_000:
+                    oversized.append(rel_f)
         self.assertEqual([], oversized, f"Oversized guide images (>1MB): {oversized}")
 
     def test_anchor_parity_switchers_du_pronouns_and_no_hallucinations(self):
@@ -138,12 +161,13 @@ class TestOnlineUserGuideContract(unittest.TestCase):
         for chapter in self.EXPECTED_CHAPTERS:
             de_text = _read_repo_file(f"docs/guide/de/{chapter}")
             de_anchors = anchor_re.findall(de_text)
-            de_imgs = img_src_re.findall(de_text)
+            de_img_basenames = [os.path.basename(p) for p in img_src_re.findall(de_text)]
             self.assertGreaterEqual(len(set(de_anchors)), 2)
             for loc in self.LOCALES:
                 loc_text = _read_repo_file(f"docs/guide/{loc}/{chapter}")
                 self.assertEqual(de_anchors, anchor_re.findall(loc_text), f"Anchor mismatch in {loc}/{chapter}")
-                self.assertEqual(de_imgs, img_src_re.findall(loc_text), f"Screenshot list mismatch in {loc}/{chapter}")
+                loc_img_basenames = [os.path.basename(p) for p in img_src_re.findall(loc_text)]
+                self.assertEqual(de_img_basenames, loc_img_basenames, f"Screenshot list mismatch in {loc}/{chapter}")
 
         all_files = ("index.md",) + self.EXPECTED_CHAPTERS
         for loc in self.LOCALES:

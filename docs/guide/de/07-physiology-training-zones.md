@@ -21,7 +21,7 @@ Wissenschaftlich fundierte Trainingssteuerung erfordert präzise physiologische 
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/07_training_zones.png"><img src="../img/07_training_zones.png" width="240" alt="Coggan 7-Zonen-Leistungsmodell" /></a>
+  <a href="../img/de/07_training_zones.png"><img src="../img/de/07_training_zones.png" width="240" alt="Coggan 7-Zonen-Leistungsmodell" /></a>
   <br/><sub><em>Konfiguration der Coggan-Leistungszonen in Profil & Zonen</em></sub>
 </td>
 </tr>
@@ -49,7 +49,7 @@ Während und nach deinen Einheiten berechnet **aTrainingTracker** modernste trai
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/07_power_distribution.png"><img src="../img/07_power_distribution.png" width="240" alt="Leistungs- und Herzfrequenzverteilung" /></a>
+  <a href="../img/de/07_power_distribution.png"><img src="../img/de/07_power_distribution.png" width="240" alt="Leistungs- und Herzfrequenzverteilung" /></a>
   <br/><sub><em>Herzfrequenz- & Leistungszonen-Histogramme im Zonen-Tab</em></sub>
 </td>
 </tr>
@@ -74,7 +74,7 @@ Die integrierte Belastungssteuerung visualisiert deinen langfristigen Formaufbau
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/07_telemetry_charts.png"><img src="../img/07_telemetry_charts.png" width="240" alt="Belastungssteuerung (Training Load & Form)" /></a>
+  <a href="../img/de/07_telemetry_charts.png"><img src="../img/de/07_telemetry_charts.png" width="240" alt="Belastungssteuerung (Training Load & Form)" /></a>
   <br/><sub><em>Verlaufskurven der Belastungssteuerung (Fitness, Ermüdung, Form)</em></sub>
 </td>
 </tr>
@@ -106,7 +106,7 @@ Ab Version 5.0.0 bietet **aTrainingTracker** eine vollständige Herzfrequenzvari
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/07_hrv_dfa_a1.png"><img src="../img/07_hrv_dfa_a1.png" width="240" alt="HRV (DFA α1) Zonen & Schwellentest" /></a>
+  <a href="../img/de/07_hrv_dfa_a1.png"><img src="../img/de/07_hrv_dfa_a1.png" width="240" alt="HRV (DFA α1) Zonen & Schwellentest" /></a>
   <br/><sub><em>Reiter HRV (DFA α1) in Profil & Zonen mit 3-Zonen-Balken & Stufentest</em></sub>
 </td>
 </tr>

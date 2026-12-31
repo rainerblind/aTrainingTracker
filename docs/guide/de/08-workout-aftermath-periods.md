@@ -19,7 +19,7 @@ Nach dem Beenden und Speichern einer Trainingseinheit öffnet sich die detaillie
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/08_workout_detail.png"><img src="../img/08_workout_detail.png" width="240" alt="Workout-Übersicht mit Header-Icons & Radar-Verkehrszusammenfassung" /></a>
+  <a href="../img/de/08_workout_detail.png"><img src="../img/de/08_workout_detail.png" width="240" alt="Workout-Übersicht mit Header-Icons & Radar-Verkehrszusammenfassung" /></a>
   <br/><sub><em>Übersicht-Tab mit Header-Icons, Kernmetriken & Radar-Verkehrszusammenfassung</em></sub>
 </td>
 </tr>
@@ -45,7 +45,7 @@ Für Einheiten mit HRV-Brustgurt oder Schwimm-Aufzeichnung stellt **aTrainingTra
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/08_hrv_dfa_aftermath.png"><img src="../img/08_hrv_dfa_aftermath.png" width="240" alt="DFA-α1-Verlauf mit invertierter Y-Achse & Scatter-Plot" /></a>
+  <a href="../img/de/08_hrv_dfa_aftermath.png"><img src="../img/de/08_hrv_dfa_aftermath.png" width="240" alt="DFA-α1-Verlauf mit invertierter Y-Achse & Scatter-Plot" /></a>
   <br/><sub><em>3-Zonen-DFA-α1-Graph (invertierte Y-Achse) & Schwellen-Scatter-Plot</em></sub>
 </td>
 </tr>
@@ -71,7 +71,7 @@ Um deine Trainingszyklen und Saisonverläufe über Wochen und Monate hinweg zu �
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/08_periods_screen.png"><img src="../img/08_periods_screen.png" width="240" alt="Perioden 2.0 Wochenansicht" /></a>
+  <a href="../img/de/08_periods_screen.png"><img src="../img/de/08_periods_screen.png" width="240" alt="Perioden 2.0 Wochenansicht" /></a>
   <br/><sub><em>Wochenansicht mit Balkendiagramm & Streckenkarte</em></sub>
 </td>
 </tr>
@@ -97,7 +97,7 @@ In der Jahresansicht visualisiert das **Jahres-Aktivitätsgitter** jeden einzeln
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/08_yearly_activity_grid.png"><img src="../img/08_yearly_activity_grid.png" width="240" alt="Jahres-Aktivitätsgitter" /></a>
+  <a href="../img/de/08_yearly_activity_grid.png"><img src="../img/de/08_yearly_activity_grid.png" width="240" alt="Jahres-Aktivitätsgitter" /></a>
   <br/><sub><em>Jahresgitter mit sportartbezogener 4-Stufen-Farbcodierung</em></sub>
 </td>
 </tr>

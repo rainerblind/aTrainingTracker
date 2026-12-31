@@ -19,7 +19,7 @@
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/09_backup_sync_tab.png"><img src="../img/09_backup_sync_tab.png" width="240" alt="Import & Backup Übersicht" /></a>
+  <a href="../img/de/09_backup_sync_tab.png"><img src="../img/de/09_backup_sync_tab.png" width="240" alt="Import & Backup Übersicht" /></a>
   <br/><sub><em>Import & Backup im Menü</em></sub>
 </td>
 </tr>
@@ -46,7 +46,7 @@ Deine Daten bleiben uneingeschränkt portabel und lassen sich über den **Export
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/09_fit_export.png"><img src="../img/09_fit_export.png" width="240" alt="Export-Format-Einstellungen" /></a>
+  <a href="../img/de/09_fit_export.png"><img src="../img/de/09_fit_export.png" width="240" alt="Export-Format-Einstellungen" /></a>
   <br/><sub><em>Auswahl der aktiven Exportformate im Export-Dialog</em></sub>
 </td>
 </tr>
@@ -71,7 +71,7 @@ Um deine Trainingshistorie vor Geräteverlust oder Neuinstallationen abzusichern
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/09_dropbox_backup.png"><img src="../img/09_dropbox_backup.png" width="240" alt="Dropbox-Backup Konfiguration" /></a>
+  <a href="../img/de/09_dropbox_backup.png"><img src="../img/de/09_dropbox_backup.png" width="240" alt="Dropbox-Backup Konfiguration" /></a>
   <br/><sub><em>Automatisierte Datensicherung zu Dropbox</em></sub>
 </td>
 </tr>

@@ -10,7 +10,7 @@
 
 ## 4.1 Grid Layouts & Cockpit Configuration
 
-The **aTrainingTracker** live telemetry cockpit adapts fully to your personal ergonomics and handlebar mounts using an intuitive visual layout editor:
+The **aTrainingTracker** live cockpit can be configured easily and individually for each sport to match your personal preferences and handlebar mount:
 
 - **Row & Column Editor**:
   - Blue **`+` buttons** allow you to insert new rows or split any existing row into 1, 2, 3, or more side-by-side metric tiles.
@@ -41,7 +41,7 @@ The **aTrainingTracker** live telemetry cockpit adapts fully to your personal er
 To maximize battery endurance on multi-hour rides while keeping telemetry readable in all conditions:
 
 - **AMOLED Dark Mode**: Employs true deep black (`#000000`) for data tiles during tracking, significantly reducing power consumption on OLED displays.
-- **Color-Coded Zone Gauges**: Real-time heart rate and power zone indicators appear beneath primary metrics (Z1 Gray to Z7 Dark Red), letting you monitor exertion in your peripheral vision.
+- **Zone-Colored Tile Backgrounds & Zone Gauges**: Real-time heart rate and power zones can tint the **entire tile background** (as well as bottom gauges or side bars) using the intuitive 7-zone palette (**Z1 Light Green, Z2 Green, Z3 Amber/Orange, Z4 Red, Z5 Purple, Z6 Brown, Z7 Black / White on Dark**), so you can read your effort effortlessly in peripheral vision.
 - **Intelligent Screen Dimmer (*Auto-Dimmer*)**:
   - In Auto mode, the display backlight dims during steady cruising to preserve power.
   - When a key event occurs—such as a steep gradient climb, exceeding heart rate/power thresholds, approaching navigation turns, or crossing segment boundaries—the display illuminates instantly to full brightness.

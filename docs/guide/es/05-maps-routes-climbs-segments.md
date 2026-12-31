@@ -8,9 +8,14 @@
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 5.1 Importar rutas GPX y navegación sobre el mapa
+## 5.1 Mapas OpenStreetMap sin conexión, Google Maps y rutas GPX
 
-Sigue rutas planificadas con una orientación visual fiable sobre Google Maps:
+Navega tus recorridos sobre **Google Maps** o totalmente sin cobertura móvil mediante mapas vectoriales **OpenStreetMap sin conexión**:
+
+- **OpenStreetMap sin conexión y estilos por deporte**:
+  - Descarga paquetes regionales `.map` con **sombreado topográfico de relieve (DEM)** directamente en la app para navegar al 100 % sin conexión en montaña.
+  - **Ciclismo y gravel (*Cycling & Gravel*)**: Destaca carriles bici, firme asfaltado frente a pistas de tierra y curvas de nivel.
+  - **Carrera y senderos (*Running & Trails*)**: Resalta sendas peatonales, caminos forestales y senderos técnicos, con cambio rápido a Google Maps (Mapa, Relieve o Satélite).
 
 - **Importación sencilla de recorridos**:
   - Carga archivos `.gpx` directamente desde Descargas, mensajería o portales (Komoot, Strava, RideWithGPS) en **Rutas**.

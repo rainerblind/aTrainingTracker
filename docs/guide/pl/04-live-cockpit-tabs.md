@@ -10,7 +10,7 @@
 
 ## 4.1 Układy siatki i konfiguracja kokpitu
 
-Kokpit na żywo **aTrainingTracker** dopasujesz w pełni do swoich nawyków wzrokowych i uchwytu na kierownicy za pomocą wizualnego edytora:
+Kokpit na żywo **aTrainingTracker** możesz łatwo i indywidualnie skonfigurować dla każdej dyscypliny pod własne preferencje oraz uchwyt na kierownicy:
 
 - **Edytor wierszy i kolumn**:
   - Niebieskimi **przyciskami `+`** dodajesz nowe wiersze lub dzielisz wiersz na 1, 2, 3 albo więcej sąsiednich kafelków danych.
@@ -41,7 +41,7 @@ Kokpit na żywo **aTrainingTracker** dopasujesz w pełni do swoich nawyków wzro
 Aby ekran wytrzymał długie trasy bez oślepiania i marnowania baterii:
 
 - **Oszczędzanie baterii AMOLED**: Wykorzystuje głęboką czerń (`#000000`) w kafelkach podczas treningu, wyraźnie zmniejszając pobór prądu na ekranach OLED.
-- **Kolorowe wskaźniki stref**: Aktualne strefy tętna i mocy są wyświetlane bezpośrednio pod głównymi wartościami (od szarego Z1 po ciemnoczerwone Z7), dzięki czemu kontrolujesz intensywność kątem oka.
+- **Tła kafelków w kolorach stref i paski stref**: Aktualna strefa tętna i mocy może barwić nie tylko dolny wskaźnik, ale też **całe tło kafelka** (lub boczne paski) według czytelnej palety 7 stref (**Z1 jasnozielony, Z2 zielony, Z3 bursztynowy/pomarańczowy, Z4 czerwony, Z5 fioletowy, Z6 brązowy, Z7 czarny / biały w trybie ciemnym**).
 - **Dynamiczne przyciemnianie ekranu (*Auto-Dimmer*)**:
   - W trybie automatycznym podświetlenie delikatnie przygasa podczas równej jazdy, oszczędzając energię.
   - Gdy zbliża się kluczowy moment — stromy podjazd, przekroczenie progów tętna/mocy, nadchodzący zakręt lub początek segmentu — ekran natychmiast wraca do pełnej jasności.
