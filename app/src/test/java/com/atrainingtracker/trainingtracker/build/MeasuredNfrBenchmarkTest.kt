@@ -76,7 +76,7 @@ import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutSession
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.map.IncrementalTrackDecimator
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every

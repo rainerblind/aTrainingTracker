@@ -37,7 +37,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCalculator
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityResult
 import com.atrainingtracker.util.safeEnumValueOfOrNull
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil

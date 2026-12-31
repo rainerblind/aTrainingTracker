@@ -23,8 +23,8 @@ import android.util.Log
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectWorkoutSyncWorker
 import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
+import com.atrainingtracker.trainingtracker.repositories.PeriodsRepository
 import com.dropbox.core.oauth.DbxCredential
 import io.mockk.*
 import kotlinx.coroutines.runBlocking

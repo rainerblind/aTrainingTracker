@@ -34,7 +34,6 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper
 import com.google.android.gms.maps.model.LatLng
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt

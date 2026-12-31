@@ -1054,7 +1054,7 @@ class WorkoutClusterRepository internal constructor(
 
     /**
      * Moves a GPS workout or assigns an indoor/non-GPS workout to [targetClusterId],
-     * refreshing cluster state and reloading workout metadata without modifying `WorkoutRepository.kt` (`REQ-UI-2786.3`).
+     * refreshing cluster state and syncing workout metadata with a single reload (`REQ-UI-2786.3`, `REQ-DAT-057.5`).
      */
     suspend fun moveOrAssignWorkoutToCluster(workout: WorkoutData, targetClusterId: Long): String? =
         withContext(ioDispatcher) {
@@ -1066,15 +1066,13 @@ class WorkoutClusterRepository internal constructor(
                 engine.assignClusterToWorkout(context, workout.id, targetClusterId, forceIdentity = true)
             }
             refreshClusters()
-            notifyWorkoutRepository { repo ->
-                repo.reloadWorkoutData(workout.id)
-                repo.loadWorkout(workout.id)
-            }
+            notifyWorkoutRepository { repo -> repo.reloadWorkoutData(workout.id) }
             getClusterNameById(targetClusterId)
         }
 
     /**
-     * Creates a new favorite route cluster from [workout]'s spatial fingerprint and refreshes state (`REQ-UI-2786.3`).
+     * Creates a new favorite route cluster from [workout]'s spatial fingerprint and refreshes state
+     * with a single workout reload (`REQ-UI-2786.3`, `REQ-DAT-057.5`).
      */
     suspend fun createNewClusterFromWorkout(workout: WorkoutData): Pair<Long, String?> =
         withContext(ioDispatcher) {
@@ -1082,10 +1080,7 @@ class WorkoutClusterRepository internal constructor(
                 .createNewClusterFromWorkout(context, workout.toClusterWorkoutSnapshot())
             if (newClusterId > 0L) {
                 refreshClusters()
-                notifyWorkoutRepository { repo ->
-                    repo.reloadWorkoutData(workout.id)
-                    repo.loadWorkout(workout.id)
-                }
+                notifyWorkoutRepository { repo -> repo.reloadWorkoutData(workout.id) }
                 newClusterId to getClusterNameById(newClusterId)
             } else {
                 -1L to null
@@ -1093,16 +1088,14 @@ class WorkoutClusterRepository internal constructor(
         }
 
     /**
-     * Unassigns [workoutId] from its current favorite route cluster and refreshes state (`REQ-UI-2786.3`).
+     * Unassigns [workoutId] from its current favorite route cluster and refreshes state with a
+     * single workout reload (`REQ-UI-2786.3`, `REQ-DAT-057.5`).
      */
     suspend fun unassignWorkoutFromCluster(workoutId: Long) = withContext(ioDispatcher) {
         WorkoutClusterEngine.getInstance(context)
             .unassignClusterFromWorkout(context, workoutId)
         refreshClusters()
-        notifyWorkoutRepository { repo ->
-            repo.reloadWorkoutData(workoutId)
-            repo.loadWorkout(workoutId)
-        }
+        notifyWorkoutRepository { repo -> repo.reloadWorkoutData(workoutId) }
     }
 
     private val databaseManager: WorkoutClusterDatabaseManager get() = clusterDb

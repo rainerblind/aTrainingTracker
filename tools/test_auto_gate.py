@@ -365,8 +365,11 @@ class TestAutoGate(unittest.TestCase):
 
         live_adv, live_thr, live_baseline = auto_gate._load_monolith_loc_config()
         self.assertEqual((live_adv, live_thr), (1500, 3000))
-        self.assertEqual(len(live_baseline), 2)
-        self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt"], 5117)
+        self.assertEqual(len(live_baseline), 1)
+        self.assertNotIn(
+            "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt",
+            live_baseline,
+        )
         self.assertEqual(live_baseline["com/atrainingtracker/trainingtracker/tracker/TrackerService.java"], 3342)
         self.assertNotIn(
             "com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java",

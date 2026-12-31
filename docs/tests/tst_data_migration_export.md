@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.143  
+**Version**: 1.0.146  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 170
+**Total Tests**: 171
 
 ---
 
@@ -3182,10 +3182,30 @@
 
 ---
 
+### TST-DAT-057: Workout & Period Repository Relocation, Domain Decomposition, `§2.5` Encapsulation & `SettingsDataStore` Migration Verification (`ATT-10157`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-DAT-057` (`REQ-DAT-057.1`–`REQ-DAT-057.5`)
+- **Component**: `WorkoutRepository`, `WorkoutLiveIngestionService`, `WorkoutTelemetryStreamService`, `WorkoutCropTransactionService`, `WorkoutLapMutationService`, `WorkoutBackfillAndRaceService`, `PeriodsRepository`, `WorkoutDataMapper`, `WorkoutMmpRepositoryHelper`, `WorkoutMultiSourceSampleDiscovery`, `EquipmentDataProvider`, `SportDataProvider`, `WorkoutClusterRepository`, `WorkoutSummariesRepositoryDao`, `WorkoutSamplesRepositoryDao`, `SettingsDataStore`
+- **Test Code**: `WorkoutRepositoryDecompositionContractTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`, `WorkoutRepositoryConcurrencyTest.kt`, `WorkoutRepositoryCropTest.kt`, `WorkoutRepositoryDeleteTest.kt`, `WorkoutDeletionCascadeIntegrationTest.kt`, `WorkoutRepositoryCardioPowerBackfillTest.kt`, `WorkoutRepositoryTimestampFallbackTest.kt`, `WorkoutHistoricalClimbBackfillTest.kt`, `PeriodReactiveProjectionTest.kt`, `WorkoutClusterRepositoryTest.kt`, `WorkoutClusterMapperTest.kt`, `EquipmentDbHelperResilienceTest.kt`
+- **Jira**: `ATT-10157`
+- **Test Description**:
+  1. *Relocation, Facade Parity & `UI -> DB` Ratchet (`TST-DAT-057.1`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`, `WorkoutRepositoryDecompositionContractTest.kt`)*: Verify `WorkoutRepository`, `PeriodsRepository`, `WorkoutDataMapper`, `WorkoutMmpRepositoryHelper`, `WorkoutMultiSourceSampleDiscovery`, `EquipmentDataProvider`, and `SportDataProvider` resolve under `com.atrainingtracker.trainingtracker.repositories.*`, Kotlin `ui/aftermath/` `typealias` shims contain zero DB references, Java callers compile against `repositories.*`, `BASELINE_ALLOWED_UI_DB_CALLERS` ratchets down to `<= 5`, and `DetailedDesignParityContractTest` passes all bytecode symbol assertions. Tag `@Tst("TST-DAT-057.1")`.
+  2. *Domain Collaborator Decomposition & `< 1,000` LoC Budget (`TST-DAT-057.2`, `WorkoutRepositoryDecompositionContractTest.kt`, `ArchitectureConformanceContractTest.kt`)*: Verify `repositories/WorkoutRepository.kt` and all 5 extracted collaborators (`WorkoutLiveIngestionService`, `WorkoutTelemetryStreamService`, `WorkoutCropTransactionService`, `WorkoutLapMutationService`, `WorkoutBackfillAndRaceService`) plus `PeriodsRepository` and `WorkoutDataMapper` are each `< 1,000` LoC with injectable `CoroutineDispatcher` constructors, and `WorkoutRepository.kt` is removed from `MAX_MONOLITH_FILE_LOC_BASELINE`. Tag `@Tst("TST-DAT-057.2")`.
+  3. *`§2.5` Zero Raw SQLite/`Cursor`/`.database` & Zero Upward `database/` Imports (`TST-DAT-057.3`, `ArchitectureConformanceContractTest.kt`, `WorkoutRepositoryDecompositionContractTest.kt`)*: Verify zero `SQLiteDatabase`, raw `Cursor`, `.database`/`.getDatabase()`, or `fun col(` occurrences across the relocated `repositories/` files and extracted collaborators; verify `database/WorkoutSummariesRepositoryDao.kt` and `database/WorkoutSamplesRepositoryDao.kt` have `0` upward `ui.*`/`repositories.*` imports; verify `BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS` ratchets down to `<= 13`. Tag `@Tst("TST-DAT-057.3")`.
+  4. *`SettingsDataStore` Backfill Flags & Legacy Upgrade Carry-Over (`TST-DAT-057.4`, `WorkoutRepositoryDecompositionContractTest.kt`, `WorkoutHistoricalClimbBackfillTest.kt`, `PeriodReactiveProjectionTest.kt`)*: Verify zero `PreferenceManager.getDefaultSharedPreferences` occurrences in `WorkoutRepository`, `WorkoutBackfillAndRaceService`, and `PeriodsRepository`; verify legacy `SharedPreferences` flags (`climbs_workout_backfill_v1`, `climbs_workout_cleanup_v2`, `climbs_workout_deduplication_v3`, `period_summaries_db_decommissioned_cleaned`) carry over once into `SettingsDataStore` without re-triggering completed backfills/cleanups, while post-restore durable markers still force re-backfill and plain-JVM mocked contexts remain free of async `DataStore` crashes (`§5.5`). Tag `@Tst("TST-DAT-057.4")`.
+  5. *Workaround Removal, Shared Timestamp Resolver, Single-Reload Cluster Sync & Detekt Burn-Down (`TST-DAT-057.5`, `WorkoutRepositoryDecompositionContractTest.kt`, `WorkoutRepositoryCardioPowerBackfillTest.kt`, `WorkoutDeletionCascadeIntegrationTest.kt`, `WorkoutClusterRepositoryTest.kt`)*: Verify `getOrComputeCardioPowerDynamics` uses shared `parseTimestampOffset` (not `cursor.position`) on non-1-Hz ISO timestamps; verify `pendingDeleteCascadeFlag` `ThreadLocal` is absent while mocked `WorkoutDeletionHelper` reconciliation still succeeds; verify `WorkoutClusterRepository` cluster mutations trigger at most 1 `WorkoutRepository` reload (zero double SQLite reads); verify `:app:detekt` passes with `0` unbaselined findings and `0` remaining `app/detekt-baseline.xml` entries for the 8 targeted files. Tag `@Tst("TST-DAT-057.5")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.146` | 2026-12-30 | Lane 2 Author (`ATT-10157`, `--as agent1`) | `ATT-10157` | Promoted `TST-DAT-057` (`TST-DAT-057.1`–`.5`, `@Tst`-tagged in `WorkoutRepositoryDecompositionContractTest.kt`) to `[Verified]` after rebase onto `sprint/2026-12-30_02_Spät` (`DatabaseFinalizationCropAndIntegrityHardeningTest` PASS), targeted unit & contract suites PASS (`0` compiler warnings in touched files), Detekt baseline burn-down (`-327`, `5,377 -> 5,050`), and live `emulator-5554` smoke verification (`CRASH_LOG_LEN=0`, `ATT-10157_emulator_smoke.png`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10157/`). |
+| `1.0.144` | 2026-12-30 | Lane 2 Author (`ATT-10157`, `--as agent1`) | `ATT-10157` | Added `[Planned]` `TST-DAT-057` (`TST-DAT-057.1`–`.5`, `@Tst`-tagged, symmetric with `REQ-DAT-057`) covering `repositories/` relocation & `UI -> DB` ratchet, `< 1,000`-LoC domain collaborator decomposition, `§2.5` raw SQLite/`Cursor` encapsulation via `database/` DAOs, `SettingsDataStore` migration with legacy upgrade carry-over, shared timestamp-offset resolution in cardio-power dynamics, `pendingDeleteCascadeFlag` removal, `WorkoutClusterRepository` single-reload deduplication, and `327`-entry Detekt baseline burn-down. |
 | `1.0.143` | 2026-12-29 | Lane 3 Author (`ATT-10139`, `--as agent1`) | `ATT-10139` | Promoted `TST-DAT-055` (`TST-DAT-055.1`–`.5`) to `[Verified]` (`184/184` Tier-1 targeted & contract `:app:testDebugUnitTest --rerun` PASS across `19` suites, `:app:detekt` `0` unbaselined issues with `app/detekt-baseline.xml` `5,746 -> 5,643`, `app/pmd-baseline.xml` `58 -> 50` with `0` `trainingtracker/database/` violations, `app/lint-baseline.xml` `0` `database/` entries, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10139/`). |
 | `1.0.142` | 2026-12-28 | Lane 3 Author (`ATT-10139`, `--as agent1`) | `ATT-10139` | Added `[Planned]` `TST-DAT-055` (`TST-DAT-055.1`–`.5`, `@Tst`-tagged, symmetric with `REQ-DAT-055.1`–`.8`) covering zero-upward `database/` dependency guard & tripwires, repository relocation / `@CursorProvider` retirement / `.getDatabase()` ratchet, UI-decoupled persistence models & calendar-day recency, 5-monolith decomposition & dead-code/baseline burn-down, and `AthleteMetrics`/`WorkoutRrRepository`/`RrBeatTimestampReconstructor` edge contracts. |
 | `1.0.141` | 2026-12-29 | Lane 1 Author (`ATT-11014`, `--as agent1`) | `ATT-11014` | Promoted `TST-DAT-056` (`TST-DAT-056.1`–`.3`, `@Tst`-tagged across `MigrationEngineCrossVariantPrefsRemapTest.kt` `4/4` + real-ART `XmlParserLibcoreCompatAndroidTest.kt` `3/3` on `emulator-5554`) to `[Verified]` (`27/27` JVM + `3/3` ART PASS, `0` fail/err/skip, `0` crash logcat, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-11014/`). |

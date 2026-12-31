@@ -32,7 +32,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import io.mockk.coEvery
@@ -275,7 +275,7 @@ class TrackOnMapClusterActionViewModelTest {
             mockClusterEngine.moveWorkoutToCluster(any(), any(), any(), any())
         }
         coVerify(exactly = 1) { mockWorkoutRepo.reloadWorkoutData(WORKOUT_ID) }
-        coVerify(exactly = 1) { mockWorkoutRepo.loadWorkout(WORKOUT_ID) }
+        coVerify(exactly = 0) { mockWorkoutRepo.loadWorkout(any()) }
     }
 
     @Test

@@ -37,7 +37,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper
+import com.atrainingtracker.trainingtracker.repositories.WorkoutDataMapper
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk

@@ -183,7 +183,7 @@ class RepositoryUiCleanlinessContractTest {
             sportRepoContent.contains("fun getSportTypes(bSportType: BSportType?): List<SimpleSportTypeInfo>")
         )
 
-        val workoutRepoFile = resolveFile("src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt")
+        val workoutRepoFile = resolveFile("src/main/java/com/atrainingtracker/trainingtracker/repositories/WorkoutRepository.kt")
         assertTrue("WorkoutRepository.kt must exist", workoutRepoFile.exists())
         val workoutRepoContent = workoutRepoFile.readText()
         assertTrue(
@@ -233,7 +233,7 @@ class RepositoryUiCleanlinessContractTest {
             "src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileViewModel.kt",
             "src/main/java/com/atrainingtracker/trainingtracker/ui/components/strava/StravaActivitySection.kt",
             "src/main/java/com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusDataProvider.kt",
-            "src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutDataMapper.kt",
+            "src/main/java/com/atrainingtracker/trainingtracker/repositories/WorkoutDataMapper.kt",
             "src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapInitialLocationResolver.kt",
             "src/main/java/com/atrainingtracker/trainingtracker/migration/ImportBackupTabsScreen.kt",
             "src/main/java/com/atrainingtracker/trainingtracker/activities/MainActivityWithNavigation.kt",

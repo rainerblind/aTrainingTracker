@@ -18,26 +18,5 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
-import android.database.Cursor
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
-
-class SportDataProvider(
-    private val sportTypeDatabaseManager: SportTypeDatabaseManager
-) {
-
-    fun getSportData(cursor: Cursor): SportData {
-        val sportId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.SPORT_ID))
-        val avgSpeed = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.SPEED_AVERAGE_mps))
-
-        val bSportType = sportTypeDatabaseManager.getBSportType(sportId)
-        val sportName = sportTypeDatabaseManager.getUIName(sportId)
-
-        return SportData(
-            sportId = sportId,
-            bSportType = bSportType,
-            sportName = sportName,
-            avgSpeedMps = avgSpeed
-        )
-    }
-}
+/** Zero-DB compatibility shim preserving Kotlin callers after relocation to `repositories/` (`REQ-DAT-057.1`). */
+typealias SportDataProvider = com.atrainingtracker.trainingtracker.repositories.SportDataProvider

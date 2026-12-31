@@ -25,6 +25,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.migration.DatabaseSchemaRegistry
 import com.atrainingtracker.trainingtracker.migration.MigrationEngine
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.google.android.gms.maps.model.LatLng
@@ -83,6 +84,8 @@ class PeriodReactiveProjectionTest {
         PeriodsRepository.resetInstanceForTesting()
         WorkoutRepository.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
+        SettingsDataStore.getInstance(context).setPeriodSummariesDbDecommissionedCleanedBlocking(false)
         PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit()
         clearPeriodCardMapStateCache()
     }
@@ -92,6 +95,7 @@ class PeriodReactiveProjectionTest {
         PeriodsRepository.resetInstanceForTesting()
         WorkoutRepository.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
         clearPeriodCardMapStateCache()
         unmockkAll()
     }
@@ -428,14 +432,14 @@ class PeriodReactiveProjectionTest {
         assertEquals(obsoleteNames.size, deletedFirst)
         obsoleteNames.forEach { assertFalse("$it must be deleted", File(databasesDir, it).exists()) }
         assertTrue("Unrelated WorkoutSummaries.db must stay intact", unrelatedDb.exists())
-        assertTrue(prefs.getBoolean(PeriodsRepository.PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED, false))
+        assertTrue(SettingsDataStore.getInstance(context).isPeriodSummariesDbDecommissionedCleanedBlocking())
 
-        // Second non-forced run is gated by preference and performs zero deletions
+        // Second non-forced run is gated by SettingsDataStore flag and performs zero deletions
         val replanted = File(databasesDir, "PeriodSummaries.db").apply { writeText("replanted") }
         assertEquals(0, PeriodsRepository.cleanupObsoletePeriodDatabases(context, force = false))
-        assertTrue("Non-forced cleanup must be skipped after pref flag is set", replanted.exists())
+        assertTrue("Non-forced cleanup must be skipped after DataStore flag is set", replanted.exists())
 
-        // Forced run (used post-restore) cleans up replanted files regardless of pref flag
+        // Forced run (used post-restore) cleans up replanted files regardless of flag
         assertEquals(1, PeriodsRepository.cleanupObsoletePeriodDatabases(context, force = true))
         assertFalse("Forced post-restore cleanup must delete PeriodSummaries.db", replanted.exists())
     }
@@ -444,8 +448,8 @@ class PeriodReactiveProjectionTest {
     fun testObsoletePeriodSummariesDiskCleanup_doesNotSetPrefFlagWhenDeleteFails_TST_PER_056_4() {
         val databasesDir = File(context.applicationInfo.dataDir, "databases").apply { mkdirs() }
         val lockedFile = File(databasesDir, "PeriodSummaries.db").apply { writeText("locked") }
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        assertFalse(prefs.getBoolean(PeriodsRepository.PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED, false))
+        val settingsStore = SettingsDataStore.getInstance(context)
+        assertFalse(settingsStore.isPeriodSummariesDbDecommissionedCleanedBlocking())
 
         // Make databasesDir non-writable so File.delete() returns false without root privileges
         val readOnlySet = databasesDir.setWritable(false)
@@ -456,7 +460,7 @@ class PeriodReactiveProjectionTest {
                 assertTrue("Obsolete file must remain when delete fails", lockedFile.exists())
                 assertFalse(
                     "Cleanup flag must NOT be persisted when any PeriodSummaries* deletion fails",
-                    prefs.getBoolean(PeriodsRepository.PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED, false)
+                    settingsStore.isPeriodSummariesDbDecommissionedCleanedBlocking()
                 )
             }
         } finally {
@@ -469,7 +473,7 @@ class PeriodReactiveProjectionTest {
         assertFalse("Obsolete file must be deleted on retry", lockedFile.exists())
         assertTrue(
             "Cleanup flag must be persisted once all obsolete files are deleted cleanly",
-            prefs.getBoolean(PeriodsRepository.PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED, false)
+            settingsStore.isPeriodSummariesDbDecommissionedCleanedBlocking()
         )
     }
 

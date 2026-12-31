@@ -27,8 +27,8 @@ import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepositor
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.migration.AutoImportSyncStateStore.CloudSource
 import com.atrainingtracker.trainingtracker.testing.Tst
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
+import com.atrainingtracker.trainingtracker.repositories.PeriodsRepository
 import com.dropbox.core.oauth.DbxCredential
 import com.dropbox.core.v2.DbxClientV2
 import com.dropbox.core.v2.files.DbxUserFilesRequests

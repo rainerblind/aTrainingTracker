@@ -49,7 +49,8 @@ import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivityPhoto
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper
+import com.atrainingtracker.trainingtracker.repositories.WorkoutDataMapper
+import com.atrainingtracker.trainingtracker.ui.aftermath.readCursorSnapshot
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException

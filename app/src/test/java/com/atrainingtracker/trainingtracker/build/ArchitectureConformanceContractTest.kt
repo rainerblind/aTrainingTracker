@@ -77,9 +77,8 @@ class ArchitectureConformanceContractTest {
 
         /**
          * Ratcheted baseline of remaining external files outside `/database/` calling `.getDatabase()`
-         * or `.database` directly (REQ-DAT-055.2, TST-DAT-055.2, ATT-10139).
-         * Non-repository exporters/importers have been encapsulated; only legacy repositories & migration
-         * internals remain in this downward-only ratchet (ceiling = 14).
+         * or `.database` directly (REQ-DAT-055.2, REQ-DAT-057.3, ATT-10139, ATT-10157).
+         * Non-repository exporters/importers and `WorkoutRepository` have been encapsulated (ceiling = 13).
          */
         val BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS: Set<String> = setOf(
             "com/atrainingtracker/trainingtracker/migration/ImportEngine.kt",
@@ -94,22 +93,17 @@ class ArchitectureConformanceContractTest {
             "com/atrainingtracker/trainingtracker/repositories/WorkoutPauseRepository.kt",
             "com/atrainingtracker/trainingtracker/repositories/WorkoutPauseStore.kt",
             "com/atrainingtracker/trainingtracker/repositories/WorkoutSensorMergeRepository.kt",
-            "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt",
             "com/atrainingtracker/trainingtracker/ui/tracking/TrackingViewsRepository.kt"
         )
 
         /**
-         * Ratcheted baseline of existing UI files referencing DatabaseManager / DbHelper (REQ-PRO-050.3, REQ-DAT-055.3).
-         * Net-new UI classes must use repositories/use-cases and are forbidden from direct DB bindings.
-         * Enforces downward ratcheting: (baseline - detectedCallers).isEmpty() and size <= 9.
+         * Ratcheted baseline of existing UI files referencing DatabaseManager / DbHelper
+         * (REQ-PRO-050.3, REQ-DAT-055.3, REQ-DAT-057.1).
+         * Enforces downward ratcheting: (baseline - detectedCallers).isEmpty() and size <= 5.
          */
         val BASELINE_ALLOWED_UI_DB_CALLERS: Set<String> = setOf(
             "com/atrainingtracker/banalservice/ui/devices/devicedata/DeviceDataRepository.kt",
             "com/atrainingtracker/banalservice/ui/devices/devicedata/RawDeviceDataProvider.kt",
-            "com/atrainingtracker/trainingtracker/ui/aftermath/EquipmentDataProvider.kt",
-            "com/atrainingtracker/trainingtracker/ui/aftermath/SportDataProvider.kt",
-            "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutDataMapper.kt",
-            "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt",
             "com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusRepository.kt",
             "com/atrainingtracker/trainingtracker/ui/map/MapInitialLocationResolver.kt",
             "com/atrainingtracker/trainingtracker/ui/tracking/TrackingViewsRepository.kt"
@@ -117,15 +111,14 @@ class ArchitectureConformanceContractTest {
 
         /**
          * Two-tier monolith LoC governance thresholds and grandfathered `> 3,000` LoC baseline
-         * (REQ-PRO-129.2, TST-PRO-129.2, REQ-DAT-055.6, ATT-8203, ATT-10656, ATT-10139):
+         * (REQ-PRO-129.2, TST-PRO-129.2, REQ-DAT-055.6, REQ-DAT-057.2, ATT-10157):
          * - `1,501..3,000` LoC: non-blocking `ADVISORY / WARN` reminding reviewers to confirm cohesion.
          * - `> 3,000` LoC: hard failure for net-new files or upward growth beyond grandfathered entries.
-         * `WorkoutSummariesDatabaseManager.java` shrunk below 2,200 LoC in ATT-10139 and has been removed.
+         * `WorkoutRepository.kt` was decomposed into `< 1,000` LoC collaborators in ATT-10157 and removed.
          */
         const val ADVISORY_MONOLITH_LOC_THRESHOLD = 1500
         const val MAX_MONOLITH_LOC_THRESHOLD = 3000
         val MAX_MONOLITH_FILE_LOC_BASELINE: Map<String, Int> = mapOf(
-            "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt" to 5117,
             "com/atrainingtracker/trainingtracker/tracker/TrackerService.java" to 3342
         )
 
@@ -390,7 +383,7 @@ class ArchitectureConformanceContractTest {
             auditName = "ArchitectureConformanceContractTest(UI->DB)",
             detected = detectedCallers,
             baseline = BASELINE_ALLOWED_UI_DB_CALLERS,
-            ceiling = 9,
+            ceiling = 5,
             baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_UI_DB_CALLERS",
             requirementRef = "REQ-PRO-050.3"
         )
@@ -585,7 +578,7 @@ class ArchitectureConformanceContractTest {
             auditName = "ArchitectureConformanceContractTest(External->getDatabase)",
             detected = detectedExternalCallers,
             baseline = BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS,
-            ceiling = 14,
+            ceiling = 13,
             baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS",
             requirementRef = "REQ-DAT-055.2"
         )
@@ -595,12 +588,12 @@ class ArchitectureConformanceContractTest {
     @Tst("TST-PRO-050.1", "TST-DAT-055.2")
     fun testBaseline_containsExpectedCount() {
         val current = BASELINE_ALLOWED_UI_DB_CALLERS.size
-        if (current < 9) {
-            println("INFO [ArchitectureConformanceContractTest] Positive ratchet: UI DB callers shrunk to $current <= 9; lower ceiling when ready.")
+        if (current < 5) {
+            println("INFO [ArchitectureConformanceContractTest] Positive ratchet: UI DB callers shrunk to $current <= 5; lower ceiling when ready.")
         }
         assertTrue(
-            "Recorded legacy UI database callers in ratcheting baseline must stay <= 9 (REQ-PRO-050.3, REQ-DAT-055.3, ATT-10139): current=$current",
-            current <= 9
+            "Recorded legacy UI database callers in ratcheting baseline must stay <= 5 (REQ-PRO-050.3, REQ-DAT-055.3, REQ-DAT-057.1, ATT-10157): current=$current",
+            current <= 5
         )
     }
 
@@ -895,7 +888,7 @@ class ArchitectureConformanceContractTest {
             actualLocByPath = actualLocByPath,
             baselineMaxLocByPath = MAX_MONOLITH_FILE_LOC_BASELINE,
             locThreshold = MAX_MONOLITH_LOC_THRESHOLD,
-            maxBaselineCount = 2,
+            maxBaselineCount = 1,
             requirementRef = "REQ-PRO-129.2",
             advisoryThreshold = ADVISORY_MONOLITH_LOC_THRESHOLD
         )
@@ -905,8 +898,8 @@ class ArchitectureConformanceContractTest {
     @Tst("TST-PRO-129.2", "TST-DAT-055.4")
     fun testMonolithLocBaseline_containsExpectedCeilingCount() {
         assertTrue(
-            "Grandfathered > 3,000 LoC monolith baseline size (${MAX_MONOLITH_FILE_LOC_BASELINE.size}) must stay <= 2 (REQ-PRO-129.2, REQ-DAT-055.6)",
-            MAX_MONOLITH_FILE_LOC_BASELINE.size <= 2
+            "Grandfathered > 3,000 LoC monolith baseline size (${MAX_MONOLITH_FILE_LOC_BASELINE.size}) must stay <= 1 (REQ-PRO-129.2, REQ-DAT-057.2)",
+            MAX_MONOLITH_FILE_LOC_BASELINE.size <= 1
         )
     }
 
@@ -1143,7 +1136,7 @@ class ArchitectureConformanceContractTest {
             "com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf",
             "com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother",
             "com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother",
-            "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository",
+            "com.atrainingtracker.trainingtracker.repositories.WorkoutRepository",
             "com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository",
             "com.atrainingtracker.database.BaseDatabaseManager",
             "com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager",

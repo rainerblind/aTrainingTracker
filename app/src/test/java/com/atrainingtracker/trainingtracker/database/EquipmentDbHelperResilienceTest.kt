@@ -233,7 +233,7 @@ class EquipmentDbHelperResilienceTest {
         every { mockSportTypeManager.getBSportType(3L) } returns BSportType.RUN
 
         val provider = EquipmentDataProvider(mockEquipmentDbHelper, mockSportTypeManager)
-        val data = provider.getEquipmentData(mockCursor)
+        val data = provider.getEquipmentData(WorkoutEquipmentDto.fromCursor(mockCursor))
 
         assertEquals(BSportType.RUN, data.bSportType)
         assertEquals(0L, data.equipmentId)
@@ -258,7 +258,7 @@ class EquipmentDbHelperResilienceTest {
         every { mockEquipmentDbHelper.getEquipmentNameFromId(15L) } returns "Gravel Bike"
 
         val provider = EquipmentDataProvider(mockEquipmentDbHelper, mockSportTypeManager)
-        val data = provider.getEquipmentData(mockCursor)
+        val data = provider.getEquipmentData(WorkoutEquipmentDto.fromCursor(mockCursor))
 
         assertEquals(BSportType.BIKE, data.bSportType)
         assertEquals(15L, data.equipmentId)

@@ -28,6 +28,7 @@ import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesRepositoryDao
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.ExtremaUpdateRecord
 import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierClassifier
@@ -225,8 +226,74 @@ object WorkoutCropExtremaRecomputer {
         context: Context,
         samplesDb: SQLiteDatabase,
         request: RetainedCropRequest
+    ): RetainedCropStats = finalizeRetainedStats(
+        context = context,
+        request = request,
+        acc = scanRetainedSamples(samplesDb, request.tableName, request.startRowId, request.endRowId)
+    )
+
+    /**
+     * Queries retained `[startRowId..endRowId]` rows via [samplesDao] so callers outside `database/`
+     * never touch raw `SQLiteDatabase` or `Cursor` instances (`REQ-DAT-057.3`).
+     */
+    fun computeRetainedStatsFromDao(
+        context: Context,
+        samplesDao: WorkoutSamplesRepositoryDao,
+        request: RetainedCropRequest
     ): RetainedCropStats {
-        val acc = scanRetainedSamples(samplesDb, request.tableName, request.startRowId, request.endRowId)
+        val acc = Acc()
+        samplesDao.streamRetainedCropSamples(
+            tableName = request.tableName,
+            startRowId = request.startRowId,
+            endRowId = request.endRowId,
+            skipDynamicSensors = SKIP_DYNAMIC_SENSORS,
+            onDynamicSensorsDiscovered = { sensors ->
+                for (sensor in sensors) {
+                    acc.dynamicSeries[sensor] = Series(sensor in POSITIVE_ONLY_SENSORS)
+                }
+            },
+            onRow = { row ->
+                val pos = if (row.lat != null && row.lon != null && isValidRetainedCoordinate(row.lat, row.lon)) {
+                    LatLng(row.lat, row.lon)
+                } else {
+                    null
+                }
+                val powerVal = row.power?.takeIf { it.isFinite() }
+                for ((sensor, rawVal) in row.dynamicSensorValues) {
+                    if (sensor == SensorType.PEDAL_POWER_BALANCE &&
+                        !com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
+                            .isValidActiveBalanceSample(rawVal, powerVal, row.hasPowerColumn)
+                    ) {
+                        continue
+                    }
+                    acc.dynamicSeries[sensor]?.add(rawVal, pos)
+                }
+                acc.speedList.add(row.speed?.takeIf { it.isFinite() })
+                acc.hrList.add(row.hr?.takeIf { it.isFinite() })
+                acc.powerList.add(powerVal)
+                row.calories?.let { cal ->
+                    if (acc.firstCal == null) acc.firstCal = cal
+                    acc.lastCal = cal
+                }
+                val ms = parseUtcMillis(row.timeStr)
+                if (ms != null) {
+                    acc.lastEpochMs = ms
+                    val sec = ms / MS_PER_SEC
+                    val base = acc.firstEpochSec ?: sec.also { acc.firstEpochSec = it }
+                    acc.tsSec.add((sec - base).coerceAtLeast(0L))
+                } else {
+                    acc.tsSec.add(null)
+                }
+            }
+        )
+        return finalizeRetainedStats(context, request, acc)
+    }
+
+    private fun finalizeRetainedStats(
+        context: Context,
+        request: RetainedCropRequest,
+        acc: Acc
+    ): RetainedCropStats {
         val extrema = mutableListOf<ExtremaUpdateRecord>()
         val emptyColumnSensors = mutableSetOf<SensorType>()
         for ((sensor, series) in acc.dynamicSeries) {

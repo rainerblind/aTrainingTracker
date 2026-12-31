@@ -93,11 +93,10 @@ class WorkoutDataMapperExtremaTest {
             LatLng::class.java,
             java.lang.Double::class.java,
             java.lang.Double::class.java,
-            LatLng::class.java,
-            Boolean::class.javaPrimitiveType
+            LatLng::class.java
         )
         method.isAccessible = true
-        return method.invoke(mapper, sensorType, rawMinVal, null, avgVal, rawMaxVal, null, false) as ExtremaDataRow?
+        return method.invoke(mapper, sensorType, rawMinVal, null, avgVal, rawMaxVal, null) as ExtremaDataRow?
     }
 
     private fun invokeCreateDerivedPaceRow(

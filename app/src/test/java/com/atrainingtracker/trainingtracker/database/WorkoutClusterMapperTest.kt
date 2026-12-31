@@ -242,7 +242,8 @@ class WorkoutClusterMapperTest {
         every { equipCursor.getLong(1) } returns -1L
         every { mockSportTypeManager.getBSportType(4L) } returns BSportType.RUN
 
-        val data = EquipmentDataProvider(mockEquipmentDbHelper, mockSportTypeManager).getEquipmentData(equipCursor)
+        val data = EquipmentDataProvider(mockEquipmentDbHelper, mockSportTypeManager)
+            .getEquipmentData(WorkoutEquipmentDto.fromCursor(equipCursor))
         assertEquals(BSportType.RUN, data.bSportType)
         assertEquals(-1L, data.equipmentId)
         assertNull(data.equipmentName)
@@ -409,7 +410,7 @@ class WorkoutClusterMapperTest {
         every { mockEquipmentDbHelper.getEquipmentNameFromId(99L) } returns "Road Bike"
 
         val provider = EquipmentDataProvider(mockEquipmentDbHelper, mockSportTypeManager)
-        val data = provider.getEquipmentData(cursor)
+        val data = provider.getEquipmentData(WorkoutEquipmentDto.fromCursor(cursor))
 
         assertEquals(BSportType.BIKE, data.bSportType)
         assertEquals(99L, data.equipmentId)

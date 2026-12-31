@@ -18,26 +18,5 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
-import android.database.Cursor
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
-import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
-import com.atrainingtracker.trainingtracker.database.WorkoutEquipmentDto
-
-class EquipmentDataProvider(
-    private val equipmentDbHelper: EquipmentDbHelper,
-    private val sportTypeDatabaseManager: SportTypeDatabaseManager
-) {
-
-    fun getEquipmentData(cursor: Cursor): EquipmentData {
-        val equipmentKey = WorkoutEquipmentDto.fromCursor(cursor)
-
-        val bSportType = sportTypeDatabaseManager.getBSportType(equipmentKey.sportId)
-        val equipmentName = if (equipmentKey.equipmentId > 0) equipmentDbHelper.getEquipmentNameFromId(equipmentKey.equipmentId) else null
-
-        return EquipmentData(
-            bSportType = bSportType,
-            equipmentId = equipmentKey.equipmentId,
-            equipmentName = equipmentName
-        )
-    }
-}
+/** Zero-DB compatibility shim preserving Kotlin callers after relocation to `repositories/` (`REQ-DAT-057.1`). */
+typealias EquipmentDataProvider = com.atrainingtracker.trainingtracker.repositories.EquipmentDataProvider

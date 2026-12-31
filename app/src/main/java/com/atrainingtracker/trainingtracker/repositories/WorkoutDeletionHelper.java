@@ -23,7 +23,7 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository;
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository;
 
 import java.util.List;
 
