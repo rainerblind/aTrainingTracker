@@ -237,6 +237,7 @@
 | P0 | `ATT-10975` | `Pending merge` | 2026-12-31 | `severity-critical` · Fix database/ cross-DB cluster atomicity, blocking geocoder on TrackerService DB executor, and Equipment/KnownLocations data corruption | `anthropic_upstream_outage` (probe `692cca3e-0df9-4e0f-afad-fa29383ff714`, opus `b6d5e023-69cd-4261-a515-22feffefc2bb`, rev `6f077974-a46c-4028-b1de-3d8838cfaa30`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-11052` | `Pending merge` | 2026-12-31 | `tier-a` · Restrict Pioneer early-adopter unlock and pioneerSinceYear strictly to natively TRACKED workouts | `anthropic_upstream_outage` (probe `3d1b01c3-1980-4b2e-a5b1-792e0c37eb1d`, opus `ee8269d8-474d-45fa-9a54-43e2e6c5ca65`, rev `f36e5120-2316-4095-ad20-0341f300fb62`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-11073` | `Pending merge` | 2026-12-31 | `tier-a` · Reset BLE reconnect backoff and refresh stale disconnected GATT handles on active sensor re-search | `anthropic_upstream_outage` (probe `aeba8288-1c24-423f-9b0c-db033dc08e8b`, opus `3445e457-5165-4cb9-9808-88bf084f5822`, rev `5e47c57c-e360-449a-88e4-26cc8b1e9622`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-11087` | `Pending merge` | 2026-12-31 | `tier-a` · Defer OfflineTelemetryCorpusSlowReplayTest to Daily Tier-2/Weekly and cap transitive UI Robolectric fan-out on non-UI diffs in auto_gate.py | `anthropic_upstream_outage` (probe `cdf6952a-f2e1-4da3-8275-7fd99155f8e0`, opus `c4791703-c1a6-424f-9788-23641ce58d8d`, rev `c2dbba5a-d745-43ef-88bd-b46e4d272a45`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
