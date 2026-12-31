@@ -148,6 +148,7 @@ object TTColor {
     const val ZONE_BACKGROUND_TINT_ALPHA_DARK = 0.28f
 
     // Branding / Status
+    val NavigationDrawerUnselectedLight = Color(0xFF000080)
     val StravaOrange = Color(0xFFFC4C02)
     val ConnectionStatusGreen = Color(0xFF4CAF50)
     val SensorSourceActive = Color(0xFF2E7D32)

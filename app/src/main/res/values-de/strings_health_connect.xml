@@ -9,9 +9,11 @@
     <string name="health_connect_sync_manual">Zu Health Connect synchronisieren</string>
     <string name="health_connect_sync_success">Training mit Health Connect synchronisiert</string>
     <string name="health_connect_permissions_needed">Health Connect-Schreibberechtigungen sind erforderlich, um Trainingsdaten zu synchronisieren</string>
-    <string name="health_connect_hrv_import_title">Ruhe-HRV aus Health Connect importieren</string>
-    <string name="health_connect_hrv_import_summary">Nächtliche Ruhe-HRV- und Ruhepulsdaten von Wearables importieren</string>
-    <string name="health_connect_hrv_permissions_needed">Health Connect-Leseberechtigungen sind erforderlich, um nächtliche HRV-Daten zu importieren</string>
+    <string name="health_connect_hrv_import_title">Erholung aus Health Connect importieren</string>
+    <string name="health_connect_hrv_import_summary">Ruhe-HRV, Ruhepuls und Schlaf von Wearables importieren</string>
+    <string name="health_connect_hrv_permissions_needed">Für den Erholungsimport sind Leseberechtigungen in Health Connect für HRV, Ruhepuls oder Schlaf erforderlich</string>
+    <string name="health_connect_recovery_partial_permissions_hint">Teilzugriff aktiv. Erteile weitere Leserechte für HRV, Ruhepuls und Schlaf.</string>
+    <string name="health_connect_grant_remaining_permissions_cta">Weitere Rechte erteilen</string>
     <string name="health_connect_morning_check_export_title">Morgen-Check an Health Connect senden</string>
     <string name="health_connect_morning_check_export_summary">Morgen-Check-Werte (HRV, Ruhepuls &amp; Schlaf) automatisch an Health Connect senden</string>
     <string name="health_connect_morning_check_permissions_needed">Health Connect-Schreibberechtigungen für HRV, Ruhepuls und Schlaf sind erforderlich, um alle Morgen-Check-Werte zu exportieren</string>

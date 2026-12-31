@@ -18,7 +18,9 @@
 
 package com.atrainingtracker.trainingtracker
 
+import android.app.Application
 import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.database.SportTypeMutationNotifier
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.database.EquipmentMutationNotifier
@@ -27,8 +29,8 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRepositor
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.PersistencePortBootstrap
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
-import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -45,19 +47,23 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Verifies cold-process eager wiring in [PersistencePortBootstrap] (`REQ-DAT-055.1`, `REQ-PER-038`,
- * `TST-DAT-055.1`, `ATT-10139`):
+ * `TST-DAT-055.1`, `ATT-10139`, `ATT-11067`):
  * - [HrvPostWorkoutRepositoryRegistry] resolves `WorkoutRepository` immediately after bootstrap
  *   and respects [WorkoutRepository.resetForTesting] overrides.
  * - [PostWorkoutCalibrationPorts.notifyItpmsBaselineLearned] reaches [DeviceDataRepository]
  *   immediately after bootstrap without requiring `ItpmsSessionCoordinator` initialization.
  * - Repeated [PersistencePortBootstrap.install] calls are idempotent for mutation listeners.
- * - `TrainingApplication.onCreate()` invokes `PersistencePortBootstrap.install()`.
+ * - [TrainingApplication.onCreate] eagerly installs persistence ports and mutation listeners.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class PersistencePortBootstrapTest {
 
     @After
@@ -151,20 +157,47 @@ class PersistencePortBootstrapTest {
 
     @Test
     @Tst("TST-DAT-055.1")
-    fun trainingApplicationOnCreate_invokesPersistencePortBootstrapInstall() {
-        val candidates = listOf(
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/TrainingApplication.java"),
-            File("../app/src/main/java/com/atrainingtracker/trainingtracker/TrainingApplication.java"),
-        )
-        val appFile = candidates.firstOrNull { it.exists() }
-            ?: error("TrainingApplication.java not found")
-        val text = appFile.readText()
-        val onCreateIdx = text.indexOf("public void onCreate()")
-        assertTrue("TrainingApplication must declare onCreate()", onCreateIdx >= 0)
-        val onCreateBody = text.substring(onCreateIdx, (onCreateIdx + 2_000).coerceAtMost(text.length))
+    fun trainingApplicationOnCreate_invokesPersistencePortBootstrapInstall() = runTest {
+        val app = ApplicationProvider.getApplicationContext<Application>()
         assertTrue(
-            "TrainingApplication.onCreate() must eagerly invoke PersistencePortBootstrap.install()",
-            onCreateBody.contains("PersistencePortBootstrap.install()"),
+            "Manifest application must be TrainingApplication",
+            app is TrainingApplication,
+        )
+
+        val providerRepo = mockk<WorkoutRepository>(relaxed = true)
+        mockkObject(WorkoutRepository.Companion)
+        every { WorkoutRepository.getInstance(any<Context>()) } returns providerRepo
+        mockkObject(DeviceDataRepository)
+        every { DeviceDataRepository.notifyBaselineCircumferenceLearned(any(), any()) } returns Unit
+
+        HrvPostWorkoutRepositoryRegistry.clearForTesting()
+        PostWorkoutCalibrationPorts.clearForTesting()
+        assertNull(
+            "Cleared HRV registry must return null prior to TrainingApplication.onCreate()",
+            HrvPostWorkoutRepositoryRegistry.resolveOrNull(app),
+        )
+        PostWorkoutCalibrationPorts.notifyItpmsBaselineLearned(7L, 2.096)
+        verify(exactly = 0) { DeviceDataRepository.notifyBaselineCircumferenceLearned(any(), any()) }
+
+        app.onCreate()
+
+        assertSame(
+            "TrainingApplication.onCreate() must eagerly wire HrvPostWorkoutRepositoryRegistry",
+            providerRepo,
+            HrvPostWorkoutRepositoryRegistry.resolveOrNull(app),
+        )
+        PostWorkoutCalibrationPorts.notifyItpmsBaselineLearned(7L, 2.096)
+        verify(exactly = 1) { DeviceDataRepository.notifyBaselineCircumferenceLearned(7L, 2.096) }
+
+        val sportEvents = mutableListOf<Unit>()
+        val sportJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            SportTypesRepository.sportTypesChanged.take(2).toList(sportEvents)
+        }
+        SportTypeMutationNotifier.notifySportTypesChanged()
+        sportJob.cancel()
+        assertTrue(
+            "TrainingApplication.onCreate() must wire SportTypeMutationNotifier exactly once (got ${sportEvents.size})",
+            sportEvents.size == 1,
         )
     }
 }

@@ -1054,19 +1054,20 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      */
     public static final String PIONEER_CUTOFF_TIMESTAMP = "2027-01-31 23:59:59";
 
-    /**
-     * Checks if at least one historical workout exists with start time on or before the specified cutoff timestamp (REQ-SET-085).
-     *
-     * @param cutoffTimestamp SQLite-compatible datetime string (e.g. "2027-01-31 23:59:59").
-     * @return true if at least one workout started before or at the cutoff.
-     */
+    /** SQLite predicate restricting Pioneer queries to native TRACKED or legacy NULL/blank SOURCE (REQ-SET-085.2, .5 / ATT-11052). */
+    private static final String TRACKED_SOURCE_FILTER =
+            "COALESCE(NULLIF(TRIM(" + WorkoutSummaries.SOURCE + "), ''), '"
+                    + WorkoutSource.TRACKED.name() + "') = '" + WorkoutSource.TRACKED.name() + "'";
+
+    /** Checks if at least one native TRACKED (or legacy NULL/blank SOURCE) workout started on or before cutoffTimestamp (REQ-SET-085.2). */
     public boolean hasWorkoutBefore(@NonNull String cutoffTimestamp) {
         SQLiteDatabase db = getDatabase();
         if (db == null || !db.isOpen()) {
             return false;
         }
         String query = "SELECT COUNT(*) FROM " + WorkoutSummaries.TABLE
-                + " WHERE TRIM(" + WorkoutSummaries.TIME_START + ") != '' AND " + WorkoutSummaries.TIME_START + " <= ?";
+                + " WHERE TRIM(" + WorkoutSummaries.TIME_START + ") != '' AND "
+                + WorkoutSummaries.TIME_START + " <= ? AND " + TRACKED_SOURCE_FILTER;
         try (Cursor cursor = db.rawQuery(query, new String[]{cutoffTimestamp})) {
             if (cursor != null && cursor.moveToFirst()) {
                 return cursor.getInt(0) > 0;
@@ -1085,9 +1086,10 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     }
 
     /**
-     * Resolves the earliest workout year from the WorkoutSummaries database (REQ-SET-085.3, ATT-5371).
+     * Resolves the earliest natively tracked workout year from the WorkoutSummaries database
+     * (REQ-SET-085.5, ATT-5371, ATT-11052).
      *
-     * @return Earliest 4-digit year as an Integer (e.g. 2021), or null if no workouts exist or an error occurs.
+     * @return Earliest 4-digit year of a TRACKED (or legacy NULL/blank SOURCE) workout, or null if none exist.
      */
     @Nullable
     public Integer getEarliestWorkoutYear() {
@@ -1095,7 +1097,8 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         if (db == null || !db.isOpen()) {
             return null;
         }
-        String query = "SELECT MIN(" + WorkoutSummaries.TIME_START + ") FROM " + WorkoutSummaries.TABLE + " WHERE TRIM(" + WorkoutSummaries.TIME_START + ") != ''";
+        String query = "SELECT MIN(" + WorkoutSummaries.TIME_START + ") FROM " + WorkoutSummaries.TABLE
+                + " WHERE TRIM(" + WorkoutSummaries.TIME_START + ") != '' AND " + TRACKED_SOURCE_FILTER;
         try (Cursor cursor = db.rawQuery(query, null)) {
             if (cursor != null && cursor.moveToFirst()) {
                 String earliestTime = cursor.getString(0);
@@ -1139,6 +1142,36 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             Log.e(TAG, "Error checking for unfinished workout: " + e.getMessage(), e);
         }
         return false;
+    }
+
+    /**
+     * Returns the {@code FILE_BASE_NAME} of the most recent unfinished workout ({@code FINISHED = 0}),
+     * or {@code null} when no unfinished workout exists (`REQ-ARC-011.1`, `ATT-10145`).
+     */
+    @Nullable
+    public String getLatestUnfinishedWorkoutBaseFileName() {
+        SQLiteDatabase db = getDatabase();
+        if (db == null || !db.isOpen()) {
+            return null;
+        }
+        String selection = WorkoutSummaries.FINISHED + " = 0";
+        try (Cursor cursor = db.query(
+                WorkoutSummaries.TABLE,
+                new String[]{WorkoutSummaries.FILE_BASE_NAME},
+                selection,
+                null,
+                null,
+                null,
+                WorkoutSummaries.C_ID + " DESC",
+                "1"
+        )) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return cursor.getString(0);
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error querying latest unfinished workout baseFileName: " + e.getMessage(), e);
+        }
+        return null;
     }
 
     /**

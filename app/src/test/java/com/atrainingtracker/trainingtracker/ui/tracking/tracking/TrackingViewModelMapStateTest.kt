@@ -47,7 +47,7 @@ import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.calculateFollowMeTargetZoom
 import com.atrainingtracker.trainingtracker.ui.map.stepFollowMeSmoothing
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewInfo
-import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
+import com.atrainingtracker.trainingtracker.repositories.TrackingViewsRepository
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.coEvery
 import io.mockk.every

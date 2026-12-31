@@ -15,119 +15,319 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.editworkout
 
-import org.junit.Assert.assertFalse
+import android.app.Application
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.HealthConnectClient
+import androidx.lifecycle.MutableLiveData
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
+import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
+import com.atrainingtracker.trainingtracker.exporter.FileFormat
+import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDateTime
+import kotlin.math.abs
 
 /**
- * Structural UI layout contract test verifying `EditWorkoutScreen.kt`
- * classification toggle tiles (Variant B) and grouped Cloud Sync card
- * pursuant to REQ-REV-013.1, REQ-REV-013.3 and TST-REV-014.2 (ATT-7517).
+ * Behavioral Compose UI contract tests verifying [EditWorkoutScreen] classification toggle tiles,
+ * grouped Cloud Sync card, disabled Strava state, and ViewModel Health Connect sync delegation
+ * pursuant to REQ-REV-013.1, REQ-REV-013.3, TST-REV-014.2, and REQ-UI-2829.1 (`ATT-10158`).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class EditWorkoutClassificationLayoutContractTest {
 
-    private fun loadEditWorkoutScreenSource(): String {
-        val candidates = listOf(
-            File("app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutScreen.kt"),
-            File("../app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutScreen.kt")
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var application: Application
+    private lateinit var mockWorkoutRepository: WorkoutRepository
+    private lateinit var mockEquipmentRepository: EquipmentRepository
+    private lateinit var mockSportTypesRepository: SportTypesRepository
+    private lateinit var mockDiscoveryManager: EquipmentAndSportTypeDiscoveryManager
+    private lateinit var mockClusterEngine: WorkoutClusterEngine
+    private lateinit var initialWorkoutLoadedLiveData: MutableLiveData<WorkoutData>
+    private lateinit var allWorkoutsFlow: MutableStateFlow<List<WorkoutData>>
+    private var directSyncCalls = 0
+
+    @Before
+    fun setUp() {
+        application = ApplicationProvider.getApplicationContext()
+        initialWorkoutLoadedLiveData = MutableLiveData()
+        allWorkoutsFlow = MutableStateFlow(emptyList())
+
+        mockWorkoutRepository = mockk(relaxed = true)
+        mockEquipmentRepository = mockk(relaxed = true)
+        mockSportTypesRepository = mockk(relaxed = true)
+        mockDiscoveryManager = mockk(relaxed = true)
+        mockClusterEngine = mockk(relaxed = true)
+
+        every { mockWorkoutRepository.initialWorkoutLoaded } returns initialWorkoutLoadedLiveData
+        every { mockWorkoutRepository.allWorkouts } returns allWorkoutsFlow
+        every { mockEquipmentRepository.equipmentList } returns emptyList()
+        every { mockSportTypesRepository.sportTypesList } returns listOf(
+            SimpleSportTypeInfo(1L, "Running", BSportType.RUN)
         )
-        val file = candidates.find { it.exists() }
-            ?: throw IllegalStateException("EditWorkoutScreen.kt source file not found")
-        return file.readText()
+        every { mockSportTypesRepository.getBSportType(1L) } returns BSportType.RUN
+        every { mockSportTypesRepository.getStravaName(1L) } returns "Run"
+        every { mockDiscoveryManager.getSpeedBasedSportTypeNames(any(), any()) } returns setOf("Running")
+        every { mockDiscoveryManager.getEquipmentNamesForSport(any()) } returns emptySet()
+        every { mockDiscoveryManager.getLinkedSportTypeIds(any<Long>()) } returns emptySet()
+        every { mockDiscoveryManager.getCandidateBSportTypes(any(), any()) } returns setOf(BSportType.RUN)
+
+        WorkoutRepository.resetForTesting(mockWorkoutRepository)
+        EquipmentRepository.resetForTesting(mockEquipmentRepository)
+        SportTypesRepository.resetForTesting(mockSportTypesRepository)
+        EquipmentAndSportTypeDiscoveryManager.resetForTesting(mockDiscoveryManager)
+        WorkoutClusterEngine.resetForTesting(mockClusterEngine)
+
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.uploadToCommunity(FileFormat.STRAVA) } returns true
+        every { TrainingApplication.syncToHealthConnect() } returns true
+
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        directSyncCalls = 0
+        HealthConnectManager.syncWorkoutAsyncDelegate = { _, _, _ -> directSyncCalls++ }
+    }
+
+    @After
+    fun tearDown() {
+        HealthConnectManager.syncWorkoutAsyncDelegate = null
+        HealthConnectManager.sdkStatusOverride = null
+        WorkoutRepository.resetForTesting(null)
+        EquipmentRepository.resetForTesting(null)
+        SportTypesRepository.resetForTesting(null)
+        EquipmentAndSportTypeDiscoveryManager.resetForTesting(null)
+        WorkoutClusterEngine.resetForTesting(null)
+        unmockkAll()
+    }
+
+    private fun sampleWorkout(
+        id: Long = 101L,
+        stravaSportName: String? = "Run",
+        commute: Boolean = false,
+        trainer: Boolean = false,
+        race: Boolean = false,
+        epic: Boolean = false,
+        syncToHealthConnect: Boolean? = false
+    ): WorkoutData = WorkoutData(
+        id = id,
+        finished = true,
+        fileBaseName = "2026-12-30_run_$id",
+        workoutName = "Morning Tempo",
+        sportId = 1L,
+        sportName = "Running",
+        bSportType = BSportType.RUN,
+        startTimeS = 1767000000L,
+        formattedDate = "30.12.2026",
+        formattedTime = "08:00",
+        localDateTime = LocalDateTime.of(2026, 12, 30, 8, 0),
+        equipmentName = null,
+        equipmentId = -1L,
+        commute = commute,
+        trainer = trainer,
+        race = race,
+        epic = epic,
+        mapPolyline = "",
+        encodedAltitudes = "",
+        encodedDistances = "",
+        uploadToStrava = 1,
+        totalDistance = 10000.0,
+        maxDisplacement = 3000.0,
+        activeTimeSec = 2400L,
+        totalTimeSec = 2410L,
+        avgSpeedMps = 4.16,
+        ascentMeters = 40L,
+        descentMeters = 40L,
+        minAltitude = 120.0,
+        maxAltitude = 160.0,
+        description = "",
+        goal = "",
+        method = "",
+        stravaSportName = stravaSportName,
+        syncToHealthConnect = syncToHealthConnect
+    )
+
+    private fun createViewModel(workout: WorkoutData): EditWorkoutViewModel {
+        coEvery { mockWorkoutRepository.loadWorkout(workout.id) } coAnswers {
+            initialWorkoutLoadedLiveData.postValue(workout)
+        }
+        return EditWorkoutViewModel(application, workout.id)
     }
 
     @Test
-    fun testClassificationTagTiles_useThreeEqualWidthTilesWithToggleableSemantics() {
-        val source = loadEditWorkoutScreenSource()
+    @Tst("TST-UI-2829.1")
+    fun testClassificationTagTiles_renderEqualWidthToggleableTilesWithMinTouchHeight() {
+        val viewModel = createViewModel(sampleWorkout())
 
-        // 1. Must use equal-width weight(1f) tiles
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                EditWorkoutScreen(viewModel = viewModel, onBack = {})
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val commuteNode = composeTestRule.onNodeWithTag(EditWorkoutClassificationTestTags.COMMUTE_TILE)
+        val indoorNode = composeTestRule.onNodeWithTag(EditWorkoutClassificationTestTags.INDOOR_TILE)
+        val raceNode = composeTestRule.onNodeWithTag(EditWorkoutClassificationTestTags.RACE_TILE)
+        val epicNode = composeTestRule.onNodeWithTag(EditWorkoutClassificationTestTags.EPIC_TILE)
+
+        commuteNode.performScrollTo()
+            .assertIsDisplayed()
+            .assert(isToggleable())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assertIsOff()
+            .assertHeightIsAtLeast(42.dp)
+
+        indoorNode.performScrollTo()
+            .assertIsDisplayed()
+            .assert(isToggleable())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assertIsOff()
+            .assertHeightIsAtLeast(42.dp)
+
+        composeTestRule.onNodeWithText(application.getString(R.string.indoor_short)).assertIsDisplayed()
+
+        raceNode.performScrollTo()
+            .assertIsDisplayed()
+            .assert(isToggleable())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assertIsOff()
+            .assertHeightIsAtLeast(46.dp)
+
+        epicNode.performScrollTo()
+            .assertIsDisplayed()
+            .assert(isToggleable())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assertIsOff()
+            .assertHeightIsAtLeast(46.dp)
+
+        val commuteWidth = commuteNode.getUnclippedBoundsInRoot().let { it.right - it.left }
+        val indoorWidth = indoorNode.getUnclippedBoundsInRoot().let { it.right - it.left }
         assertTrue(
-            "Source must contain weight(1f) for classification tiles",
-            source.contains(".weight(1f)")
+            "Routine tiles must share equal weight(1f) width: commute=$commuteWidth, indoor=$indoorWidth",
+            abs(commuteWidth.value - indoorWidth.value) <= 2f
         )
 
-        // 2. Must enforce minHeight 42.dp
-        assertTrue(
-            "Source must specify minHeight 42.dp for thumb targets",
-            source.contains("defaultMinSize(minHeight = 42.dp)")
-        )
+        commuteNode.performScrollTo().performClick()
+        raceNode.performScrollTo().performClick()
+        composeTestRule.waitForIdle()
 
-        // 3. Must use toggleable with Role.Checkbox
-        assertTrue(
-            "Source must apply toggleable modifier with Role.Checkbox",
-            source.contains("role = Role.Checkbox")
-        )
-
-        // 4. Must reference Icons.Default.Commute, Icons.Default.Home, and Icons.Filled.EmojiEvents
-        assertTrue("Source must use Icons.Default.Commute", source.contains("Icons.Default.Commute"))
-        assertTrue("Source must use Icons.Default.Home", source.contains("Icons.Default.Home"))
-        assertTrue("Source must use Icons.Filled.EmojiEvents", source.contains("Icons.Filled.EmojiEvents"))
-
-        // 5. Must use concise indoor_short string resource
-        assertTrue(
-            "Source must reference R.string.indoor_short instead of multi-word trainer string",
-            source.contains("R.string.indoor_short")
-        )
-
-        // 6. Must style Race tile with tertiaryContainer / tertiary border
-        assertTrue(
-            "Source must style active Race tile with tertiaryContainer",
-            source.contains("MaterialTheme.colorScheme.tertiaryContainer")
-        )
-        assertTrue(
-            "Source must style active Race tile with tertiary border",
-            source.contains("MaterialTheme.colorScheme.tertiary")
-        )
+        commuteNode.performScrollTo().assertIsOn()
+        raceNode.performScrollTo().assertIsOn()
+        assertEquals(true, viewModel.workoutData.value?.commute)
+        assertEquals(true, viewModel.workoutData.value?.race)
     }
 
     @Test
-    fun testGroupedCloudSyncCard_groupsStravaAndHealthConnectWithBrandAssets() {
-        val source = loadEditWorkoutScreenSource()
+    @Tst("TST-UI-2829.1")
+    fun testGroupedCloudSyncCard_rendersStravaAndHealthConnectAndDelegatesToggleWithoutDirectSync() {
+        val viewModel = createViewModel(sampleWorkout(stravaSportName = "Run", syncToHealthConnect = false))
 
-        // 1. Grouped in a 10.dp rounded container
-        assertTrue(
-            "Cloud sync container must use RoundedCornerShape(10.dp)",
-            source.contains("RoundedCornerShape(10.dp)")
-        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                EditWorkoutScreen(viewModel = viewModel, onBack = {})
+            }
+        }
+        composeTestRule.waitForIdle()
 
-        // 2. Official brand assets used
-        assertTrue(
-            "Source must use logo_square_strava for Strava sync",
-            source.contains("R.drawable.logo_square_strava")
-        )
-        assertTrue(
-            "Source must use ic_health_connect for Health Connect sync",
-            source.contains("R.drawable.ic_health_connect")
-        )
+        val stravaLabel = application.getString(R.string.stravaUpload)
+        val hcLabel = application.getString(R.string.health_connect_sync_manual)
 
-        // 3. Disabled Strava alpha 0.38f preserved
-        assertTrue(
-            "Source must preserve 0.38f alpha when Strava mapping is unavailable",
-            source.contains("0.38f")
-        )
+        composeTestRule.onNodeWithText(stravaLabel)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
 
-        // 4. Checkboxes in sync card have onCheckedChange = null to prevent double toggle
-        assertTrue(
-            "Trailing checkboxes in full-row toggleable cards must set onCheckedChange = null",
-            source.contains("onCheckedChange = null")
-        )
+        val hcRow = composeTestRule.onNode(hasText(hcLabel) and isToggleable())
+        hcRow.performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .assertIsOff()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+
+        hcRow.performClick()
+        composeTestRule.waitForIdle()
+
+        hcRow.assertIsOn()
+        assertEquals(true, viewModel.workoutData.value?.syncToHealthConnect)
+        assertEquals("EditWorkoutScreen must never invoke HealthConnectManager.syncWorkoutAsync directly", 0, directSyncCalls)
+
+        composeTestRule.onNodeWithText(application.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+        verify(exactly = 1) { mockWorkoutRepository.saveWorkoutWithRaceResult(any(), any(), any()) }
+        assertEquals("Save path must delegate to WorkoutRepository without direct UI Health Connect sync", 0, directSyncCalls)
     }
 
     @Test
-    fun testEditWorkoutScreen_removesDirectSyncCallInOnSave() {
-        val source = loadEditWorkoutScreenSource()
+    @Tst("TST-UI-2829.1")
+    fun testGroupedCloudSyncCard_disablesStravaRowWhenMappingUnavailableWhileKeepingHealthConnectEnabled() {
+        val viewModel = createViewModel(sampleWorkout(id = 102L, stravaSportName = null, syncToHealthConnect = false))
 
-        // 1. HealthConnectManager.syncWorkoutAsync must NOT be called from UI layer (TST-REV-015.2 / REQ-REV-014.2)
-        assertFalse(
-            "EditWorkoutScreen must not trigger HealthConnectManager.syncWorkoutAsync directly from UI layer",
-            source.contains("HealthConnectManager.syncWorkoutAsync")
-        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                EditWorkoutScreen(viewModel = viewModel, onBack = {})
+            }
+        }
+        composeTestRule.waitForIdle()
 
-        // 2. Health Connect toggle row must dispatch to viewModel.updateSyncToHealthConnect
-        assertTrue(
-            "Health Connect toggle row must dispatch to viewModel.updateSyncToHealthConnect",
-            source.contains("viewModel.updateSyncToHealthConnect(it)")
-        )
+        val stravaLabel = application.getString(R.string.stravaUpload)
+        val hcLabel = application.getString(R.string.health_connect_sync_manual)
+
+        composeTestRule.onNode(hasText(stravaLabel) and isToggleable())
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertIsOff()
+
+        composeTestRule.onNode(hasText(hcLabel) and isToggleable())
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
     }
 }

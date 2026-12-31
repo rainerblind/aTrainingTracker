@@ -27,6 +27,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.util.safeEnumValueOf
 import java.io.File
 
@@ -499,6 +500,8 @@ object ImportEngine {
                             Log.w(TAG, "Failed notifying WorkoutRepository after distance backfill", e)
                         }
                     }
+                // REQ-SET-085.10 (ATT-11052): Reconcile Pioneer eligibility in-session after .attbackup merge
+                ProFeatureManager.notifyWorkoutPersisted(context)
             }
 
             Log.i(TAG, "Import finished. Imported $importedCount new workouts.")

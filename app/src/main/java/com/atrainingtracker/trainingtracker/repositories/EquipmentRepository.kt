@@ -34,9 +34,6 @@ import com.atrainingtracker.trainingtracker.database.PostWorkoutEquipmentPort
 import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,17 +54,15 @@ open class EquipmentRepository internal constructor(
     private val context: Context,
     private val dbHelper: EquipmentDbHelper? = null,
     private val linkManager: SportTypeEquipmentLinkManager? = null
-) : CoroutineScope, PostWorkoutEquipmentPort {
+) : PostWorkoutEquipmentPort {
 
-    private val job = SupervisorJob()
-    override val coroutineContext = Dispatchers.IO + job
     private val wheelLinkLock = Any()
 
     private val equipmentDbHelper get() = dbHelper ?: EquipmentDbHelper.getInstance(context)
     private val linksHelper get() = linkManager ?: SportTypeEquipmentLinkManager.getInstance(context)
 
     open val equipmentList: List<EquipmentDbHelper.EquipmentData>
-        get() = equipmentDbHelper.getEquipmentItems() as List<EquipmentDbHelper.EquipmentData>
+        get() = equipmentDbHelper.getEquipmentItems()
 
     open val equipmentItems: List<EquipmentDbHelper.EquipmentData>
         get() = equipmentList
@@ -345,7 +340,7 @@ open class EquipmentRepository internal constructor(
         equipmentDbHelper.addOrUpdateStravaGear(stravaId, name, frameType, sportType, retired)
 
     companion object {
-        private val TAG = "EquipmentRepository"
+        private const val TAG = "EquipmentRepository"
         private val DEBUG = TrainingApplication.getDebug(true)
 
         private val syncStateLock = Any()
@@ -505,8 +500,7 @@ open class EquipmentRepository internal constructor(
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: EquipmentRepository? = null) {
-            val previous = synchronized(this) {
-                val old = INSTANCE
+            synchronized(this) {
                 INSTANCE = newInstance
                 synchronized(syncStateLock) {
                     _isSyncing.value = false
@@ -524,11 +518,6 @@ open class EquipmentRepository internal constructor(
                     extraBufferCapacity = 64,
                     onBufferOverflow = BufferOverflow.DROP_OLDEST
                 )
-                old
-            }
-            if (previous != null && previous !== newInstance) {
-                val previousJob: kotlinx.coroutines.Job? = previous.job
-                previousJob?.cancel()
             }
         }
     }

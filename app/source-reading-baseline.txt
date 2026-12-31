@@ -20,7 +20,6 @@ com/atrainingtracker/trainingtracker/ui/common/filters/FilterSectionHeadingLayou
 com/atrainingtracker/trainingtracker/ui/resources/VectorAssetResolutionContractTest.kt
 com/atrainingtracker/trainingtracker/ui/theme/ComposeSafePainterContractTest.kt
 com/atrainingtracker/trainingtracker/ui/util/MetricFormatterContractTest.kt
-com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutClassificationLayoutContractTest.kt
 com/atrainingtracker/trainingtracker/ui/navigation/SecondaryTabbedHeadersContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/tuning/PhysiologyModelsVisibilityContractTest.kt
 com/atrainingtracker/trainingtracker/ui/settings/tuning/TuningDesignGuidelinesContractTest.kt

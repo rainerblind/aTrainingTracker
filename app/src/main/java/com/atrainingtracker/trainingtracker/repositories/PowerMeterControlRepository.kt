@@ -25,7 +25,6 @@ import com.atrainingtracker.banalservice.devices.power.PowerMeterCalibrationErro
 import com.atrainingtracker.banalservice.devices.power.PowerMeterControlBridge
 import com.atrainingtracker.banalservice.devices.power.PowerMeterControlSnapshot
 import com.atrainingtracker.banalservice.devices.power.PowerMeterCrankLengthCallback
-import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -57,7 +56,7 @@ sealed interface PowerMeterCrankLengthOutcome {
  * avoiding duplicate `bindService` connections).
  */
 class PowerMeterControlRepository @JvmOverloads constructor(
-    private val deviceDataRepository: DeviceDataRepository,
+    private val crankLengthPersistencePort: CrankLengthPersistencePort,
     private val bridgeProvider: () -> PowerMeterControlBridge = { BANALService.getPowerMeterControlBridge() }
 ) {
     companion object {
@@ -67,9 +66,17 @@ class PowerMeterControlRepository @JvmOverloads constructor(
         @JvmStatic
         fun getInstance(context: Context): PowerMeterControlRepository =
             INSTANCE ?: synchronized(this) {
-                INSTANCE ?: PowerMeterControlRepository(
-                    DeviceDataRepository.getInstance(context.applicationContext ?: context)
-                ).also { INSTANCE = it }
+                INSTANCE ?: run {
+                    val appCtx = context.applicationContext ?: context
+                    val dynamicPort = object : CrankLengthPersistencePort {
+                        override suspend fun updateCrankLengthMm(
+                            deviceId: Long,
+                            crankLengthMm: Double?
+                        ): Boolean = CrankLengthPersistencePort.resolve(appCtx)
+                            .updateCrankLengthMm(deviceId, crankLengthMm)
+                    }
+                    PowerMeterControlRepository(dynamicPort).also { INSTANCE = it }
+                }
             }
 
         @androidx.annotation.VisibleForTesting
@@ -137,7 +144,7 @@ class PowerMeterControlRepository @JvmOverloads constructor(
             cont.invokeOnCancellation { handle.cancel() }
         }
         if (outcome is PowerMeterCrankLengthOutcome.Success) {
-            deviceDataRepository.updateCrankLengthMm(deviceId, outcome.crankLengthMm)
+            crankLengthPersistencePort.updateCrankLengthMm(deviceId, outcome.crankLengthMm)
         }
         return outcome
     }

@@ -99,6 +99,8 @@ object HealthConnectManager {
         HealthPermission.getReadPermission(SleepSessionRecord::class)
     )
 
+    val RECOVERY_READ_PERMISSIONS: Set<String> = HRV_READ_PERMISSIONS + SLEEP_READ_PERMISSIONS
+
     val MORNING_CHECK_WRITE_PERMISSIONS: Set<String> = setOf(
         HealthPermission.getWritePermission(HeartRateVariabilityRmssdRecord::class),
         HealthPermission.getWritePermission(RestingHeartRateRecord::class),
@@ -184,6 +186,34 @@ object HealthConnectManager {
             false
         }
     }
+
+    /**
+     * Returns the subset of [RECOVERY_READ_PERMISSIONS] currently granted (`REQ-SET-100.10`).
+     */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun getGrantedRecoveryReadPermissions(context: Context): Set<String> {
+        if (!isAvailable(context)) return emptySet()
+        return try {
+            val granted = getClient(context).permissionController.getGrantedPermissions()
+            granted.intersect(RECOVERY_READ_PERMISSIONS)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "Error checking Health Connect recovery read permissions: ${e.message}")
+            emptySet()
+        }
+    }
+
+    /**
+     * Checks whether at least one recovery read permission (HRV, resting HR, or sleep) is granted (`REQ-SET-100.10`).
+     */
+    suspend fun hasAnyRecoveryReadPermissions(context: Context): Boolean =
+        getGrantedRecoveryReadPermissions(context).isNotEmpty()
+
+    /**
+     * Checks whether all three recovery read permissions (HRV, resting HR, and sleep) are granted (`REQ-SET-100.10`).
+     */
+    suspend fun hasAllRecoveryReadPermissions(context: Context): Boolean =
+        getGrantedRecoveryReadPermissions(context).containsAll(RECOVERY_READ_PERMISSIONS)
 
     /**
      * Returns the subset of [MORNING_CHECK_WRITE_PERMISSIONS] currently granted (`REQ-SET-153.1`).

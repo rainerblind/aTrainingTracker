@@ -30,6 +30,7 @@ import com.atrainingtracker.trainingtracker.exporter.ExportStatusChangedBroadcas
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
+import com.atrainingtracker.trainingtracker.repositories.ExportDeletionPort
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.atrainingtracker.util.safeUnregisterReceiver
 import kotlinx.coroutines.CoroutineDispatcher
@@ -208,6 +209,12 @@ class ExportStatusRepository private constructor(
 
         @Volatile
         private var INSTANCE: ExportStatusRepository? = null
+
+        init {
+            ExportDeletionPort.register { ctx, fileBaseName ->
+                getInstance(ctx).deleteExportWorkout(fileBaseName)
+            }
+        }
 
         @JvmStatic
         fun getInstance(context: Context): ExportStatusRepository =

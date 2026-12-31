@@ -84,27 +84,32 @@ object MapInitialLocationResolver {
 
         // 3. Designated Home Base known location
         try {
-            val home = if (knownLocationsDb != null) {
-                knownLocationsDb.homeLocation
+            val homeLatLng = if (knownLocationsDb != null) {
+                knownLocationsDb.homeLocation?.latLng
             } else {
-                KnownLocationsRepository.getInstance(context).homeLocation
+                KnownLocationsRepository.getInstance(context).getHomeLocationItemBlocking()?.latLng
             }
-            if (home != null && isValidCoordinate(home.latLng)) {
-                return home.latLng
+            if (homeLatLng != null && isValidCoordinate(homeLatLng)) {
+                return homeLatLng
             }
         } catch (_: Exception) {
         }
 
         // 4. Most visited known location
         try {
-            val allLocations = if (knownLocationsDb != null) {
+            val mostVisitedLatLng = if (knownLocationsDb != null) {
                 knownLocationsDb.allLocations
+                    .filter { isValidCoordinate(it.latLng) }
+                    .maxByOrNull { it.hitCount }
+                    ?.latLng
             } else {
-                KnownLocationsRepository.getInstance(context).allLocations
+                KnownLocationsRepository.getInstance(context).getAllLocationItemsBlocking()
+                    .filter { isValidCoordinate(it.latLng) }
+                    .maxByOrNull { it.hitCount }
+                    ?.latLng
             }
-            val mostVisited = allLocations.filter { isValidCoordinate(it.latLng) }.maxByOrNull { it.hitCount }
-            if (mostVisited != null) {
-                return mostVisited.latLng
+            if (mostVisitedLatLng != null) {
+                return mostVisitedLatLng
             }
         } catch (_: Exception) {
         }

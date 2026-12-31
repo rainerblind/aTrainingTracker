@@ -24,8 +24,6 @@ import android.util.Log
 import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
-import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
-import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 
 /**

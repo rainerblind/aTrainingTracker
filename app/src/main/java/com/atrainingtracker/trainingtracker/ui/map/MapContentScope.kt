@@ -70,6 +70,8 @@ private const val KNOWN_LOCATION_FILL_ALPHA = 0.15f
 private const val KNOWN_LOCATION_STROKE_ALPHA = 0.5f
 private const val KNOWN_LOCATION_STROKE_WIDTH = 2f
 private const val CENTER_ANCHOR = 0.5f
+private const val MAX_COVERAGE_SAMPLE_POINTS = 32
+private const val MAX_SAMPLES_PER_COVERAGE_PATH = 8
 
 /**
  * Defines the available operations for adding data layers to the [ATrainingTrackerMap].
@@ -324,6 +326,101 @@ internal class MapContentScopeImpl(
         this.apply(block)
         contentRevision += 1L
         return contentRevision
+    }
+
+    /**
+     * Extracts a bounded list of representative coordinates (`<= 32`) from the collected primary
+     * layers for offline `.map` bounding-box coverage evaluation (`REQ-MAP-071.5`).
+     *
+     * Uses `O(1)` strided polyline sampling (or path min/max bounds when `latLngs` is empty) and
+     * falls back to contextual paths only when no primary geometry is present.
+     */
+    internal fun extractCoverageTargetPoints(): List<LatLng> {
+        val result = ArrayList<LatLng>(MAX_COVERAGE_SAMPLE_POINTS)
+        appendPathDataSamples(trackData, result)
+        appendPathDataSamples(segmentData, result)
+        appendPathDataSamples(routeData, result)
+        appendPathDataSamples(clusterData, result)
+        appendPointLayerSamples(result)
+        appendPolylineLayerSamples(result)
+        if (result.isEmpty()) {
+            for (data in contextualPaths) {
+                if (result.size >= MAX_COVERAGE_SAMPLE_POINTS) break
+                appendMappablePathSamples(data.path, result)
+            }
+        }
+        return result
+    }
+
+    private fun appendPathDataSamples(items: List<PathData>, out: MutableList<LatLng>) {
+        for (item in items) {
+            if (out.size >= MAX_COVERAGE_SAMPLE_POINTS) return
+            appendMappablePathSamples(item.path, out)
+        }
+    }
+
+    private fun appendMappablePathSamples(path: MappablePath, out: MutableList<LatLng>) {
+        if (path.latLngs.isNotEmpty()) {
+            appendStridedSamples(path.latLngs, out, MAX_SAMPLES_PER_COVERAGE_PATH)
+        } else {
+            val sw = path.minLat?.let { lat -> path.minLng?.let { lng -> LatLng(lat, lng) } }
+            val ne = path.maxLat?.let { lat -> path.maxLng?.let { lng -> LatLng(lat, lng) } }
+            if (sw != null && ne != null) {
+                if (out.size < MAX_COVERAGE_SAMPLE_POINTS) out.add(sw)
+                if (out.size < MAX_COVERAGE_SAMPLE_POINTS) out.add(ne)
+            }
+        }
+    }
+
+    private fun <T> appendPointsUpToCap(items: List<T>, out: MutableList<LatLng>, extract: (T) -> LatLng?) {
+        for (item in items) {
+            if (out.size >= MAX_COVERAGE_SAMPLE_POINTS) break
+            extract(item)?.let(out::add)
+        }
+    }
+
+    private fun appendPointLayerSamples(out: MutableList<LatLng>) {
+        appendPointsUpToCap(markers, out) { it.position }
+        appendPointsUpToCap(locationData, out) { it.location.latLng }
+        appendPointsUpToCap(pauseLayerData?.pauses.orEmpty(), out) { pause ->
+            val lat = pause.latitude
+            val lon = pause.longitude
+            if (pause.hasValidLocation && lat != null && lon != null) LatLng(lat, lon) else null
+        }
+        appendPointsUpToCap(photoLayerData?.photoGroups.orEmpty(), out) { it.position }
+    }
+
+    private fun appendPolylinesUpToCap(paths: List<List<LatLng>>, out: MutableList<LatLng>, maxPerPath: Int) {
+        for (path in paths) {
+            if (out.size >= MAX_COVERAGE_SAMPLE_POINTS) break
+            appendStridedSamples(path, out, maxPerPath)
+        }
+    }
+
+    private fun appendPolylineLayerSamples(out: MutableList<LatLng>) {
+        appendPolylinesUpToCap(climbHighlights.map { it.path }, out, MAX_SAMPLES_PER_COVERAGE_PATH)
+        appendPolylinesUpToCap(currentTracks, out, MAX_SAMPLES_PER_COVERAGE_PATH)
+        appendPolylinesUpToCap(lapHighlights.map { it.path }, out, MAX_SAMPLES_PER_COVERAGE_PATH)
+        for (heatmap in heatmaps) {
+            appendPolylinesUpToCap(heatmap.allPaths, out, 2)
+        }
+    }
+
+    private fun appendStridedSamples(points: List<LatLng>, out: MutableList<LatLng>, maxPerPath: Int) {
+        val remaining = MAX_COVERAGE_SAMPLE_POINTS - out.size
+        val limit = minOf(maxPerPath, remaining)
+        when {
+            points.isEmpty() || limit <= 0 -> Unit
+            points.size <= limit -> out.addAll(points)
+            limit == 1 -> out.add(points.first())
+            else -> {
+                val lastIndex = points.lastIndex
+                for (i in 0 until limit) {
+                    val idx = ((i.toLong() * lastIndex) / (limit - 1)).toInt()
+                    out.add(points[idx])
+                }
+            }
+        }
     }
 
     @Composable

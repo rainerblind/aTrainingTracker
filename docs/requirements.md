@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.556  
+**Version**: 1.0.560  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -21,7 +21,7 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [Post-Workout Analytics & Periods](requirements/req_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `RAD`, `SPT`, `WKO` | 97 | 87 | 9 | 0 |
 | [Maps, Polylines & Navigation](requirements/req_maps_navigation.md) | Map rendering, polylines, climbs, navigation overlays, GPX track follow-me, radar map overlays. | `CLM`, `GEO`, `MAP`, `NAV`, `RAD` | 98 | 86 | 11 | 0 |
 | [Persistence, Migration & Cloud Export (Part 1)](requirements/req_data_migration_export_part1.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 114 | 99 | 14 | 0 |
-| [Persistence, Migration & Cloud Export (Part 2)](requirements/req_data_migration_export_part2.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export. | `DAT`, `EXP`, `MIG` | 70 | 70 | 0 | 0 |
+| [Persistence, Migration & Cloud Export (Part 2)](requirements/req_data_migration_export_part2.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export. | `DAT`, `EXP`, `MIG` | 71 | 71 | 0 | 0 |
 | [Settings, Profiles & Localization (Part 1)](requirements/req_settings_profiles_part1.md) | Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity. | `SET` | 113 | 101 | 12 | 0 |
 | [Settings, Profiles & Localization (Part 2)](requirements/req_settings_profiles_part2.md) | Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity. | `LOC`, `PRI`, `SET` | 45 | 42 | 2 | 0 |
 | [UI Components & Design System (Part 1)](requirements/req_ui_design_system_part1.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 148 | 119 | 29 | 0 |
@@ -29,14 +29,14 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [UI Components & Design System (Part 3)](requirements/req_ui_design_system_part3.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 75 | 74 | 1 | 0 |
 | [UI Components & Design System (Part 4)](requirements/req_ui_design_system_part4.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 78 | 78 | 0 | 0 |
 | [UI Components & Design System (Part 5)](requirements/req_ui_design_system_part5.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 56 | 56 | 0 | 0 |
-| [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 72 | 72 | 0 | 0 |
+| [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 73 | 73 | 0 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](requirements/req_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `LIV`, `NFR`, `PRO`, `SEC`, `STB`, `TOOL`, `TST` | 111 | 85 | 26 | 0 |
 | [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 117 | 114 | 1 | 1 |
-| [Engineering Process, Stability & Architecture (Part 3)](requirements/req_process_stability_part3.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO`, `STB` | 82 | 82 | 0 | 0 |
+| [Engineering Process, Stability & Architecture (Part 3)](requirements/req_process_stability_part3.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `PRO`, `STB` | 83 | 83 | 0 | 0 |
 | [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 29 | 29 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1722 across 21 domain shards.
+**Total Living Requirements**: 1725 across 21 domain shards.
 
 ---
 
@@ -190,3 +190,4 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.522` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Synchronized master index for `[Planned]` `REQ-STB-057` (`.1`–`.5`) in `req_process_stability_part3.md` (`v1.0.137`, `Part3=66/65/0/1`, `Total=1686`). |
 | `1.0.523` | 2026-12-26 | Lane 2 Author (`ATT-10274`, `--as agent1`) | `ATT-10274` | Promoted `REQ-STB-057` (`.1`–`.5`) to `[Verified]` in `req_process_stability_part3.md` (`v1.0.138`, `Part3=66/66/0/0`, `Total=1686`). |
 | `1.0.525` | 2026-12-26 | Lane 3 Author (`ATT-10261`, `--as agent1`) | `ATT-10261` | Synchronized master index for verified `REQ-UI-2820` (`.1`–`.4`) in `req_ui_design_system_part6.md` (`v1.0.82`, `Part6=65/65/0/0`, `Total=1689`). |
+| `1.0.557` | 2026-12-31 | Lane 1 Author (`ATT-10145`, `--as agent1`) | `ATT-10145` | Promoted `REQ-ARC-011` (`.1`–`.4`) to `[Verified]` in `req_process_stability_part3.md` (`v1.0.176`, `Part3=83/83/0/0`, `Total=1723`) post-`ATT-10975` rebase & Stage 6 Bounce 1/5 heal. |

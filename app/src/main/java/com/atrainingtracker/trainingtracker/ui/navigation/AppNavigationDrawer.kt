@@ -49,6 +49,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +86,8 @@ import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconVariant
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.LightPrimary
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
 
@@ -346,6 +349,19 @@ private fun DrawerCollapsibleGroupHeader(
 }
 
 /**
+ * Resolves the unselected navigation drawer item text and monochrome icon tint color for [colorScheme].
+ *
+ * Light mode uses the canonical navy dark blue (`#000080`, matching `values/color.xml` `color_on_surface`),
+ * while Dark and AMOLED surfaces use [ColorScheme.onSurface] (`#E3E2E6` / `#FFFFFF`) for high contrast (ATT-11042).
+ */
+internal fun resolveDrawerUnselectedColor(colorScheme: ColorScheme): Color =
+    if (TelemetryGraphColor.isDarkSurface(colorScheme)) {
+        colorScheme.onSurface
+    } else {
+        TTColor.NavigationDrawerUnselectedLight
+    }
+
+/**
  * Single navigation item row configured for compact density (ATT-243: 40dp height).
  */
 @Composable
@@ -355,7 +371,7 @@ fun DrawerItemView(
     onClick: () -> Unit
 ) {
     val selectedColor = MaterialTheme.colorScheme.primary
-    val unselectedColor = MaterialTheme.colorScheme.onSurface
+    val unselectedColor = resolveDrawerUnselectedColor(MaterialTheme.colorScheme)
     val contentColor = if (isSelected) selectedColor else unselectedColor
     val backgroundColor = if (isSelected) {
         selectedColor.copy(alpha = DRAWER_SELECTED_BG_ALPHA)

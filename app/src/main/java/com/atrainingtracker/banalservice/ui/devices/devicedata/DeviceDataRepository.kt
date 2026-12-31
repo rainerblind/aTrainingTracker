@@ -53,6 +53,8 @@ import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliati
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.repositories.CrankLengthPersistencePort
+import com.atrainingtracker.trainingtracker.repositories.DeviceBaselineEvents
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -60,7 +62,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -110,7 +111,7 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     private val application: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     mainDispatcher: CoroutineDispatcher = defaultMainDispatcher
-) : DeviceRegistryGateway {
+) : DeviceRegistryGateway, CrankLengthPersistencePort {
     companion object {
         private val TAG = DeviceDataRepository::class.java.simpleName
         private val DEBUG = BANALService.getDebug(true)
@@ -163,6 +164,12 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             DevicesDatabaseManager.setBatteryUpdateListener { deviceId, percentage ->
                 notifyBatteryUpdated(deviceId, percentage)
             }
+            DeviceBaselineEvents.registerBaselineLearnedListener { deviceId, baselineMeters ->
+                INSTANCE?._allDevices?.update { list ->
+                    list.map { if (it.id == deviceId) it.copy(baselineCircumference = baselineMeters) else it }
+                }
+            }
+            CrankLengthPersistencePort.registerProvider { ctx -> getInstance(ctx) }
         }
 
         private val _deviceBatteryUpdates = MutableSharedFlow<Pair<Long, Int>>(extraBufferCapacity = 64)
@@ -173,28 +180,20 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             _deviceBatteryUpdates.tryEmit(Pair(deviceId, percentage))
         }
 
-        private val _baselineCircumferenceChanged = MutableSharedFlow<Long>(
-            extraBufferCapacity = 64,
-            onBufferOverflow = BufferOverflow.DROP_OLDEST
-        )
-
         /**
          * Reactive event stream emitting the affected device ID whenever `baselineCircumference`
          * is persisted or reset in `Devices.db` (REQ-SEN-034.1).
          */
         @JvmStatic
-        val baselineCircumferenceChanged: SharedFlow<Long> = _baselineCircumferenceChanged.asSharedFlow()
+        val baselineCircumferenceChanged: SharedFlow<Long>
+            get() = DeviceBaselineEvents.baselineCircumferenceChanged
 
-        /**
-         * Notifies observers (such as `BANALServiceRepository`) that the persisted iTPMS baseline
-         * circumference for [deviceId] changed (REQ-SEN-034.1).
-         */
         /** Sentinel for explicit iTPMS baseline reset (`REQ-SEN-036.4`, `REQ-PRO-050.3`). */
-        const val BASELINE_PENDING_RECALIBRATION: Double = -1.0
+        const val BASELINE_PENDING_RECALIBRATION: Double = DeviceBaselineEvents.BASELINE_PENDING_RECALIBRATION
 
         @JvmStatic
         fun notifyBaselineCircumferenceChanged(deviceId: Long) {
-            _baselineCircumferenceChanged.tryEmit(deviceId)
+            DeviceBaselineEvents.notifyBaselineCircumferenceChanged(deviceId)
         }
 
         /** Updates existing `INSTANCE?._allDevices` only (no cold-create, `§5.5`) (`REQ-SEN-036.3`). */
@@ -205,11 +204,7 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             baselineMeters: Double,
             emitChanged: Boolean = true
         ) {
-            if (deviceId <= 0L || !baselineMeters.isFinite() || baselineMeters <= 0.0) return
-            INSTANCE?._allDevices?.update { list ->
-                list.map { if (it.id == deviceId) it.copy(baselineCircumference = baselineMeters) else it }
-            }
-            if (emitChanged) _baselineCircumferenceChanged.tryEmit(deviceId)
+            DeviceBaselineEvents.notifyBaselineCircumferenceLearned(deviceId, baselineMeters, emitChanged)
         }
 
         @JvmStatic
@@ -838,7 +833,10 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
      * strictly upon hardware `SUCCESS` and atomically updates the in-memory `_allDevices` cache
      * (`REQ-CON-083.3`, `REQ-UI-2813.1`).
      */
-    suspend fun updateCrankLengthMm(deviceId: Long, crankLengthMm: Double?): Boolean = withContext(ioDispatcher) {
+    override suspend fun updateCrankLengthMm(
+        deviceId: Long,
+        crankLengthMm: Double?
+    ): Boolean = withContext(ioDispatcher) {
         val normalized = crankLengthMm?.let {
             if (!DevicesDatabaseMigrationV20Helper.isValidCrankLengthMm(it)) return@withContext false
             DevicesDatabaseMigrationV20Helper.normalizeCrankLengthMm(it)

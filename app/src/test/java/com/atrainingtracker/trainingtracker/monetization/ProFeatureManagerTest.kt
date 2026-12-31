@@ -788,4 +788,69 @@ class ProFeatureManagerTest {
             )
         )
     }
+
+    @Test
+    @Tst("TST-SET-085", "TST-SET-085.9")
+    fun testPostCutoffImportOnlyDb_staysFreeWhileRestoredTrackedUnlocksAndPersistedFlagIsIrrevocable() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        val isPioneerFlow = MutableStateFlow(false)
+        val pioneerYearFlow = MutableStateFlow<Int?>(null)
+        val hasTrackedPreCutoff = AtomicBoolean(false)
+
+        every { mockContext.applicationContext } returns mockContext
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns isPioneerFlow
+        every { mockSettingsDataStore.pioneerSinceYear } returns pioneerYearFlow
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+        every { mockSettingsDataStore.supporterTier } returns flowOf(SupporterTier.FREE)
+        every { mockDbManager.hasPioneerEarlyAdopterWorkout() } answers { hasTrackedPreCutoff.get() }
+        every { mockDbManager.getEarliestWorkoutYear() } answers { if (hasTrackedPreCutoff.get()) 2021 else null }
+        coEvery { mockSettingsDataStore.setIsPioneerEarlyAdopter(true) } coAnswers { isPioneerFlow.value = true }
+        coEvery { mockSettingsDataStore.setPioneerSinceYear(2021) } coAnswers { pioneerYearFlow.value = 2021 }
+
+        val manager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false,
+            nowMillisProvider = { AFTER_CUTOFF_MILLIS }
+        )
+        ProFeatureManager.setInstanceForTesting(manager)
+
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        // 1. Post-cutoff import-only DB (hasPioneerEarlyAdopterWorkout == false) -> stays FREE
+        assertEquals(SupporterTier.FREE, manager.effectiveTier.value)
+        assertFalse(manager.isPioneerActive.value)
+        assertFalse(isPioneerFlow.value)
+        assertNull(manager.pioneerSinceYear.value)
+
+        // 2. Restoring an .attbackup with native TRACKED pre-cutoff workout unlocks permanent Pioneer + native year
+        hasTrackedPreCutoff.set(true)
+        ProFeatureManager.notifyWorkoutPersisted(mockContext)
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertTrue(isPioneerFlow.value)
+        assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
+        assertTrue(manager.isPermanentPioneer.value)
+        assertEquals(2021, manager.pioneerSinceYear.value)
+
+        // 3. Irrevocability invariant (REQ-SET-085.3): even if DB later has 0 native workouts, persisted flag stays true
+        hasTrackedPreCutoff.set(false)
+        manager.checkAndPersistPioneerEligibility().join()
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertTrue(isPioneerFlow.value)
+        assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
+        assertTrue(manager.isPermanentPioneer.value)
+    }
 }

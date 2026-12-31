@@ -29,9 +29,7 @@ import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.ClusterPersistencePorts
 import com.atrainingtracker.trainingtracker.database.ClusterSportTypePort
 import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -70,12 +68,7 @@ data class SportTypeSaveRequest(
     val updateOsmRenderTheme: Boolean = false
 )
 
-class SportTypesRepository private constructor(private val context: Context) :
-    CoroutineScope {
-
-
-    private val job = SupervisorJob()
-    override val coroutineContext = Dispatchers.IO + job
+class SportTypesRepository private constructor(private val context: Context) {
 
     private val sportTypeDatabaseManager get() = SportTypeDatabaseManager.getInstance(context)
     private val sportTypeLinksManager by lazy { SportTypeEquipmentLinkManager.getInstance(context) }
@@ -261,7 +254,7 @@ class SportTypesRepository private constructor(private val context: Context) :
     }
 
     companion object {
-        private val TAG = "SportTypesRepository"
+        private const val TAG = "SportTypesRepository"
         private val DEBUG = TrainingApplication.getDebug(true)
 
         /**
@@ -300,11 +293,13 @@ class SportTypesRepository private constructor(private val context: Context) :
          * Dispatches a sport-type mutation notification across active ViewModels and Compose pickers (REQ-SET-134.1).
          */
         @JvmStatic
+        @Suppress("TooGenericExceptionCaught")
         fun notifySportTypesChanged() {
             try {
                 _sportTypesChanged.tryEmit(Unit)
-            } catch (t: Throwable) {
-                if (DEBUG) Log.w(TAG, "Failed to emit sportTypesChanged event: ${t.message}")
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                if (DEBUG) Log.w(TAG, "Failed to emit sportTypesChanged event: ${e.message}")
             }
         }
 
@@ -329,12 +324,14 @@ class SportTypesRepository private constructor(private val context: Context) :
         }
 
         @JvmStatic
+        @Suppress("TooGenericExceptionCaught")
         fun getInstance(context: Context): SportTypesRepository {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: run {
                     val appContext = try {
                         context.applicationContext ?: context
-                    } catch (_: Throwable) {
+                    } catch (e: Exception) {
+                        e.rethrowIfCancellation()
                         context
                     }
                     SportTypesRepository(appContext).also { INSTANCE = it }
@@ -373,5 +370,4 @@ class SportTypesRepository private constructor(private val context: Context) :
             )
         }
     }
-
 }

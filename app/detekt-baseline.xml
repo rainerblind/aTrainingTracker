@@ -4,8 +4,6 @@
   <CurrentIssues>
     <ID>ComplexCondition:AttFusedColdStartHelper.kt$AttFusedColdStartHelper$!eastM.isFinite() || !northM.isFinite() || !accuracyMeters.isFinite() || accuracyMeters &lt;= 0.0</ID>
     <ID>ComplexCondition:AttFusedColdStartHelper.kt$AttFusedColdStartHelper$bearingDeg != null &amp;&amp; bearingDeg.isFinite() &amp;&amp; speedTrustedFinite &amp;&amp; gpsSpeedMps &gt;= MIN_BEARING_SEED_SPEED_MPS &amp;&amp; consecutiveMotionFixes &gt;= MIN_CONSECUTIVE_MOTION_FIXES &amp;&amp; netDist &gt;= MIN_BEARING_SEED_NET_DISPLACEMENT_METERS &amp;&amp; straightness &gt;= MIN_DIRECTED_STRAIGHTNESS_RATIO</ID>
-    <ID>ComplexCondition:BANALServiceRepository.kt$BANALServiceRepository$TrainingApplication.getTrackingMode() == TrackingMode.TRACKING &amp;&amp; location != null &amp;&amp; (locationChanged || distanceChanged)</ID>
-    <ID>ComplexCondition:BANALServiceRepository.kt$BANALServiceRepository$location != null &amp;&amp; accuracyMeters != null &amp;&amp; accuracyMeters.isFinite() &amp;&amp; accuracyMeters &gt;= 0.0 &amp;&amp; bearingDeg != null &amp;&amp; bearingDeg.isFinite()</ID>
     <ID>ComplexCondition:BackupManager.kt$BackupManager$file.name.endsWith("-journal") || file.name.endsWith("-shm") || (!includeWal &amp;&amp; file.name.endsWith("-wal"))</ID>
     <ID>ComplexCondition:BleDisReconnectBackfillHelper.kt$BleDisReconnectBackfillHelper$!(hasPmd || hasPftp) || gatt == null || device.mIsShutDown || device.isGattPaused</ID>
     <ID>ComplexCondition:BleDisReconnectBackfillHelper.kt$BleDisReconnectBackfillHelper$gatt == null || device.mIsShutDown || device.isGattPaused || device.deviceId &lt;= 0L</ID>
@@ -129,7 +127,6 @@
     <ID>ComplexCondition:WorkoutPhotoManager.kt$WorkoutPhotoManager$uniqueId.contains("..") || uniqueId.contains('/') || uniqueId.contains('\\') || uniqueId.contains('\u0000')</ID>
     <ID>ComplexCondition:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$effectiveCp != null &amp;&amp; effectiveCp &gt; 0 &amp;&amp; effectiveWPrimeKj &gt; 0.0 &amp;&amp; powerSamples.any { it != null &amp;&amp; it &gt; 0.0 }</ID>
     <ID>ComplexCondition:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$latIdx &gt;= 0 &amp;&amp; lonIdx &gt;= 0 &amp;&amp; !cursor.isNull(latIdx) &amp;&amp; !cursor.isNull(lonIdx)</ID>
-    <ID>ComplexCondition:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$row.type == ExportType.FILE &amp;&amp; row.format.isDerivedExportFile() &amp;&amp; row.status != ExportStatus.UNWANTED &amp;&amp; row.status != ExportStatus.WAITING</ID>
     <ID>ComplexCondition:ZonePreviewComponents.kt$enabled &amp;&amp; isOutOfRange &amp;&amp; minAllowed != null &amp;&amp; maxAllowed != null</ID>
     <ID>CyclomaticComplexMethod:ActiveFilterChipsRow.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ActiveFilterChipsRow( criteria: WorkoutFilterCriteria, onRemoveQuery: () -&gt; Unit, onRemoveYear: () -&gt; Unit, onRemoveMonth: () -&gt; Unit, onRemoveDateRange: () -&gt; Unit, onRemoveBSportType: () -&gt; Unit = {}, onRemoveSport: () -&gt; Unit, onRemoveEquipment: () -&gt; Unit, onRemoveCommute: () -&gt; Unit, onRemoveTrainer: () -&gt; Unit, onRemoveRace: () -&gt; Unit = {}, onRemoveEpic: () -&gt; Unit = {}, onRemoveSource: () -&gt; Unit = {}, onRemoveGpsTrack: () -&gt; Unit, onRemoveDistanceRange: () -&gt; Unit = {}, onRemoveDurationRange: () -&gt; Unit = {}, onRemoveElevationRange: () -&gt; Unit = {}, onRemoveStartLocation: () -&gt; Unit = {}, onRemoveCluster: () -&gt; Unit = {}, onClearAll: () -&gt; Unit, sportName: String? = null, equipmentName: String? = null, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:AthleteMmpBenchmarkQueries.kt$AthleteMmpBenchmarkQueries$fun queryBenchmarks( db: SQLiteDatabase, window: MmpTimeWindow, nowMs: Long = System.currentTimeMillis(), zoneId: ZoneId = ZoneId.systemDefault() ): List&lt;AthleteMmpBenchmark&gt;</ID>
@@ -140,8 +137,6 @@
     <ID>CyclomaticComplexMethod:AutoImportManager.kt$AutoImportManager$suspend fun syncIncremental( context: Context, onStatus: ((String) -&gt; Unit)? = null ): SyncResult</ID>
     <ID>CyclomaticComplexMethod:AutoImportTabContent.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun AutoImportTabContentLayout( isBusy: Boolean, isDropboxConnected: Boolean, isGoogleDriveConnected: Boolean, autoImportEnabled: Boolean, autoImportDropbox: Boolean, autoImportGoogleDrive: Boolean, autoImportFormat: String, syncImportedToHealthConnect: Boolean, uploadToStravaOnImport: Boolean, lastSyncTimestamp: Long, lastSyncResult: String, isSyncing: Boolean, onUpdateAutoImportEnabled: (Boolean) -&gt; Unit, onUpdateAutoImportDropbox: (Boolean) -&gt; Unit, onUpdateAutoImportGoogleDrive: (Boolean) -&gt; Unit, onUpdateAutoImportFormat: (String) -&gt; Unit, onUpdateSyncImportedToHealthConnect: (Boolean) -&gt; Unit, onUpdateUploadToStravaOnImport: (Boolean) -&gt; Unit, onSyncNowClick: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:AutoPauseManager.kt$AutoPauseManager$@JvmOverloads @Synchronized fun evaluateTick( currentSpeedMps: Double?, packetTimestampMs: Long, currentTimestampMs: Long, sportType: BSportType, config: AutoPauseConfig, manualPauseLocked: Boolean, hasSpeedSource: Boolean = (isSpeedFiniteAndValid(currentSpeedMps) || packetTimestampMs &gt; 0L) ): AutoPauseTransition</ID>
-    <ID>CyclomaticComplexMethod:BANALServiceRepository.kt$BANALServiceRepository$@JvmOverloads fun persistConvergedCircumferences( equipmentId: Long? = null, timestampMs: Long = System.currentTimeMillis() ): List&lt;Long&gt;</ID>
-    <ID>CyclomaticComplexMethod:BANALServiceRepository.kt$BANALServiceRepository$@VisibleForTesting internal fun processItpmsTelemetryTick( wheelDevices: List&lt;MyDevice&gt;, location: LatLng?, accuracyMeters: Double?, bearingDeg: Double?, speedMps: Double?, altitudeMeters: Double?, yawRateRadPerSec: Double, timestampMs: Long = System.currentTimeMillis() )</ID>
     <ID>CyclomaticComplexMethod:BANALServiceRepository.kt$BANALServiceRepository$private fun startObservingBANALService()</ID>
     <ID>CyclomaticComplexMethod:BackupManager.kt$BackupManager$fun createBackup(context: Context, listener: ProgressListener? = null): File?</ID>
     <ID>CyclomaticComplexMethod:BackupManager.kt$BackupManager$fun snapshotDatabasesViaVacuum(context: Context, stagingDir: File)</ID>
@@ -310,7 +305,6 @@
     <ID>CyclomaticComplexMethod:RaceHistoryEvaluator.kt$RaceHistoryEvaluator$fun resolveActiveRaceEntries( raceResults: List&lt;RaceResult&gt;, workouts: List&lt;WorkoutData&gt;, unit: MyUnits = MyUnits.METRIC, locale: Locale = Locale.US ): List&lt;EvaluatedRaceEntry&gt;</ID>
     <ID>CyclomaticComplexMethod:RaceHistoryEvaluator.kt$RaceHistoryEvaluator$private fun buildPerformanceSeries( entries: List&lt;EvaluatedRaceEntry&gt;, bucket: RaceDistanceBucket, sportType: BSportType, prEntryKey: String?, unit: MyUnits, locale: Locale ): RacePerformanceSeries</ID>
     <ID>CyclomaticComplexMethod:RaceHistoryEvaluator.kt$RaceHistoryEvaluator$private fun buildPlacementSeries( entries: List&lt;EvaluatedRaceEntry&gt;, mode: RacePlacementMode, locale: Locale ): RacePlacementSeries</ID>
-    <ID>CyclomaticComplexMethod:RaceResult.kt$RaceResult$fun hasFitCoreMetadata(): Boolean</ID>
     <ID>CyclomaticComplexMethod:RaceResultFormState.kt$RaceResultFormState.Companion$fun fromRaceResult(result: RaceResult, units: MyUnits): RaceResultFormState</ID>
     <ID>CyclomaticComplexMethod:RaceResultFormState.kt$RaceResultFormatting$fun parseOfficialTimeMs(input: String): Long?</ID>
     <ID>CyclomaticComplexMethod:RadarAlertManager.kt$RadarAlertManager$private fun evaluateThreatAndLightLocked( currentThreat: ThreatLevel, currentConn: RadarConnectionState, targets: List&lt;RadarTarget&gt;, lightMode: RadarLightMode, notifyCombinedState: RadarState? )</ID>
@@ -377,8 +371,6 @@
     <ID>CyclomaticComplexMethod:TrackingTabsScreen.kt$@Composable fun TrackingTabsScreen( trackingTabsViewModel: TrackingTabsViewModel, onNavigateToMorningHrv: () -&gt; Unit = {}, isExternalModalActive: Boolean = false )</ID>
     <ID>CyclomaticComplexMethod:TrackingViewModel.kt$TrackingViewModel$private fun applySensorData( currentFields: List&lt;SensorFieldState&gt;, allSensorData: List&lt;FilteredSensorData&lt;*&gt;&gt;, activityType: ActivityType ): List&lt;SensorFieldState&gt;</ID>
     <ID>CyclomaticComplexMethod:TrackingViewModel.kt$TrackingViewModel$private fun loadSensorFieldStates()</ID>
-    <ID>CyclomaticComplexMethod:TrackingViewsRepository.kt$TrackingViewsRepository$private fun fetchSensorFieldConfigs(tabViewId: Long): List&lt;SensorFieldConfig&gt;</ID>
-    <ID>CyclomaticComplexMethod:TrackingViewsRepository.kt$TrackingViewsRepository$private suspend fun fetchSingleSensorFieldConfig(sensorFieldId: Long): SensorFieldConfig?</ID>
     <ID>CyclomaticComplexMethod:TrackpointModels.kt$fun stripBomAndLeadingWhitespace(stream: java.io.InputStream): java.io.InputStream</ID>
     <ID>CyclomaticComplexMethod:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$@VisibleForTesting internal fun mapPreferencesToConfig(prefs: Preferences): TuningConfig</ID>
     <ID>CyclomaticComplexMethod:UnicycleOdometryEkf.kt$UnicycleOdometryEkf$@JvmOverloads fun predict( dtSec: Double, gyroYawRateRadPerSec: Double, timestampMs: Long = currentTimestampMs, gyroNoiseScale: Double = 1.0, isStationary: Boolean = false )</ID>
@@ -428,9 +420,7 @@
     <ID>CyclomaticComplexMethod:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$private fun recomputePowerAndHrPhysiology( context: Context, target: MatchedWorkoutTarget, parsedWorkout: ParsedWorkoutData, workoutRepo: WorkoutRepository )</ID>
     <ID>CyclomaticComplexMethod:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$private suspend fun recalculatePostMergeAnalytics( context: Context, target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, parsedWorkout: ParsedWorkoutData, rrWritten: Boolean, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, mergeRepo: WorkoutSensorMergeRepository, workoutRepo: WorkoutRepository, @Suppress("UNUSED_PARAMETER") listener: LegacyImportEngine.ProgressListener? )</ID>
     <ID>CyclomaticComplexMethod:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$suspend fun mergeIntoExistingWorkout( context: Context, target: MatchedWorkoutTarget, parsedWorkout: ParsedWorkoutData, listener: LegacyImportEngine.ProgressListener? = null, mergeRepo: WorkoutSensorMergeRepository = WorkoutSensorMergeRepository.getInstance(context), rrRepo: WorkoutRrRepository = WorkoutRrRepository.getInstance(context), workoutRepo: WorkoutRepository = WorkoutRepository.getInstance(context) ): LegacyImportEngine.ImportResult</ID>
-    <ID>CyclomaticComplexMethod:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun invalidateDerivedFileExportsPreservingCommunityStatus(baseFileName: String)</ID>
     <ID>CyclomaticComplexMethod:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun readPersistedMergedTrackAndStreams(baseFileName: String): PersistedMergedStreams</ID>
-    <ID>CyclomaticComplexMethod:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun recomputeMergedSummaries( target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, persistedStreams: PersistedMergedStreams, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, apex: LatLng?, maxDisp: Double? ): String?</ID>
     <ID>CyclomaticComplexMethod:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$private fun mapTargetFromCursor(cursor: Cursor): MatchedWorkoutTarget?</ID>
     <ID>CyclomaticComplexMethod:WorkoutSummariesTabbedScreen.kt$@Composable fun WorkoutSummariesTabbedScreen( viewModel: WorkoutSummariesViewModel = viewModel(), trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(), isPushed: Boolean = false, initialWorkoutId: Long? = null, onMenuClick: (() -&gt; Unit)? = null, onBackClick: (() -&gt; Unit)? = null, isExternalModalActive: Boolean = false, modifier: Modifier = Modifier )</ID>
     <ID>CyclomaticComplexMethod:WorkoutSummary.kt$@Composable fun WorkoutSummary( workoutData: WorkoutData, isPlayServiceAvailable: Boolean, onExport: (FileFormat) -&gt; Unit, onSaveAsRoute: () -&gt; Unit, onDeleteRequest: () -&gt; Unit, onEditWorkout: () -&gt; Unit, onMapClick: () -&gt; Unit, onSectionClick: ((WorkoutSectionType) -&gt; Unit)? = null, onShareMapSnapshot: ((WorkoutData) -&gt; Unit)? = null, modifier: Modifier = Modifier, onClusterClick: ((Long) -&gt; Unit)? = null, onMarkFinished: (() -&gt; Unit)? = null, preferences: WorkoutCardSectionPreferences = WorkoutCardSectionPreferences(), workoutSectionsOrder: List&lt;WorkoutSectionType&gt; = WorkoutSectionType.DEFAULT_ORDER, tuningConfig: TuningConfig? = null, liveSnapshotFlow: StateFlow&lt;LiveWorkoutCardSnapshot?&gt; = LiveWorkoutCardStateStore.snapshot )</ID>
@@ -493,7 +483,6 @@
     <ID>LongMethod:AutoPauseManager.kt$AutoPauseManager$@JvmOverloads @Synchronized fun evaluateTick( currentSpeedMps: Double?, packetTimestampMs: Long, currentTimestampMs: Long, sportType: BSportType, config: AutoPauseConfig, manualPauseLocked: Boolean, hasSpeedSource: Boolean = (isSpeedFiniteAndValid(currentSpeedMps) || packetTimestampMs &gt; 0L) ): AutoPauseTransition</ID>
     <ID>LongMethod:AutoPauseTabsScreen.kt$@Composable private fun AutoPauseSportTabContent( sportType: BSportType, enabled: Boolean, onEnabledChange: (Boolean) -&gt; Unit, speedThreshold: Int, onSpeedThresholdChange: (Int) -&gt; Unit, debounceSec: Int, onDebounceSecChange: (Int) -&gt; Unit, resumeDebounceSec: Int, onResumeDebounceSecChange: (Int) -&gt; Unit, minDebounce: Int, maxDebounce: Int, debounceSteps: Int, defaultDebounce: Int, defaultResumeDebounce: Int, contentPadding: PaddingValues )</ID>
     <ID>LongMethod:AutoPauseTabsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun AutoPauseTabsScreen( viewModel: AutoPauseViewModel, onOpenDrawer: () -&gt; Unit = {} )</ID>
-    <ID>LongMethod:BANALServiceRepository.kt$BANALServiceRepository$@VisibleForTesting internal fun processItpmsTelemetryTick( wheelDevices: List&lt;MyDevice&gt;, location: LatLng?, accuracyMeters: Double?, bearingDeg: Double?, speedMps: Double?, altitudeMeters: Double?, yawRateRadPerSec: Double, timestampMs: Long = System.currentTimeMillis() )</ID>
     <ID>LongMethod:BANALServiceRepository.kt$BANALServiceRepository$private fun startObservingBANALService()</ID>
     <ID>LongMethod:BackupManager.kt$BackupManager$fun createBackup(context: Context, listener: ProgressListener? = null): File?</ID>
     <ID>LongMethod:BackupOrchestrator.kt$BackupOrchestrator$suspend fun executeBackupAndUpload( context: Context, requireCloudProvider: Boolean, onProgress: ((String) -&gt; Unit)? = null ): BackupExecutionResult</ID>
@@ -776,8 +765,6 @@
     <ID>LongMethod:TrackingTabsScreen.kt$@Composable fun TrackingTabsScreen( trackingTabsViewModel: TrackingTabsViewModel, onNavigateToMorningHrv: () -&gt; Unit = {}, isExternalModalActive: Boolean = false )</ID>
     <ID>LongMethod:TrackingViewModel.kt$TrackingViewModel$private fun applySensorData( currentFields: List&lt;SensorFieldState&gt;, allSensorData: List&lt;FilteredSensorData&lt;*&gt;&gt;, activityType: ActivityType ): List&lt;SensorFieldState&gt;</ID>
     <ID>LongMethod:TrackingViewModel.kt$TrackingViewModel$private fun loadSensorFieldStates()</ID>
-    <ID>LongMethod:TrackingViewsRepository.kt$TrackingViewsRepository$private fun fetchSensorFieldConfigs(tabViewId: Long): List&lt;SensorFieldConfig&gt;</ID>
-    <ID>LongMethod:TrackingViewsRepository.kt$TrackingViewsRepository$private suspend fun fetchSingleSensorFieldConfig(sensorFieldId: Long): SensorFieldConfig?</ID>
     <ID>LongMethod:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$@VisibleForTesting internal fun mapPreferencesToConfig(prefs: Preferences): TuningConfig</ID>
     <ID>LongMethod:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$suspend fun saveTuningConfig(config: TuningConfig)</ID>
     <ID>LongMethod:TurnPromptBanner.kt$@Composable private fun TurnCueIconsGallery(modifier: Modifier = Modifier)</ID>
@@ -827,7 +814,6 @@
     <ID>LongMethod:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$private suspend fun recalculatePostMergeAnalytics( context: Context, target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, parsedWorkout: ParsedWorkoutData, rrWritten: Boolean, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, mergeRepo: WorkoutSensorMergeRepository, workoutRepo: WorkoutRepository, @Suppress("UNUSED_PARAMETER") listener: LegacyImportEngine.ProgressListener? )</ID>
     <ID>LongMethod:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$suspend fun mergeIntoExistingWorkout( context: Context, target: MatchedWorkoutTarget, parsedWorkout: ParsedWorkoutData, listener: LegacyImportEngine.ProgressListener? = null, mergeRepo: WorkoutSensorMergeRepository = WorkoutSensorMergeRepository.getInstance(context), rrRepo: WorkoutRrRepository = WorkoutRrRepository.getInstance(context), workoutRepo: WorkoutRepository = WorkoutRepository.getInstance(context) ): LegacyImportEngine.ImportResult</ID>
     <ID>LongMethod:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun readPersistedMergedTrackAndStreams(baseFileName: String): PersistedMergedStreams</ID>
-    <ID>LongMethod:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun recomputeMergedSummaries( target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, persistedStreams: PersistedMergedStreams, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, apex: LatLng?, maxDisp: Double? ): String?</ID>
     <ID>LongMethod:WorkoutSummariesTabbedScreen.kt$@Composable fun WorkoutSummariesTabbedScreen( viewModel: WorkoutSummariesViewModel = viewModel(), trackOnMapViewModel: TrackOnMapAftermathViewModel = viewModel(), isPushed: Boolean = false, initialWorkoutId: Long? = null, onMenuClick: (() -&gt; Unit)? = null, onBackClick: (() -&gt; Unit)? = null, isExternalModalActive: Boolean = false, modifier: Modifier = Modifier )</ID>
     <ID>LongMethod:WorkoutSummary.kt$@Composable fun WorkoutSummary( workoutData: WorkoutData, isPlayServiceAvailable: Boolean, onExport: (FileFormat) -&gt; Unit, onSaveAsRoute: () -&gt; Unit, onDeleteRequest: () -&gt; Unit, onEditWorkout: () -&gt; Unit, onMapClick: () -&gt; Unit, onSectionClick: ((WorkoutSectionType) -&gt; Unit)? = null, onShareMapSnapshot: ((WorkoutData) -&gt; Unit)? = null, modifier: Modifier = Modifier, onClusterClick: ((Long) -&gt; Unit)? = null, onMarkFinished: (() -&gt; Unit)? = null, preferences: WorkoutCardSectionPreferences = WorkoutCardSectionPreferences(), workoutSectionsOrder: List&lt;WorkoutSectionType&gt; = WorkoutSectionType.DEFAULT_ORDER, tuningConfig: TuningConfig? = null, liveSnapshotFlow: StateFlow&lt;LiveWorkoutCardSnapshot?&gt; = LiveWorkoutCardStateStore.snapshot )</ID>
     <ID>LongMethod:WorkoutSummaryCompact.kt$@Composable fun WorkoutSummaryCompact( uiState: WorkoutCardUiState, onMapClick: () -&gt; Unit, onDeleteRequest: () -&gt; Unit, modifier: Modifier = Modifier, onMarkFinished: (() -&gt; Unit)? = null )</ID>
@@ -869,7 +855,6 @@
     <ID>LongParameterList:TelemetryChartCanvasHelpers.kt$( bins: List&lt;T&gt;, dataMin: Double, dataMax: Double, stripStartPx: Float, stripWidthPx: Float, noinline valueToY: (Double) -&gt; Float, rangeMinOf: (T) -&gt; Double, rangeMaxOf: (T) -&gt; Double, durationSecOf: (T) -&gt; Long, percentageOf: (T) -&gt; Float, colorOf: (T) -&gt; Color, cornerRadiusPx: Float = 0f, backgroundAlpha: Float = MARGINAL_HISTOGRAM_BG_ALPHA, foregroundAlpha: Float = 1f, minBarHeightPx: Float = 0f, onBinDrawn: (DrawScope.(bin: T, rectTop: Float, rectHeight: Float) -&gt; Unit) = { _, _, _ -&gt; } )</ID>
     <ID>LongParameterList:TelemetryChartCanvasHelpers.kt$( startValue: Double, visibleSpan: Double, step: Double, plotStartX: Float, plotWidth: Float, paint: Paint, labelY: Float, initialLastDrawnRightX: Float, formatLabel: (Double) -&gt; String, shouldRenderLabel: (labelLeft: Float, labelRight: Float, lastDrawnRightX: Float) -&gt; Boolean, onTickInBounds: (DrawScope.(tickX: Float) -&gt; Unit)? = null, onLabelRendered: DrawScope.(tickX: Float, label: String, labelLeft: Float, labelY: Float) -&gt; Unit )</ID>
     <ID>LongParameterList:TrackingSparklineResolver.kt$TrackingSparklineResolver$( sensorType: SensorType?, sportType: BSportType, graphColor: String?, tuningConfig: TuningConfig, signalQuality: HrvSignalQualityStatus?, totalWPrimeKj: Double, zoneTypeResolver: (SensorType, BSportType) -&gt; SettingsDataStore.ZoneType?, zoneCutoffsResolver: (SettingsDataStore.ZoneType) -&gt; List&lt;Int&gt; )</ID>
-    <ID>LongParameterList:TrackingViewsRepository.kt$TrackingViewsRepository$( tabViewId: Long, rowNr: Int, colNr: Int, newSensorType: SensorType, newViewSize: ViewSize, newSourceDeviceId: Long?, newSourceDeviceName: String?, newFilterType: FilterType, newFilterConstant: Double, showValue: Boolean = true, showBar: Boolean = false, colWeight: Float = 1.0f, showGraph: Boolean = false, graphHorizonSeconds: Int = 300, graphColor: String = "GLOBAL_DEFAULT" )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( context: Context, workoutId: Long, start: LatLng, end: LatLng, apex: LatLng, distance: Double, sportId: Long, workoutName: String?, baseFileName: String, firstTime: String? = null, minLat: Double? = null, minLng: Double? = null, maxLat: Double? = null, maxLng: Double? = null, minAltPos: LatLng? = null, maxAltPos: LatLng? = null )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( context: Context, workoutId: Long, start: LatLng, end: LatLng, apex: LatLng, distance: Double, sportId: Long, workoutName: String?, minLat: Double?, minLng: Double?, maxLat: Double?, maxLng: Double?, minAltPos: LatLng?, maxAltPos: LatLng?, customName: String?, hasCounter: Boolean, customWorkoutName: String? )</ID>
     <ID>LongParameterList:WorkoutClusterEngine.kt$WorkoutClusterEngine$( start: LatLng, end: LatLng, apex: LatLng, distance: Double, cluster: WorkoutCluster, workoutName: String?, candidateSportTypes: Set&lt;BSportType&gt;, minAltPos: LatLng?, maxAltPos: LatLng?, preSampledWorkoutStations: List&lt;LatLng&gt;?, minAltValue: Double? = null, maxAltValue: Double? = null )</ID>
@@ -2017,9 +2002,6 @@
     <ID>MagicNumber:TrackingViewModel.kt$TrackingViewModel$324</ID>
     <ID>MagicNumber:TrackingViewModel.kt$TrackingViewModel$405</ID>
     <ID>MagicNumber:TrackingViewModel.kt$TrackingViewModel$5.0</ID>
-    <ID>MagicNumber:TrackingViewsRepository.kt$TrackingViewsRepository$300</ID>
-    <ID>MagicNumber:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$2000</ID>
-    <ID>MagicNumber:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$500</ID>
     <ID>MagicNumber:TrackpointModels.kt$1024</ID>
     <ID>MagicNumber:TrackpointModels.kt$3</ID>
     <ID>MagicNumber:TuningPaceCeilingFormatter.kt$TuningPaceCeilingFormatter$1000.0</ID>
@@ -3572,31 +3554,6 @@
     <ID>MaxLineLength:TrackingViewModel.kt$TrackingViewModel$val uniqueHash = Objects.hash(sensorData.sensorType, sensorData.filterType, sensorData.filterConstant, sensorData.deviceName)</ID>
     <ID>MaxLineLength:TrackingViewModel.kt$TrackingViewModel$wPrimeBatteryState = if (isWPrimeBal) fieldWPrimeBatteryState else fieldToUpdate.wPrimeBatteryState</ID>
     <ID>MaxLineLength:TrackingViewModel.kt$TrackingViewModelFactory$return TrackingViewModel(application, trackingViewsRepo, banalServiceRepo, liveSegmentsRepository, routesRepository, viewId) as T</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$"${TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROW_NR} ASC, ${TrackingViewsDatabaseManager.TrackingViewsDbHelper.COL_NR} ASC"</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$colNr = c.getInt(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.COL_NR))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$filterConstant = c.getDouble(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.FILTER_CONSTANT))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$rowNr = c.getInt(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROW_NR))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val deviceIdIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SOURCE_DEVICE_ID)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val filterConstantIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.FILTER_CONSTANT)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val filterTypeIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.FILTER_TYPE)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val filterTypeString = c.getString(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.FILTER_TYPE))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val graphColorIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_COLOR)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val graphHorizonIndex = c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_HORIZON_S)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val graphHorizonSeconds = if (graphHorizonIndex != -1 &amp;&amp; !c.isNull(graphHorizonIndex)) c.getInt(graphHorizonIndex) else 300</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val sensorFieldIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROW_ID)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val sensorTypeIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SENSOR_TYPE)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val sensorTypeString = c.getString(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SENSOR_TYPE))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val showGraph = if (showGraphIndex != -1 &amp;&amp; !c.isNull(showGraphIndex)) c.getInt(showGraphIndex) == 1 else false</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val showValue = if (showValueIndex != -1 &amp;&amp; !c.isNull(showValueIndex)) c.getInt(showValueIndex) == 1 else true</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val sizeString = c.getString(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEW_SIZE))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val sourceDeviceId = c.getLong(c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SOURCE_DEVICE_ID))</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository$val viewSizeIndex = c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEW_SIZE)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val lookaheadIdx = getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD)</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val rawName = getString(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME)) ?: ""</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val showElev = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE)) == 1</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val showLap = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LAP_BUTTON)) == 1</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val showLiveSeg = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS)) == 1</ID>
-    <ID>MaxLineLength:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$val showMap = getInt(getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MAP)) == 1</ID>
     <ID>MaxLineLength:TuningPreferencesDataStore.kt$RadarEdgeSide$*</ID>
     <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val mapFollowMeBearingSmoothingAlpha: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_BEARING_SMOOTHING_ALPHA</ID>
     <ID>MaxLineLength:TuningPreferencesDataStore.kt$TuningConfig$val mapFollowMeLookaheadPaddingPercent: Float = TuningPreferencesDefaults.DEFAULT_MAP_FOLLOW_ME_LOOKAHEAD_PADDING_PERCENT</ID>
@@ -3991,11 +3948,9 @@
     <ID>MaxLineLength:ZonePreviewComponents.kt$val isOutOfRange = (minAllowed != null &amp;&amp; currentValue &lt; minAllowed) || (maxAllowed != null &amp;&amp; currentValue &gt; maxAllowed)</ID>
     <ID>MaxLineLength:ZoneValidator.kt$ZoneValidator$"Non-monotonic heart rate boundaries: Z${i + 1} ($v bpm) must be at least 1 bpm greater than Z$i ($prev bpm)"</ID>
     <ID>MayBeConst:ControlTrackingViewModel.kt$ControlTrackingViewModel.Companion$val TAG = "ControlTrackingViewModel"</ID>
-    <ID>MayBeConst:EquipmentRepository.kt$EquipmentRepository.Companion$private val TAG = "EquipmentRepository"</ID>
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val EXTRA_RESUME_INTERRUPTED_WORKOUT = "com.atrainingtracker.EXTRA_RESUME_INTERRUPTED_WORKOUT"</ID>
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val SELECTED_FRAGMENT = "SELECTED_FRAGMENT"</ID>
     <ID>MayBeConst:MainActivityWithNavigation.kt$MainActivityWithNavigation.Companion$@JvmField val SELECTED_FRAGMENT_ID = "SELECTED_FRAGMENT_ID"</ID>
-    <ID>MayBeConst:SportTypesRepository.kt$SportTypesRepository.Companion$private val TAG = "SportTypesRepository"</ID>
     <ID>NestedBlockDepth:AuthCredentialsStore.kt$AuthCredentialsStore$@JvmStatic fun sanitizeAfterRestore(context: Context)</ID>
     <ID>NestedBlockDepth:AuthCredentialsStore.kt$AuthCredentialsStore$@JvmStatic fun sanitizeStagedPreferencesDirectory(stagingPrefsDir: File)</ID>
     <ID>NestedBlockDepth:AutoImportManager.kt$AutoImportManager$private suspend fun processCloudEntries( context: Context, sourceLabel: String, entries: List&lt;CloudFileItem&gt;, existingSnapshot: ExistingWorkoutsSnapshot, tempDir: File, format: String, syncHealthConnect: Boolean, uploadToStrava: Boolean, counters: SyncCounters, downloader: suspend (Context, CloudFileItem, File) -&gt; Boolean )</ID>
@@ -4098,7 +4053,6 @@
     <ID>NestedBlockDepth:TcxParser.kt$TcxParser$fun parseStreaming(inputStream: InputStream, listener: TcxStreamListener): Result&lt;Unit&gt;</ID>
     <ID>NestedBlockDepth:TcxWorkoutParser.kt$TcxWorkoutParser$override fun parse(stream: InputStream, context: Context): Result&lt;ParsedWorkoutData&gt;</ID>
     <ID>NestedBlockDepth:TrackingViewModel.kt$TrackingViewModel$private fun applySensorData( currentFields: List&lt;SensorFieldState&gt;, allSensorData: List&lt;FilteredSensorData&lt;*&gt;&gt;, activityType: ActivityType ): List&lt;SensorFieldState&gt;</ID>
-    <ID>NestedBlockDepth:TrackingViewsRepository.kt$TrackingViewsRepository$private fun fetchSensorFieldConfigs(tabViewId: Long): List&lt;SensorFieldConfig&gt;</ID>
     <ID>NestedBlockDepth:TuningPreferencesDataStore.kt$TuningPreferencesDataStore.Companion$@Suppress("DEPRECATION") @VisibleForTesting internal fun migrateLegacyRadarLightPreferences(prefs: MutablePreferences)</ID>
     <ID>NestedBlockDepth:WorkoutClusterCorridorDetector.kt$ClusterPreviewStationCache$fun getOrCompute(clusterId: Long, previewPaths: List&lt;String&gt;): List&lt;List&lt;LatLng&gt;&gt;</ID>
     <ID>NestedBlockDepth:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$@JvmStatic fun backfillAltitudeExtrema(context: Context, db: SQLiteDatabase)</ID>
@@ -4113,10 +4067,8 @@
     <ID>NestedBlockDepth:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$private fun assignOrCreateClusterPreservingMetadata( context: Context, target: MatchedWorkoutTarget, start: LatLng, end: LatLng, apex: LatLng, points: List&lt;LatLng&gt;, totalDistance: Double, minAltPos: LatLng?, maxAltPos: LatLng?, minAltValue: Double?, maxAltValue: Double?, polyline: String?, mergeRepo: WorkoutSensorMergeRepository )</ID>
     <ID>NestedBlockDepth:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$private suspend fun recalculatePostMergeAnalytics( context: Context, target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, parsedWorkout: ParsedWorkoutData, rrWritten: Boolean, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, mergeRepo: WorkoutSensorMergeRepository, workoutRepo: WorkoutRepository, @Suppress("UNUSED_PARAMETER") listener: LegacyImportEngine.ProgressListener? )</ID>
     <ID>NestedBlockDepth:WorkoutSensorMergeEngine.kt$WorkoutSensorMergeEngine$suspend fun mergeIntoExistingWorkout( context: Context, target: MatchedWorkoutTarget, parsedWorkout: ParsedWorkoutData, listener: LegacyImportEngine.ProgressListener? = null, mergeRepo: WorkoutSensorMergeRepository = WorkoutSensorMergeRepository.getInstance(context), rrRepo: WorkoutRrRepository = WorkoutRrRepository.getInstance(context), workoutRepo: WorkoutRepository = WorkoutRepository.getInstance(context) ): LegacyImportEngine.ImportResult</ID>
-    <ID>NestedBlockDepth:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun invalidateDerivedFileExportsPreservingCommunityStatus(baseFileName: String)</ID>
     <ID>NestedBlockDepth:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun loadBaseNameSources(): Map&lt;String, WorkoutSource&gt;</ID>
     <ID>NestedBlockDepth:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun readPersistedMergedTrackAndStreams(baseFileName: String): PersistedMergedStreams</ID>
-    <ID>NestedBlockDepth:WorkoutSensorMergeRepository.kt$WorkoutSensorMergeRepository$fun recomputeMergedSummaries( target: MatchedWorkoutTarget, mergedSensors: Set&lt;SensorType&gt;, persistedStreams: PersistedMergedStreams, gpsAdded: Boolean, altitudeAdded: Boolean, distanceAdded: Boolean, apex: LatLng?, maxDisp: Double? ): String?</ID>
     <ID>NestedBlockDepth:ZoneCalculatorDialog.kt$ZoneCalculatorStateHolder$private fun recalculate()</ID>
     <ID>NewLineAtEndOfFile:ControlTrackingButton.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingButton.kt</ID>
     <ID>NewLineAtEndOfFile:DeletionProgress.kt$com.atrainingtracker.trainingtracker.ui.aftermath.DeletionProgress.kt</ID>
@@ -4128,7 +4080,6 @@
     <ID>NewLineAtEndOfFile:EditSensorFieldDialog.kt$com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditSensorFieldDialog.kt</ID>
     <ID>NewLineAtEndOfFile:EditSportTypeDialog.kt$com.atrainingtracker.banalservice.ui.sporttype.EditSportTypeDialog.kt</ID>
     <ID>NewLineAtEndOfFile:EquipmentData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.EquipmentData.kt</ID>
-    <ID>NewLineAtEndOfFile:EquipmentRepository.kt$com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.kt</ID>
     <ID>NewLineAtEndOfFile:ExportInfo.kt$com.atrainingtracker.trainingtracker.exporter.ExportInfo.kt</ID>
     <ID>NewLineAtEndOfFile:FilterType.kt$com.atrainingtracker.banalservice.filters.FilterType.kt</ID>
     <ID>NewLineAtEndOfFile:GpxImportActivity.kt$com.atrainingtracker.trainingtracker.activities.GpxImportActivity.kt</ID>
@@ -4137,7 +4088,6 @@
     <ID>NewLineAtEndOfFile:PeriodData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodData.kt</ID>
     <ID>NewLineAtEndOfFile:RemoteDevices.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.RemoteDevices.kt</ID>
     <ID>NewLineAtEndOfFile:ResearchButton.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ResearchButton.kt</ID>
-    <ID>NewLineAtEndOfFile:RoutesRepository.kt$com.atrainingtracker.trainingtracker.repositories.RoutesRepository.kt</ID>
     <ID>NewLineAtEndOfFile:SearchArea.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SearchArea.kt</ID>
     <ID>NewLineAtEndOfFile:SensorFieldState.kt$com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState.kt</ID>
     <ID>NewLineAtEndOfFile:SensorFieldView.kt$com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldView.kt</ID>
@@ -4149,14 +4099,12 @@
     <ID>NewLineAtEndOfFile:SportData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.SportData.kt</ID>
     <ID>NewLineAtEndOfFile:SportTypeSelector.kt$com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SportTypeSelector.kt</ID>
     <ID>NewLineAtEndOfFile:SportTypeViewModel.kt$com.atrainingtracker.banalservice.ui.sporttype.SportTypeViewModel.kt</ID>
-    <ID>NewLineAtEndOfFile:SportTypesRepository.kt$com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.kt</ID>
     <ID>NewLineAtEndOfFile:StravaUploader.kt$com.atrainingtracker.trainingtracker.exporter.uploader.StravaUploader.kt</ID>
     <ID>NewLineAtEndOfFile:StringUtils.kt$com.atrainingtracker.trainingtracker.helpers.StringUtils.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingMode.kt$com.atrainingtracker.trainingtracker.TrackingMode.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingTabConfigHeader.kt$com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.TrackingTabConfigHeader.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingTabGridContent.kt$com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabGridContent.kt</ID>
     <ID>NewLineAtEndOfFile:TrackingViewModel.kt$com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModel.kt</ID>
-    <ID>NewLineAtEndOfFile:TrackingViewsRepository.kt$com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutData.kt$com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutDiff.kt$com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDiff.kt</ID>
     <ID>NewLineAtEndOfFile:WorkoutSummariesViewModel.kt$com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel.kt</ID>
@@ -4186,9 +4134,6 @@
     <ID>ReturnCount:AutoImportManager.kt$AutoImportManager$private suspend fun queryGoogleDriveEntries(context: Context, format: String): List&lt;CloudFileItem&gt;</ID>
     <ID>ReturnCount:AutoPauseManager.kt$AutoPauseManager$@JvmOverloads @Synchronized fun evaluateTick( currentSpeedMps: Double?, packetTimestampMs: Long, currentTimestampMs: Long, sportType: BSportType, config: AutoPauseConfig, manualPauseLocked: Boolean, hasSpeedSource: Boolean = (isSpeedFiniteAndValid(currentSpeedMps) || packetTimestampMs &gt; 0L) ): AutoPauseTransition</ID>
     <ID>ReturnCount:AutoPauseManager.kt$AutoPauseManager.Companion$@JvmStatic @JvmOverloads fun shouldStartInAutoPause( config: AutoPauseConfig, sportType: BSportType, currentSpeedMps: Double?, hasSpeedSource: Boolean = false ): Boolean</ID>
-    <ID>ReturnCount:BANALServiceRepository.kt$BANALServiceRepository$@JvmOverloads fun persistConvergedCircumferences( equipmentId: Long? = null, timestampMs: Long = System.currentTimeMillis() ): List&lt;Long&gt;</ID>
-    <ID>ReturnCount:BANALServiceRepository.kt$BANALServiceRepository$fun checkAndTriggerRehydration()</ID>
-    <ID>ReturnCount:BANALServiceRepository.kt$BANALServiceRepository$private suspend fun loadAndApplyItpmsBaseline(deviceId: Long, generation: Long)</ID>
     <ID>ReturnCount:BackupManager.kt$BackupManager$fun acquireLock(context: Context): BackupLock?</ID>
     <ID>ReturnCount:BackupManager.kt$BackupManager$fun calculateTotalDatabaseSize(context: Context): Long</ID>
     <ID>ReturnCount:BackupManager.kt$BackupManager$fun createBackup(context: Context, listener: ProgressListener? = null): File?</ID>
@@ -4754,7 +4699,6 @@
     <ID>TooGenericExceptionCaught:ImportEngine.kt$ImportEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:ImportFileValidator.kt$ImportFileValidator$e: Exception</ID>
     <ID>TooGenericExceptionCaught:InteractivePeriodMap.kt$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:KnownLocationsRepository.kt$KnownLocationsRepository$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:LegacyImportEngine.kt$LegacyImportEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:LegacyImportEngine.kt$LegacyImportEngine$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:LifecycleUtils.kt$LifecycleUtils$t: Throwable</ID>
@@ -4800,7 +4744,6 @@
     <ID>TooGenericExceptionCaught:SmartRadarLightEngine.kt$SmartRadarLightEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:SmartRadarLightEngine.kt$SmartRadarLightEngine$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:SportTypeReconciliationHelper.kt$SportTypeReconciliationHelper$e: Exception</ID>
-    <ID>TooGenericExceptionCaught:SportTypesRepository.kt$SportTypesRepository.Companion$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:SqliteSchemaUtils.kt$SqliteSchemaUtils$e: Exception</ID>
     <ID>TooGenericExceptionCaught:StravaActivityData.kt$StravaActivityParser$e: Exception</ID>
     <ID>TooGenericExceptionCaught:StravaAuthRepository.kt$StravaAuthRepository$e: Exception</ID>
@@ -4824,7 +4767,6 @@
     <ID>TooGenericExceptionCaught:TrackingTabsScreen.kt$e: Exception</ID>
     <ID>TooGenericExceptionCaught:TrackingTabsScreen.kt$e: Throwable</ID>
     <ID>TooGenericExceptionCaught:TrackingViewModel.kt$TrackingViewModel$t: Throwable</ID>
-    <ID>TooGenericExceptionCaught:TrackingViewsRepository.kt$TrackingViewsRepository$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterDatabaseManager.kt$WorkoutClusterDatabaseManager.Companion$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterEngine.kt$WorkoutClusterEngine$e: Exception</ID>
     <ID>TooGenericExceptionCaught:WorkoutClusterRepository.kt$WorkoutClusterRepository$t: Throwable</ID>
@@ -4854,7 +4796,6 @@
     <ID>TooManyFunctions:SettingsDataStore.kt$SettingsDataStore</ID>
     <ID>TooManyFunctions:TrackingTabsViewModel.kt$TrackingTabsViewModel : AndroidViewModel</ID>
     <ID>TooManyFunctions:TrackingViewModel.kt$TrackingViewModel : ViewModel</ID>
-    <ID>TooManyFunctions:TrackingViewsRepository.kt$TrackingViewsRepository</ID>
     <ID>TooManyFunctions:TuningPreferencesDataStore.kt$TuningPreferencesDataStore</ID>
     <ID>TooManyFunctions:WorkoutClusterEngine.kt$WorkoutClusterEngine</ID>
     <ID>TooManyFunctions:WorkoutClusterRepository.kt$WorkoutClusterRepository</ID>
@@ -4881,8 +4822,6 @@
     <ID>UnusedParameter:SwimWorkoutAdjustCard.kt$workoutId: Long</ID>
     <ID>UnusedParameter:TrackOnMapScreen.kt$climbs: List&lt;Climb&gt; = emptyList()</ID>
     <ID>UnusedParameter:TrackOnMapScreen.kt$knownLocations: List&lt;KnownLocationItem&gt; = emptyList()</ID>
-    <ID>UnusedParameter:TrackingViewsRepository.kt$TrackingViewsRepository$newSourceDeviceName: String?</ID>
-    <ID>UnusedParameter:TrackingViewsRepository.kt$TrackingViewsRepository.Companion$sportType: BSportType? = null</ID>
     <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$angle: Float</ID>
     <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$enabled: Boolean</ID>
     <ID>UnusedParameter:TuningPreferencesDataStore.kt$TuningPreferencesDataStore$percent: Float</ID>

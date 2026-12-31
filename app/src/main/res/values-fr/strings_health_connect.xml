@@ -9,9 +9,11 @@
     <string name="health_connect_sync_manual">Synchroniser vers Health Connect</string>
     <string name="health_connect_sync_success">Entraînement synchronisé avec Health Connect</string>
     <string name="health_connect_permissions_needed">Les autorisations d\'écriture Health Connect sont requises pour synchroniser les données d\'entraînement</string>
-    <string name="health_connect_hrv_import_title">Importer la VRC au repos depuis Health Connect</string>
-    <string name="health_connect_hrv_import_summary">Importer les données nocturnes de VRC au repos et de fréquence cardiaque au repos des appareils portables</string>
-    <string name="health_connect_hrv_permissions_needed">Les autorisations de lecture Health Connect sont requises pour importer les données de VRC nocturne</string>
+    <string name="health_connect_hrv_import_title">Importer la récupération depuis Health Connect</string>
+    <string name="health_connect_hrv_import_summary">Importer la VRC au repos, la fréquence cardiaque au repos et le sommeil des appareils portables</string>
+    <string name="health_connect_hrv_permissions_needed">Les autorisations de lecture Health Connect pour la VRC, la fréquence cardiaque au repos ou le sommeil sont requises</string>
+    <string name="health_connect_recovery_partial_permissions_hint">Accès partiel actif. Accordez les autorisations restantes pour importer aussi la VRC, la fréquence cardiaque au repos et le sommeil.</string>
+    <string name="health_connect_grant_remaining_permissions_cta">Plus d\'autorisations</string>
     <string name="health_connect_morning_check_export_title">Exporter le bilan matinal vers Health Connect</string>
     <string name="health_connect_morning_check_export_summary">Publier automatiquement la VRC, la fréquence cardiaque au repos et le sommeil du bilan matinal dans Health Connect</string>
     <string name="health_connect_morning_check_permissions_needed">Les autorisations d\'écriture Health Connect pour la VRC, la fréquence cardiaque au repos et le sommeil sont nécessaires pour tout exporter</string>

@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.146  
+**Version**: 1.0.149  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 171
+**Total Tests**: 172
 
 ---
 
@@ -3200,10 +3200,30 @@
 
 ---
 
+### TST-DAT-058: `TrackingViewsRepository` Relocation, `§2.5` Encapsulation, Singleton/Concurrency & Batch Device-Name Verification (`ATT-10152`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-DAT-058` (`REQ-DAT-058.1`–`REQ-DAT-058.4`)
+- **Component**: `TrackingViewsRepository`, `TrackingViewsModels`, `TrackingViewsDatabaseManager`, `TrackingViewsQueryHelper`
+- **Test Code**: `TrackingViewsRepositoryTest.kt`, `TrackingViewsDatabaseManagerTest.kt`, `TrackingTabLocaleSwitchRobolectricTest.kt`, `ArchitectureConformanceContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `RepositoryUiCleanlinessContractTest.kt`, `TryWithResourcesCursorAuditTest.kt`
+- **Jira**: `ATT-10152`
+- **Test Description**:
+  1. *Relocation, `UI -> DB` Ratchet & Detekt Burn-Down (`TST-DAT-058.1`, `ArchitectureConformanceContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `TrackingViewsRepositoryTest.kt`)*: Verify `TrackingViewsRepository` resolves under `com.atrainingtracker.trainingtracker.repositories.TrackingViewsRepository`, `ScreenMode` stays under `com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode`, `BASELINE_ALLOWED_UI_DB_CALLERS` ratchets `5 -> 4`, and `:app:detekt` passes with `0` unbaselined findings and `0` remaining `TrackingViewsRepository.kt` baseline entries. Tag `@Tst("TST-DAT-058.1")`.
+  2. *`§2.5` Zero Raw Cursor/SQLite Delegation & `§2.1` Single/Batch Symmetry (`TST-DAT-058.2`, `TrackingViewsDatabaseManagerTest.kt`, `TrackingViewsRepositoryTest.kt`, `ArchitectureConformanceContractTest.kt`, `TryWithResourcesCursorAuditTest.kt`)*: Verify `TrackingViewsRepository` delegates all 5 read pathways (`getTrackingView`, `getTrackingViews`, `getSensorFieldRecordsForView`, `getSensorFieldRecord`, `hasAnyViewWithMmpCurve`) with zero `Cursor`/`.database` usage, `BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS` ratchets `12 -> 11`, `TrackingViewsDatabaseManager` and `TrackingViewsQueryHelper` have `0` upward imports, and single vs. batch cursor mappers yield identical `TrackingViewRecord`/`SensorFieldRecord` values for identical rows (including null/invalid enum resilience). Tag `@Tst("TST-DAT-058.2")`.
+  3. *Singleton Activity-Leak Prevention, Concurrency, Injected Dispatchers & Atomic Trigger (`TST-DAT-058.3`, `TrackingViewsRepositoryTest.kt`)*: Verify `getInstance(activityContext)` retains `applicationContext` (not the Activity) and returns the identical singleton across concurrent threads; verify injected `ioDispatcher` and `mainDispatcher` execute DB queries/mutations and trigger updates deterministically; verify concurrent `mutateViewConfig` calls increment `configUpdateTrigger` atomically with zero lost updates. Tag `@Tst("TST-DAT-058.3")`.
+  4. *Batch Device-Name Resolution & `newSourceDeviceName` Round-Trip Persistence (`TST-DAT-058.4`, `TrackingViewsRepositoryTest.kt`)*: Verify `getSensorFieldConfigsForView` resolves multiple device-pinned tiles via a single `DevicesDatabaseManager.getAllDeviceNames()` batch query (`0` per-row `getDeviceName()` calls; `0` device queries when all tiles are Best Sensor); verify `insertSensorFieldConfig` and `updateSensorFieldConfig` resolve non-blank `newSourceDeviceName` to its device ID when `newSourceDeviceId` is null/non-positive and round-trip `sourceDeviceId` + `sourceDeviceName` cleanly. Tag `@Tst("TST-DAT-058.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.149` | 2026-12-31 | Lane 2 Author (`ATT-10152`, `--as agent1`) | `ATT-10152` | Stage 6 Bounce 1/5 heal: removed `repoFile.readText()` from `TrackingViewsRepositoryTest.kt` (`§5.4` / `SourceTextReadingAuditContractTest` `0` violations), added `TrackingViewsQueryHelper` to `TST-DAT-058` `Component:`, and synced `TST-DAT-058.2` `BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS` ratchet (`12 -> 11`). |
+| `1.0.148` | 2026-12-31 | Lane 2 Author (`ATT-10152`, `--as agent1`) | `ATT-10152` | Promoted `TST-DAT-058` (`TST-DAT-058.1`–`.4`, `@Tst`-tagged across `repositories/TrackingViewsRepositoryTest.kt` `14/14` and `database/TrackingViewsDatabaseManagerTest.kt` `36/36`) to `[Verified]` (`171/171` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `11` suites, `0` fail/err/skip, `:app:detekt` `0` issues with `app/detekt-baseline.xml` `5,028 -> 4,989`, live `emulator-5554` smoke `CRASH_LOG_LEN=0`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10152/`). |
+| `1.0.147` | 2026-12-31 | Lane 2 Author (`ATT-10152`, `--as agent1`) | `ATT-10152` | Added `[Planned]` `TST-DAT-058` (`TST-DAT-058.1`–`.4`, `@Tst`-tagged, symmetric with `REQ-DAT-058`) covering `TrackingViewsRepository` relocation & `UI->DB`/`External->getDatabase` ratchets, `§2.5` typed `TrackingViewsDatabaseManager` delegation & `§2.1` single/batch mapper symmetry, Activity-leak-free `@Volatile` DCL singleton + injected dispatchers + CAS atomic `configUpdateTrigger`, single-query batch `getAllDeviceNames()` resolution, `newSourceDeviceName` round-trip persistence, and `39`-entry Detekt burn-down. |
 | `1.0.146` | 2026-12-30 | Lane 2 Author (`ATT-10157`, `--as agent1`) | `ATT-10157` | Promoted `TST-DAT-057` (`TST-DAT-057.1`–`.5`, `@Tst`-tagged in `WorkoutRepositoryDecompositionContractTest.kt`) to `[Verified]` after rebase onto `sprint/2026-12-30_02_Spät` (`DatabaseFinalizationCropAndIntegrityHardeningTest` PASS), targeted unit & contract suites PASS (`0` compiler warnings in touched files), Detekt baseline burn-down (`-327`, `5,377 -> 5,050`), and live `emulator-5554` smoke verification (`CRASH_LOG_LEN=0`, `ATT-10157_emulator_smoke.png`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10157/`). |
 | `1.0.144` | 2026-12-30 | Lane 2 Author (`ATT-10157`, `--as agent1`) | `ATT-10157` | Added `[Planned]` `TST-DAT-057` (`TST-DAT-057.1`–`.5`, `@Tst`-tagged, symmetric with `REQ-DAT-057`) covering `repositories/` relocation & `UI -> DB` ratchet, `< 1,000`-LoC domain collaborator decomposition, `§2.5` raw SQLite/`Cursor` encapsulation via `database/` DAOs, `SettingsDataStore` migration with legacy upgrade carry-over, shared timestamp-offset resolution in cardio-power dynamics, `pendingDeleteCascadeFlag` removal, `WorkoutClusterRepository` single-reload deduplication, and `327`-entry Detekt baseline burn-down. |
 | `1.0.143` | 2026-12-29 | Lane 3 Author (`ATT-10139`, `--as agent1`) | `ATT-10139` | Promoted `TST-DAT-055` (`TST-DAT-055.1`–`.5`) to `[Verified]` (`184/184` Tier-1 targeted & contract `:app:testDebugUnitTest --rerun` PASS across `19` suites, `:app:detekt` `0` unbaselined issues with `app/detekt-baseline.xml` `5,746 -> 5,643`, `app/pmd-baseline.xml` `58 -> 50` with `0` `trainingtracker/database/` violations, `app/lint-baseline.xml` `0` `database/` entries, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10139/`). |

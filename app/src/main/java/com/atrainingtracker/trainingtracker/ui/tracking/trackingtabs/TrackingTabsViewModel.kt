@@ -40,7 +40,7 @@ import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManager
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertUiState
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
-import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
+import com.atrainingtracker.trainingtracker.repositories.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewInfo
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng

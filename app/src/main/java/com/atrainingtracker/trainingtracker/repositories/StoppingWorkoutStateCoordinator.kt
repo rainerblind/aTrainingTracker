@@ -20,7 +20,6 @@ package com.atrainingtracker.trainingtracker.repositories
 
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -65,7 +64,7 @@ internal class StoppingWorkoutStateCoordinator(
     fun onTrackingFinished(route: String? = currentRoute) = synchronized(lock) {
         watchdogJob?.cancel(); watchdogJob = null
         if (!_isStoppingWorkout.value) return@synchronized
-        if (route != NavRoutes.START_TRACKING || postFinishGraceMs <= 0L) {
+        if (route != AppRouteKeys.START_TRACKING || postFinishGraceMs <= 0L) {
             clearStoppingLocked()
         } else {
             val capturedGen = stoppingGeneration.get()
@@ -78,7 +77,7 @@ internal class StoppingWorkoutStateCoordinator(
 
     fun onForegroundRouteChanged(route: String?) {
         currentRoute = route
-        if (route != NavRoutes.START_TRACKING) synchronized(lock) { clearStoppingLocked() }
+        if (route != AppRouteKeys.START_TRACKING) synchronized(lock) { clearStoppingLocked() }
     }
 
     private fun armStoppingLocked() {

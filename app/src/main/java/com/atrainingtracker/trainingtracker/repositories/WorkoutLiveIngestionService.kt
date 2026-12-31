@@ -394,7 +394,9 @@ internal class WorkoutLiveIngestionService(
 
     fun insertWorkoutSummary(values: ContentValues): Long {
         val rowId = summariesDao.insertWorkoutSummary(values)
-        if (rowId > 0L) {
+        val rawSource = values.getAsString(WorkoutSummaries.SOURCE)
+        val isNativeTrackedSource = rawSource.isNullOrBlank() || rawSource.trim() == WorkoutSource.TRACKED.name
+        if (rowId > 0L && isNativeTrackedSource) {
             ProFeatureManager.notifyWorkoutPersisted(application)
         }
         return rowId
@@ -440,7 +442,7 @@ internal class WorkoutLiveIngestionService(
             put(WorkoutSummaries.SOURCE, source)
             put(WorkoutSummaries.UPLOAD_TO_STRAVA, if (uploadToStrava) 1 else 0)
         }
-        return insertWorkoutSummary(summaryValues)
+        return summariesDao.insertWorkoutSummary(summaryValues)
     }
 
     @Suppress("LongParameterList")

@@ -1,11 +1,11 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.156  
-**Status**: Approved  
+**Version**: 1.0.158  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
@@ -619,12 +619,14 @@
 
 ### TST-PER-039: **Android Health Connect Morning & Overnight Resting HRV Ingestion Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-031` (`REQ-PER-031.1`..`REQ-PER-031.5`)
-- **Component**: `HealthConnectHrvImporterTest.kt`, `HealthConnectManagerTest.kt`, `HrvReadinessCalculatorTest.kt`, `HrvReadinessRepositoryTest.kt`
-- **Jira**: `ATT-4981`
+- **Component**: `HealthConnectHrvImporterTest.kt`, `HealthConnectAvailabilityTest.kt`, `HrvReadinessCalculatorTest.kt`, `HrvReadinessRepositoryTest.kt`
+- **Jira**: `ATT-4981`, `ATT-11027`
+- **Verification Evidence**: Verified (`ATT-11027`, `83/83 PASS` across `11` targeted suites + `:app:detekt` `0` issues, evidence bundle `docs/engineering/test_evidence/tickets/ATT-11027/`): `HealthConnectHrvImporterTest` (`11/11`, incl. `HealthConnectHrvImporterTest#testPartialRecoveryGrantWithoutHrv_sleepAndRhrOnly_importerReturnsZeroWithoutCrashAndSleepPrefillWorks_tstPer039_1`, `HealthConnectHrvImporterTest#testPermissionAndOptInGating_whenDisabledOrMissingPermissions_abortsSafely`, `HealthConnectHrvImporterTest#testPermissionRelaxation_whenHrvGrantedWithoutRhr_succeeds`), `HealthConnectAvailabilityTest` (`4/4`).
 - **Test Description**:
   1. *Permission & Opt-In Gating Contract Test (`TST-PER-039.1`, `HealthConnectHrvImporterTest.kt`)*:
   • Verify that `HealthConnectHrvImporter` halts sync and modifies zero database records when permissions are missing or `isHealthConnectHrvImportEnabled` is false.
-  • Verify that `READ_HEART_RATE_VARIABILITY` and `READ_RESTING_HEART_RATE` permissions are declared in `AndroidManifest.xml`.
+  • Verify that partial recovery read grants excluding HRV (`READ_SLEEP` + `READ_RESTING_HEART_RATE` or `READ_SLEEP` alone) while `isHealthConnectHrvImportEnabled` is true return `Result.success(0)` gracefully without crashing or attempting unauthorized `HeartRateVariabilityRmssdRecord` reads, while `HealthConnectManager.getLastNightSleepSession` succeeds.
+  • Verify that `READ_HEART_RATE_VARIABILITY`, `READ_RESTING_HEART_RATE`, and `READ_SLEEP` permissions are declared in `AndroidManifest.xml` and `RECOVERY_READ_PERMISSIONS`.
   2. *Log-Normal Multi-Epoch Aggregation & Date Attribution Unit Test (`TST-PER-039.2`, `HealthConnectHrvImporterTest.kt`)*:
   • Verify that multiple nocturnal `HeartRateVariabilityRmssdRecord` epochs (e.g. 30.0, 40.0, 50.0 ms) aggregate to log-normal mean $\text{ln\_rmssd} = \frac{1}{M}\sum \ln(\text{rMSSD}_i)$ and geometric mean $\text{rmssd\_ms} = \exp(\text{ln\_rmssd})$.
   • Verify that sleep records before midnight (e.g. 23:00) attribute to the waking date `date_iso`, and records after midnight (e.g. 05:00) attribute to the current waking date.
@@ -2248,3 +2250,5 @@
 | `1.0.154` | 2026-12-26 | Lane 1 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Promoted `TST-SPT-015` (`.1`–`.3`, symmetric with `REQ-SPT-011` `v1.0.144`) to `[Verified]` with verbatim passing `@Tst("TST-SPT-015.*")` citations across `SportingJourneyRepositoryTest` (`16/16`), `SportingJourneyCalculatorTest` (`28/28`), `SportingJourneyTelemetryRepositoryTest` (`4/4`), `SportingJourneyChartsUiTest` (`8/8`), `SportingJourneyTelemetryUiTest` (`7/7`), `SportingJourneyViewModelTest` (`6/6`), `SportingJourneyScreenUiTest` (`7/7`), sibling `ui.sportingjourney.*`, `SpeedFormatterTest` (`3/3`), `PaceFormatterTest` (`5/5`), `DistanceFormatterTest` (`3/3`), `TranslationParityTest` (`12/12`), and `ArchitectureConformanceContractTest` (`17/17`) — `211/211` PASS across `28` suites (`0` fail, `0` skip, `:app:detekt` `0` issues), `7` `Rule 8.5` Compose + live `emulator-5554` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10270/`). |
 | `1.0.155` | 2026-12-27 | Lane 2 Author (`ATT-10264`, `--as agent1`) | `ATT-10264` | Added `[Planned]` `TST-HRV-060` (`.1`–`.4`, symmetric with `REQ-HRV-060` `v1.0.145`) specifying pure-JVM DSP parity, coroutine cancellation/unbind/carry-over retry, lossless disabled-column merge, physiological RR-to-BPM/SDNN bounds, non-fabricating history edit & verbatim unknown tags, and Wellness chart `Injured` tag/legend unit, Robolectric Compose UI, `Rule 8.5` PNG, and live `emulator-5554` verification. |
 | `1.0.156` | 2026-12-27 | Lane 1 Author (`ATT-10264`, `--as agent1`) | `ATT-10264` | Promoted `TST-HRV-060` (`.1`–`.4`, symmetric with `REQ-HRV-060` `v1.0.146`) to `[Verified]` with verbatim passing `@Tst("TST-HRV-060.*")` citations across `RrArtifactFilterTest` (`11/11`), `MorningHrvCheckViewModelTest` (`37/37`), `MorningHrvSleepViewModelTest` (`15/15`), `MorningHrvStructuredTagsViewModelTest` (`5/5`), `MorningHrvAutoSaveAndWellnessDecouplingTest` (`19/19`), `MorningHrvAdaptiveExtensionViewModelTest` (`13/13`), `MorningHrvHistoryEditDialogTest` (`12/12`), `MorningWellnessTrendProjectorTest` (`8/8`), `MorningWellnessTrendUiTest` (`7/7`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`7/7`), and `ArchitectureConformanceContractTest` (`18/18`) — `164/164` PASS across `12` suites (`0` fail, `0` skip, `:app:detekt` `0` issues), `4` `Rule 8.5` PNGs audited via `read_file`, live `emulator-5554` verification (`APP_PID=18473`, `CRASH_COUNT=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10264/`). |
+| `1.0.157` | 2026-12-31 | Lane 3 Author (`ATT-11027`, `--as agent1`) | `ATT-11027` | Updated `TST-PER-039` (`TST-PER-039.1`, `[Planned]`) symmetrically with `REQ-PER-031.1` to verify graceful partial-grant safety when Sleep/RHR are granted without HRV while `isHealthConnectHrvImportEnabled` is true. |
+| `1.0.158` | 2026-12-31 | Lane 3 Author (`ATT-11027`, `--as agent1`) | `ATT-11027` | Promoted `TST-PER-039` (`TST-PER-039.1`, symmetric with `REQ-PER-031` `v1.0.148`) to `[Verified]` with verbatim passing `HealthConnectHrvImporterTest#testPartialRecoveryGrantWithoutHrv_sleepAndRhrOnly_importerReturnsZeroWithoutCrashAndSleepPrefillWorks_tstPer039_1` (`11/11 PASS` within `83/83 PASS` across `11` suites, `:app:detekt` `0` issues, evidence bundle `docs/engineering/test_evidence/tickets/ATT-11027/`). |

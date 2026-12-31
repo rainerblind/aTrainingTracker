@@ -123,8 +123,8 @@ class WorkoutSummariesDatabaseRaceMigrationTest {
             mockDb.update(
                 WorkoutSummaries.TABLE,
                 any(),
-                match { it.contains(WorkoutSummaries.C_ID) },
-                null
+                "${WorkoutSummaries.C_ID}=?",
+                arrayOf("101")
             )
         } returns 1
 
@@ -138,8 +138,8 @@ class WorkoutSummariesDatabaseRaceMigrationTest {
             mockDb.update(
                 WorkoutSummaries.TABLE,
                 any(),
-                match { it.contains(WorkoutSummaries.C_ID) },
-                null
+                "${WorkoutSummaries.C_ID}=?",
+                arrayOf("101")
             )
         }
     }
@@ -154,8 +154,8 @@ class WorkoutSummariesDatabaseRaceMigrationTest {
             mockDb.update(
                 WorkoutSummaries.TABLE,
                 any(),
-                match { it.contains(WorkoutSummaries.C_ID) },
-                null
+                "${WorkoutSummaries.C_ID}=?",
+                arrayOf("102")
             )
         } returns 1
 
@@ -169,8 +169,8 @@ class WorkoutSummariesDatabaseRaceMigrationTest {
             mockDb.update(
                 WorkoutSummaries.TABLE,
                 any(),
-                match { it.contains(WorkoutSummaries.C_ID) },
-                null
+                "${WorkoutSummaries.C_ID}=?",
+                arrayOf("102")
             )
         }
     }

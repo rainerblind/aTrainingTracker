@@ -20,37 +20,58 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
-import com.google.android.gms.maps.model.LatLng
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoPreviewBottomSheet
+import com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoStrip
+import com.atrainingtracker.trainingtracker.ui.map.WorkoutPhotoMapTestTags
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
-import java.lang.reflect.Modifier
 import java.time.LocalDateTime
 
 /**
- * UI and Data contract verification suite for Workout Photos (REQ-DAT-038, REQ-UI-448 / ATT-43).
+ * Behavioral Compose UI and Data contract verification suite for Workout Photos
+ * (`REQ-DAT-038`, `REQ-UI-448`, `REQ-UI-2829.3`, `ATT-43`, `ATT-10158`).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class WorkoutPhotoUiContractTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     private lateinit var context: Context
 
@@ -82,7 +103,7 @@ class WorkoutPhotoUiContractTest {
             startTimeS = 1700000000L,
             formattedDate = "2026-09-29",
             formattedTime = "10:00",
-            localDateTime = LocalDateTime.now(),
+            localDateTime = LocalDateTime.of(2026, 9, 29, 10, 0),
             equipmentName = null,
             equipmentId = 0L,
             commute = false,
@@ -112,6 +133,7 @@ class WorkoutPhotoUiContractTest {
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
     fun testWorkoutPhotoEntryPropertiesAndAccessors() {
         val entry = WorkoutPhotoEntry(
             id = 10L,
@@ -141,28 +163,139 @@ class WorkoutPhotoUiContractTest {
     }
 
     @Test
-    fun testWorkoutPhotoStripComposableExists() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoStripKt")
-        assertNotNull("WorkoutPhotoStripKt must exist", clazz)
+    @Tst("TST-UI-2829.3")
+    fun testWorkoutPhotoStrip_rendersHeaderCountAndAddButtonAndOmitsWhenEmptyAndHidden() {
+        var stripPhotos by mutableStateOf(
+            listOf(
+                WorkoutPhotoEntry(1L, 1L, "/tmp/p1.jpg", 1716000000000L, 48.1, 11.5, "Ridge"),
+                WorkoutPhotoEntry(2L, 1L, "/tmp/p2.jpg", 1716000010000L, 48.2, 11.6, "Summit")
+            )
+        )
+        var showAddButton by mutableStateOf(true)
 
-        val method = clazz.declaredMethods.find {
-            it.name.startsWith("WorkoutPhotoStrip") && Modifier.isPublic(it.modifiers)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                WorkoutPhotoStrip(
+                    photos = stripPhotos,
+                    onPhotoClick = {},
+                    onAddPhotos = {},
+                    showAddButton = showAddButton
+                )
+            }
         }
-        assertNotNull("WorkoutPhotoStrip composable function must exist and be public", method)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_photos_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("(2)").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.workout_photos_add)).assertIsDisplayed()
+
+        // Empty list with showAddButton = true preserves header + add button without count
+        stripPhotos = emptyList()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_photos_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.workout_photos_add)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("(2)").assertDoesNotExist()
+
+        // Empty list with showAddButton = false omits the entire strip header
+        showAddButton = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_photos_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.workout_photos_add)).assertDoesNotExist()
     }
 
     @Test
-    fun testWorkoutPhotoPreviewBottomSheetComposableExists() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoPreviewBottomSheetKt")
-        assertNotNull("WorkoutPhotoPreviewBottomSheetKt must exist", clazz)
+    @Tst("TST-UI-2829.3")
+    fun testWorkoutPhotoPreviewBottomSheet_stepsNextAndCompletesDeleteConfirmation() {
+        val photo1 = WorkoutPhotoEntry(1L, 1L, "/tmp/p1.jpg", 1716000000000L, 48.1, 11.5, "Summit view")
+        val photo2 = WorkoutPhotoEntry(2L, 1L, "/tmp/p2.jpg", 1716000060000L, 48.2, 11.6, "Valley view")
+        var showSheet by mutableStateOf(true)
+        var deletedPhoto: WorkoutPhotoEntry? = null
+        var dismissed = false
 
-        val method = clazz.declaredMethods.find {
-            it.name.startsWith("WorkoutPhotoPreviewBottomSheet") && Modifier.isPublic(it.modifiers)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                if (showSheet) {
+                    WorkoutPhotoPreviewBottomSheet(
+                        photo = photo1,
+                        photos = listOf(photo1, photo2),
+                        initialIndex = 0,
+                        onDismissRequest = {
+                            dismissed = true
+                            showSheet = false
+                        },
+                        onDeletePhoto = { deletedPhoto = it },
+                        onShareOverlay = {}
+                    )
+                }
+            }
         }
-        assertNotNull("WorkoutPhotoPreviewBottomSheet composable function must exist and be public", method)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(WorkoutPhotoMapTestTags.PREVIEW_PAGER).assertIsDisplayed()
+        composeTestRule.onNodeWithText("1 / 2").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Summit view")[0].assertIsDisplayed()
+
+        // Step to second photo via PREVIEW_NEXT_BUTTON
+        composeTestRule.onNodeWithTag(WorkoutPhotoMapTestTags.PREVIEW_NEXT_BUTTON).performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+            runCatching {
+                composeTestRule.onNodeWithText("2 / 2").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule.onAllNodesWithText("Valley view")[0].assertIsDisplayed()
+
+        // Delete active (second) photo while sheet is still open and verify dismissal
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_photos_delete))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_photos_delete_confirm)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.delete)).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(photo2.id, deletedPhoto?.id)
+        assertTrue(dismissed)
+        composeTestRule.onNodeWithTag(WorkoutPhotoMapTestTags.PREVIEW_PAGER).assertDoesNotExist()
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
+    fun testWorkoutPhotoPreviewBottomSheet_shareOverlayInvokesCallbackAndDismisses() {
+        val photo1 = WorkoutPhotoEntry(1L, 1L, "/tmp/p1.jpg", 1716000000000L, 48.1, 11.5, "Summit view")
+        var showSheet by mutableStateOf(true)
+        var sharedPhoto: WorkoutPhotoEntry? = null
+        var dismissed = false
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                if (showSheet) {
+                    WorkoutPhotoPreviewBottomSheet(
+                        photo = photo1,
+                        photos = listOf(photo1),
+                        initialIndex = 0,
+                        onDismissRequest = {
+                            dismissed = true
+                            showSheet = false
+                        },
+                        onDeletePhoto = {},
+                        onShareOverlay = { sharedPhoto = it }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_photos_share_overlay))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(photo1.id, sharedPhoto?.id)
+        assertTrue(dismissed)
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_photos_share_overlay)).assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-UI-2829.3")
     fun testPhotoLocationMarkersInWorkoutRepository() {
         runBlocking {
             val summariesDb = WorkoutSummariesDatabaseManager.getInstance(context)
@@ -180,7 +313,7 @@ class WorkoutPhotoUiContractTest {
             )
             assertTrue(insertedId > 0)
 
-            val repository = WorkoutRepository.getInstance(context as android.app.Application)
+            val repository = WorkoutRepository.getInstance(context as Application)
             val dummyData = createWorkoutData(workoutId)
 
             val markers = repository.getWorkoutMarkers(dummyData)
@@ -191,13 +324,13 @@ class WorkoutPhotoUiContractTest {
             assertEquals(11.2, photoMarker.position.longitude, 0.0001)
             assertEquals(R.drawable.ic_place, photoMarker.iconResId)
 
-            // Cleanup
             summariesDb.deletePhotosForWorkout(workoutId)
             tempFile.delete()
         }
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
     fun testPhotoLocationMarkerExcludedWhenNullIslandCoordinates() {
         runBlocking {
             val summariesDb = WorkoutSummariesDatabaseManager.getInstance(context)
@@ -215,41 +348,19 @@ class WorkoutPhotoUiContractTest {
             )
             assertTrue(insertedId > 0)
 
-            val repository = WorkoutRepository.getInstance(context as android.app.Application)
+            val repository = WorkoutRepository.getInstance(context as Application)
             val dummyData = createWorkoutData(workoutId)
 
             val markers = repository.getWorkoutMarkers(dummyData)
             val photoMarker = markers.find { it.title == "Null Island Photo" }
 
-            org.junit.Assert.assertNull(
+            assertNull(
                 "Photo marker with (0.0, 0.0) coordinates must be excluded from getWorkoutMarkers",
                 photoMarker
             )
 
-            // Cleanup
             summariesDb.deletePhotosForWorkout(workoutId)
             tempFile.delete()
         }
-    }
-
-    @Test
-    fun testWorkoutPhotoStrip_neutralStylingAndHeaderAddButtonContract() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoStripKt")
-        val method = clazz.declaredMethods.find { it.name.startsWith("WorkoutPhotoStrip") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("WorkoutPhotoStrip composable must exist and be public", method)
-    }
-
-    @Test
-    fun testWorkoutSummary_photoSectionDividerContract() {
-        assertTrue("WorkoutSectionType.PHOTOS must exist", WorkoutSectionType.values().any { it == WorkoutSectionType.PHOTOS })
-        val photoStripClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoStripKt")
-        assertNotNull("WorkoutPhotoStripKt must exist", photoStripClazz)
-    }
-
-    @Test
-    fun testWorkoutPhotoPreviewBottomSheet_stackedButtonsContract() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoPreviewBottomSheetKt")
-        val method = clazz.declaredMethods.find { it.name.startsWith("WorkoutPhotoPreviewBottomSheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("WorkoutPhotoPreviewBottomSheet composable must exist and be public", method)
     }
 }

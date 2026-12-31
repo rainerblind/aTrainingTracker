@@ -18,100 +18,134 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit & Contract test suite for [ActiveFilterChipsRow] functional transformer (REQ-UI-509.5, TST-UI-509.3).
+ * Behavioral Compose UI & transformer test suite for [ActiveFilterChipsRow]
+ * pursuant to REQ-UI-509.5, TST-UI-509.3, and REQ-UI-2829.3 (`ATT-10158`).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class ActiveFilterChipsRowTest {
 
-    @Test
-    fun testFunctionalTransformer_clearsQuery() {
-        var criteria = WorkoutFilterCriteria(query = "Intervall")
-        val onUpdateCriteria: ((WorkoutFilterCriteria) -> WorkoutFilterCriteria) -> Unit = { transform ->
-            criteria = transform(criteria)
-        }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-        // Simulate query chip removal
-        onUpdateCriteria { it.copy(query = "") }
+    @Test
+    @Tst("TST-UI-2829.3")
+    fun testActiveFilterChipsRow_rendersChipsAndDispatchesFunctionalTransformersAndClearAll() {
+        var criteria by mutableStateOf(
+            WorkoutFilterCriteria(
+                query = "Intervall",
+                minDistanceMeters = 10_000.0,
+                maxDistanceMeters = 25_000.0,
+                startLocationName = "Home",
+                startLocationLat = 48.1,
+                startLocationLng = 11.5,
+                startLocationRadiusM = 300.0,
+                clusterId = 12L,
+                clusterName = "Isar Route"
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                ActiveFilterChipsRow(
+                    criteria = criteria,
+                    onUpdateCriteria = { transform -> criteria = transform(criteria) },
+                    onClearAll = { criteria = WorkoutFilterCriteria() }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("\"Intervall\"").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Home").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Isar Route").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("workout_filter_clear_all").assertIsDisplayed()
+
+        // Tapping query chip removes query cleanly via onUpdateCriteria
+        composeTestRule.onNodeWithText("\"Intervall\"").performClick()
+        composeTestRule.waitForIdle()
         assertEquals("", criteria.query)
+        composeTestRule.onNodeWithText("\"Intervall\"").assertDoesNotExist()
+
+        // Tapping Clear All resets remaining filters and hides row
+        composeTestRule.onNodeWithTag("workout_filter_clear_all").performClick()
+        composeTestRule.waitForIdle()
         assertTrue(criteria.isEmpty)
+        composeTestRule.onNodeWithText("Home").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Isar Route").assertDoesNotExist()
     }
 
     @Test
-    fun testFunctionalTransformer_clearsDistanceRange() {
-        var criteria = WorkoutFilterCriteria(
-            minDistanceMeters = 10000.0,
-            maxDistanceMeters = 25000.0
+    @Tst("TST-UI-2829.3")
+    fun testActiveFilterChipsRow_removesClusterLocationAndDistanceChipsIndividually() {
+        var criteria by mutableStateOf(
+            WorkoutFilterCriteria(
+                minDistanceMeters = 10_000.0,
+                maxDistanceMeters = 25_000.0,
+                startLocationName = "Home",
+                startLocationLat = 48.1,
+                startLocationLng = 11.5,
+                startLocationRadiusM = 300.0,
+                clusterId = 12L,
+                clusterName = "Isar"
+            )
         )
-        val onUpdateCriteria: ((WorkoutFilterCriteria) -> WorkoutFilterCriteria) -> Unit = { transform ->
-            criteria = transform(criteria)
-        }
 
-        // Simulate distance range chip removal
-        onUpdateCriteria { it.copy(minDistanceMeters = null, maxDistanceMeters = null) }
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                ActiveFilterChipsRow(
+                    criteria = criteria,
+                    onUpdateCriteria = { transform -> criteria = transform(criteria) },
+                    onClearAll = { criteria = WorkoutFilterCriteria() }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Distance range chip renders formatted interval and clears independently on click
+        composeTestRule.onNodeWithText("10 - 25 km").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
         assertNull(criteria.minDistanceMeters)
         assertNull(criteria.maxDistanceMeters)
-        assertTrue(criteria.isEmpty)
-    }
+        composeTestRule.onNodeWithText("10 - 25 km").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Home").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Isar").assertIsDisplayed()
 
-    @Test
-    fun testFunctionalTransformer_clearsStartLocation() {
-        var criteria = WorkoutFilterCriteria(
-            startLocationName = "Home",
-            startLocationLat = 48.1,
-            startLocationLng = 11.5,
-            startLocationRadiusM = 300.0
-        )
-        val onUpdateCriteria: ((WorkoutFilterCriteria) -> WorkoutFilterCriteria) -> Unit = { transform ->
-            criteria = transform(criteria)
-        }
+        // Remove cluster chip
+        composeTestRule.onNodeWithText("Isar").performClick()
+        composeTestRule.waitForIdle()
+        assertNull(criteria.clusterId)
+        assertNull(criteria.clusterName)
+        composeTestRule.onNodeWithText("Home").assertIsDisplayed()
 
-        onUpdateCriteria {
-            it.copy(
-                startLocationName = null,
-                startLocationLat = null,
-                startLocationLng = null,
-                startLocationRadiusM = null
-            )
-        }
+        // Remove start location chip
+        composeTestRule.onNodeWithText("Home").performClick()
+        composeTestRule.waitForIdle()
         assertNull(criteria.startLocationName)
         assertNull(criteria.startLocationLat)
         assertNull(criteria.startLocationLng)
         assertNull(criteria.startLocationRadiusM)
         assertTrue(criteria.isEmpty)
-    }
-
-    @Test
-    fun testFunctionalTransformer_clearsCluster() {
-        var criteria = WorkoutFilterCriteria(
-            clusterId = 12L,
-            clusterName = "Isar Route"
-        )
-        val onUpdateCriteria: ((WorkoutFilterCriteria) -> WorkoutFilterCriteria) -> Unit = { transform ->
-            criteria = transform(criteria)
-        }
-
-        onUpdateCriteria {
-            it.copy(
-                clusterId = null,
-                clusterName = null
-            )
-        }
-        assertNull(criteria.clusterId)
-        assertNull(criteria.clusterName)
-        assertTrue(criteria.isEmpty)
-    }
-
-    @Test
-    fun testActiveFilterChipsRow_structuralContract_and_deadAliasPurge() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.ActiveFilterChipsRowKt")
-        val method = clazz.declaredMethods.find { it.name.startsWith("ActiveFilterChipsRow") && java.lang.reflect.Modifier.isPublic(it.modifiers) }
-        org.junit.Assert.assertNotNull("ActiveFilterChipsRow composable must exist", method)
+        composeTestRule.onNodeWithTag("workout_filter_clear_all").assertDoesNotExist()
     }
 }

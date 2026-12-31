@@ -18,14 +18,15 @@
 
 package com.atrainingtracker.trainingtracker.repositories
 
+import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.HrHealthTier
 import com.atrainingtracker.banalservice.sensor.HrModality
+import com.atrainingtracker.banalservice.sensor.PrimaryHrSensorArbitrator
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
-import com.atrainingtracker.trainingtracker.ui.tracking.LiveSparklineBuffer
 import com.google.android.gms.maps.model.LatLng
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -176,4 +177,33 @@ internal fun parseWorkoutSampleTimeMs(timeStr: String?): Long {
             LocalDateTime.parse(trimmed, formatter).toInstant(ZoneOffset.UTC).toEpochMilli()
         }.getOrNull()
     } ?: 0L
+}
+
+/** Maps active binder devices into immutable [DeviceTelemetry] snapshots for StateFlow diffing. */
+internal fun extractActiveDevicesTelemetry(binder: BANALService.BANALServiceComm): List<DeviceTelemetry> =
+    binder.activeDevicesIncludingSpeedAndLocationDevices?.map { device ->
+        val (hrHealthTier, hrModality) = PrimaryHrSensorArbitrator.resolveDeviceHrTelemetryMetadata(device)
+        DeviceTelemetry(
+            deviceId = device.deviceId,
+            mainValue = device.mainSensorData,
+            allValues = device.allSensorData ?: emptyList(),
+            batteryPercentage = device.batteryPercentage,
+            hrHealthTier = hrHealthTier,
+            hrModality = hrModality
+        )
+    } ?: emptyList()
+
+/** Extracts sensor-type-to-source-device-ID mapping from [binder] for [activeSensors]. */
+internal fun extractSensorSourceMapping(
+    binder: BANALService.BANALServiceComm,
+    activeSensors: Set<SensorType>
+): Map<SensorType, Long> = buildMap(activeSensors.size) {
+    activeSensors.forEach { type -> put(type, binder.getSourceDeviceId(type)) }
+}
+
+/** Extracts a valid finite non-Null-Island [LatLng] from [binder], or `null` if unavailable. */
+internal fun extractValidLocation(binder: BANALService.BANALServiceComm): LatLng? {
+    val lat = binder.getBestSensorData(SensorType.LATITUDE)?.value as? Double
+    val lon = binder.getBestSensorData(SensorType.LONGITUDE)?.value as? Double
+    return if (lat != null && lon != null && GeoUtils.isValidGpsCoordinate(lat, lon)) LatLng(lat, lon) else null
 }

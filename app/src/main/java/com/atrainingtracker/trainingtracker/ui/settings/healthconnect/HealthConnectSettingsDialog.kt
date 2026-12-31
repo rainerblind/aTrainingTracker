@@ -26,46 +26,27 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
-import androidx.health.connect.client.permission.HealthPermission
-import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter
@@ -76,6 +57,8 @@ import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import java.util.Date
 
 private const val TAG = "HealthConnectSettings"
@@ -116,19 +99,22 @@ fun HealthConnectSettingsDialog(
         }
     ) {
         HealthConnectSettingsBody(
-            isAvailable = state.isAvailable,
-            sdkStatus = state.sdkStatus,
-            syncEnabled = state.syncEnabled,
-            hasPermissions = state.hasPermissions,
-            lastSyncText = lastSyncText,
-            hrvImportEnabled = state.hrvImportEnabled,
-            hasHrvPermissions = state.hasHrvPermissions,
-            morningCheckExportEnabled = state.morningCheckExportEnabled,
-            hasAllMorningCheckPermissions = state.hasAllMorningCheckPermissions,
+            uiState = HealthConnectSettingsUiState(
+                isAvailable = state.isAvailable,
+                sdkStatus = state.sdkStatus,
+                syncEnabled = state.syncEnabled,
+                hasPermissions = state.hasPermissions,
+                lastSyncText = lastSyncText,
+                recoveryImportEnabled = state.recoveryImportEnabled,
+                hasAnyRecoveryPermissions = state.hasAnyRecoveryPermissions,
+                hasAllRecoveryPermissions = state.hasAllRecoveryPermissions,
+                morningCheckExportEnabled = state.morningCheckExportEnabled,
+                hasAllMorningCheckPermissions = state.hasAllMorningCheckPermissions
+            ),
             onSyncCheckedChange = state::onSyncCheckedChange,
             onRequestSyncPermissions = state::requestSyncPermissions,
-            onHrvCheckedChange = state::onHrvCheckedChange,
-            onRequestHrvPermissions = state::requestHrvPermissions,
+            onRecoveryImportCheckedChange = state::onRecoveryImportCheckedChange,
+            onRequestRecoveryPermissions = state::requestRecoveryPermissions,
             onMorningCheckExportCheckedChange = state::onMorningCheckExportCheckedChange,
             onRequestMorningCheckPermissions = state::requestMorningCheckPermissions,
             onShowRationale = onShowRationale
@@ -136,24 +122,40 @@ fun HealthConnectSettingsDialog(
     }
 }
 
+internal data class HealthConnectSettingsUiState(
+    val isAvailable: Boolean,
+    val sdkStatus: Int,
+    val syncEnabled: Boolean,
+    val hasPermissions: Boolean,
+    val lastSyncText: String,
+    val recoveryImportEnabled: Boolean,
+    val hasAnyRecoveryPermissions: Boolean,
+    val hasAllRecoveryPermissions: Boolean,
+    val morningCheckExportEnabled: Boolean,
+    val hasAllMorningCheckPermissions: Boolean
+)
+
 private class HealthConnectDialogState(
     val isAvailable: Boolean,
     val sdkStatus: Int,
     initialMorningCheckExportEnabled: Boolean
 ) {
-    private val initialHrvImportEnabled: Boolean = TrainingApplication.isHealthConnectHrvImportEnabled()
+    private val initialRecoveryImportEnabled: Boolean = TrainingApplication.isHealthConnectHrvImportEnabled()
+    private var initialGrantedRecoveryPermissions: Set<String> = emptySet()
+    private var newlyGrantedRecoveryPermission: Boolean = false
 
     var syncEnabled by mutableStateOf(TrainingApplication.syncToHealthConnect())
     var hasPermissions by mutableStateOf(false)
-    var hrvImportEnabled by mutableStateOf(initialHrvImportEnabled)
-    var hasHrvPermissions by mutableStateOf(false)
+    var recoveryImportEnabled by mutableStateOf(initialRecoveryImportEnabled)
+    var hasAnyRecoveryPermissions by mutableStateOf(false)
+    var hasAllRecoveryPermissions by mutableStateOf(false)
     var morningCheckExportEnabled by mutableStateOf(initialMorningCheckExportEnabled)
     var hasAnyMorningCheckPermissions by mutableStateOf(false)
     var hasAllMorningCheckPermissions by mutableStateOf(false)
     var permissionsLoaded by mutableStateOf(!isAvailable)
 
     var launchSyncPermissions: () -> Unit = {}
-    var launchHrvPermissions: () -> Unit = {}
+    var launchRecoveryPermissions: () -> Unit = {}
     var launchMorningCheckPermissions: () -> Unit = {}
 
     fun onSyncCheckedChange(checked: Boolean) {
@@ -167,15 +169,35 @@ private class HealthConnectDialogState(
         launchSyncPermissions()
     }
 
-    fun onHrvCheckedChange(checked: Boolean) {
-        hrvImportEnabled = checked
-        if (checked && !hasHrvPermissions) {
-            launchHrvPermissions()
+    fun onRecoveryImportCheckedChange(checked: Boolean) {
+        recoveryImportEnabled = checked
+        if (checked && !hasAllRecoveryPermissions) {
+            launchRecoveryPermissions()
         }
     }
 
-    fun requestHrvPermissions() {
-        launchHrvPermissions()
+    fun requestRecoveryPermissions() {
+        launchRecoveryPermissions()
+    }
+
+    fun applyLoadedRecoveryPermissions(grantedSubset: Set<String>) {
+        initialGrantedRecoveryPermissions = grantedSubset
+        hasAnyRecoveryPermissions = grantedSubset.isNotEmpty()
+        hasAllRecoveryPermissions =
+            grantedSubset.containsAll(HealthConnectManager.RECOVERY_READ_PERMISSIONS)
+    }
+
+    fun applyRecoveryPermissionResult(granted: Set<String>) {
+        val grantedSubset = granted.intersect(HealthConnectManager.RECOVERY_READ_PERMISSIONS)
+        if (grantedSubset.any { it !in initialGrantedRecoveryPermissions }) {
+            newlyGrantedRecoveryPermission = true
+        }
+        hasAnyRecoveryPermissions = grantedSubset.isNotEmpty()
+        hasAllRecoveryPermissions =
+            grantedSubset.containsAll(HealthConnectManager.RECOVERY_READ_PERMISSIONS)
+        if (!hasAnyRecoveryPermissions) {
+            recoveryImportEnabled = false
+        }
     }
 
     fun onMorningCheckExportCheckedChange(checked: Boolean) {
@@ -201,7 +223,8 @@ private class HealthConnectDialogState(
 
     fun resetPermissionsFailClosed() {
         hasPermissions = false
-        hasHrvPermissions = false
+        hasAnyRecoveryPermissions = false
+        hasAllRecoveryPermissions = false
         hasAnyMorningCheckPermissions = false
         hasAllMorningCheckPermissions = false
     }
@@ -209,15 +232,15 @@ private class HealthConnectDialogState(
     fun savePreferences(context: Context) {
         val appContext = context.applicationContext ?: context
         val effectiveSync = syncEnabled && isAvailable && hasPermissions
-        val effectiveHrv = hrvImportEnabled && isAvailable && hasHrvPermissions
+        val effectiveRecovery = recoveryImportEnabled && isAvailable && hasAnyRecoveryPermissions
         val effectiveMorningCheck =
             morningCheckExportEnabled && isAvailable && hasAnyMorningCheckPermissions
 
         TrainingApplication.setSyncToHealthConnect(effectiveSync)
-        TrainingApplication.setHealthConnectHrvImportEnabled(effectiveHrv)
+        TrainingApplication.setHealthConnectHrvImportEnabled(effectiveRecovery)
         HealthConnectMorningCheckExporter.setEnabled(appContext, effectiveMorningCheck)
 
-        if (effectiveHrv && !initialHrvImportEnabled) {
+        if (effectiveRecovery && (!initialRecoveryImportEnabled || newlyGrantedRecoveryPermission)) {
             HealthConnectHrvImporter.launchRecentHrvBackfill(appContext, daysBack = HRV_BACKFILL_DAYS)
         }
     }
@@ -226,6 +249,7 @@ private class HealthConnectDialogState(
 @Composable
 private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isAvailable = remember { HealthConnectManager.isAvailable(context) }
     val sdkStatus = remember { HealthConnectManager.getSdkStatus(context) }
     val initialMorningExport = remember { HealthConnectMorningCheckExporter.isEnabled(context) }
@@ -239,14 +263,10 @@ private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
         state.hasPermissions = HealthConnectManager.REQUIRED_PERMISSIONS.all { it in granted }
         if (!state.hasPermissions) state.syncEnabled = false
     }
-    val hrvPermissionLauncher = rememberLauncherForActivityResult(
+    val recoveryPermissionLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
     ) { granted ->
-        state.hasHrvPermissions =
-            HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class) in granted
-        if (!state.hasHrvPermissions) {
-            state.hrvImportEnabled = false
-        }
+        handleRecoveryPermissionCallback(context, scope, state, granted)
     }
     val morningCheckPermissionLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
@@ -255,7 +275,9 @@ private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
     }
 
     state.launchSyncPermissions = { permissionLauncher.launch(HealthConnectManager.REQUIRED_PERMISSIONS) }
-    state.launchHrvPermissions = { hrvPermissionLauncher.launch(HealthConnectManager.HRV_READ_PERMISSIONS) }
+    state.launchRecoveryPermissions = {
+        recoveryPermissionLauncher.launch(HealthConnectManager.RECOVERY_READ_PERMISSIONS)
+    }
     state.launchMorningCheckPermissions = {
         morningCheckPermissionLauncher.launch(HealthConnectManager.MORNING_CHECK_WRITE_PERMISSIONS)
     }
@@ -266,6 +288,45 @@ private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
     return state
 }
 
+private fun handleRecoveryPermissionCallback(
+    context: Context,
+    scope: CoroutineScope,
+    state: HealthConnectDialogState,
+    granted: Set<String>
+) {
+    val directSubset = granted.intersect(HealthConnectManager.RECOVERY_READ_PERMISSIONS)
+    if (directSubset.isNotEmpty() || !state.isAvailable) {
+        state.applyRecoveryPermissionResult(directSubset)
+        return
+    }
+    // Dismissing/cancelling Health Connect's system sheet (RESULT_CANCELED) returns emptySet()
+    // even when partial permissions remain granted; re-query authoritative granted set first.
+    state.permissionsLoaded = false
+    scope.launch {
+        try {
+            val effectiveGranted = queryRecoveryPermissionsSafely(context)
+            state.applyRecoveryPermissionResult(effectiveGranted)
+        } finally {
+            state.permissionsLoaded = true
+        }
+    }
+}
+
+private suspend fun queryRecoveryPermissionsSafely(context: Context): Set<String> = try {
+    HealthConnectManager.getGrantedRecoveryReadPermissions(context)
+} catch (e: CancellationException) {
+    throw e
+} catch (e: SecurityException) {
+    Log.w(TAG, "SecurityException re-querying Health Connect recovery permissions", e)
+    emptySet()
+} catch (e: RemoteException) {
+    Log.w(TAG, "RemoteException re-querying Health Connect recovery permissions", e)
+    emptySet()
+} catch (e: IllegalStateException) {
+    Log.w(TAG, "IllegalStateException re-querying Health Connect recovery permissions", e)
+    emptySet()
+}
+
 private suspend fun loadHealthConnectPermissionsSafely(
     context: Context,
     isAvailable: Boolean,
@@ -274,7 +335,9 @@ private suspend fun loadHealthConnectPermissionsSafely(
     try {
         if (isAvailable) {
             state.hasPermissions = HealthConnectManager.hasAllPermissions(context)
-            state.hasHrvPermissions = HealthConnectManager.hasHrvReadPermissions(context)
+            state.applyLoadedRecoveryPermissions(
+                HealthConnectManager.getGrantedRecoveryReadPermissions(context)
+            )
             val grantedMorning = HealthConnectManager.getGrantedMorningCheckWritePermissions(context)
             state.hasAnyMorningCheckPermissions = grantedMorning.isNotEmpty()
             state.hasAllMorningCheckPermissions =
@@ -308,22 +371,13 @@ private fun rememberLastSyncLabel(lastSyncTimestamp: Long): String {
     }
 }
 
-@Suppress("LongParameterList")
 @Composable
 internal fun HealthConnectSettingsBody(
-    isAvailable: Boolean,
-    sdkStatus: Int,
-    syncEnabled: Boolean,
-    hasPermissions: Boolean,
-    lastSyncText: String,
-    hrvImportEnabled: Boolean,
-    hasHrvPermissions: Boolean,
-    morningCheckExportEnabled: Boolean,
-    hasAllMorningCheckPermissions: Boolean,
+    uiState: HealthConnectSettingsUiState,
     onSyncCheckedChange: (Boolean) -> Unit,
     onRequestSyncPermissions: () -> Unit,
-    onHrvCheckedChange: (Boolean) -> Unit,
-    onRequestHrvPermissions: () -> Unit,
+    onRecoveryImportCheckedChange: (Boolean) -> Unit,
+    onRequestRecoveryPermissions: () -> Unit,
     onMorningCheckExportCheckedChange: (Boolean) -> Unit,
     onRequestMorningCheckPermissions: () -> Unit,
     onShowRationale: () -> Unit
@@ -334,27 +388,28 @@ internal fun HealthConnectSettingsBody(
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        if (!isAvailable) {
-            HealthConnectUnavailableBanner(sdkStatus = sdkStatus)
+        if (!uiState.isAvailable) {
+            HealthConnectUnavailableBanner(sdkStatus = uiState.sdkStatus)
         } else {
             HealthConnectWorkoutSyncSection(
-                syncEnabled = syncEnabled,
-                hasPermissions = hasPermissions,
-                lastSyncText = lastSyncText,
+                syncEnabled = uiState.syncEnabled,
+                hasPermissions = uiState.hasPermissions,
+                lastSyncText = uiState.lastSyncText,
                 onCheckedChange = onSyncCheckedChange,
                 onRequestPermissions = onRequestSyncPermissions
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA))
-            HealthConnectHrvImportSection(
-                hrvImportEnabled = hrvImportEnabled,
-                hasHrvPermissions = hasHrvPermissions,
-                onCheckedChange = onHrvCheckedChange,
-                onRequestPermissions = onRequestHrvPermissions
+            HealthConnectRecoveryImportSection(
+                recoveryImportEnabled = uiState.recoveryImportEnabled,
+                hasAnyPermissions = uiState.hasAnyRecoveryPermissions,
+                hasAllPermissions = uiState.hasAllRecoveryPermissions,
+                onCheckedChange = onRecoveryImportCheckedChange,
+                onRequestPermissions = onRequestRecoveryPermissions
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA))
             HealthConnectMorningCheckExportSection(
-                exportEnabled = morningCheckExportEnabled,
-                hasAllPermissions = hasAllMorningCheckPermissions,
+                exportEnabled = uiState.morningCheckExportEnabled,
+                hasAllPermissions = uiState.hasAllMorningCheckPermissions,
                 onCheckedChange = onMorningCheckExportCheckedChange,
                 onRequestPermissions = onRequestMorningCheckPermissions
             )
@@ -365,213 +420,27 @@ internal fun HealthConnectSettingsBody(
     }
 }
 
-@Composable
-private fun HealthConnectUnavailableBanner(sdkStatus: Int) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = if (sdkStatus == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) {
-                stringResource(R.string.health_connect_update_required)
-            } else {
-                stringResource(R.string.health_connect_not_available)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.padding(16.dp)
-        )
-    }
-}
-
-@Composable
-private fun HealthConnectWorkoutSyncSection(
-    syncEnabled: Boolean,
-    hasPermissions: Boolean,
-    lastSyncText: String,
-    onCheckedChange: (Boolean) -> Unit,
-    onRequestPermissions: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.health_connect_sync_title),
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                text = stringResource(R.string.health_connect_sync_summary),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = lastSyncText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = syncEnabled,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.semantics { testTag = "health_connect_sync_switch" }
-        )
-    }
-
-    if (syncEnabled && !hasPermissions) {
-        Text(
-            text = stringResource(R.string.health_connect_permissions_needed),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error
-        )
-        Button(
-            onClick = onRequestPermissions,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(R.string.health_connect_sync_title))
-        }
-    }
-}
-
-@Composable
-private fun HealthConnectHrvImportSection(
-    hrvImportEnabled: Boolean,
-    hasHrvPermissions: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    onRequestPermissions: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.health_connect_hrv_import_title),
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                text = stringResource(R.string.health_connect_hrv_import_summary),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = hrvImportEnabled,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.semantics { testTag = "health_connect_hrv_switch" }
-        )
-    }
-
-    if (hrvImportEnabled && !hasHrvPermissions) {
-        Text(
-            text = stringResource(R.string.health_connect_hrv_permissions_needed),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error
-        )
-        Button(
-            onClick = onRequestPermissions,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(R.string.health_connect_hrv_import_title))
-        }
-    }
-}
-
-@Composable
-private fun HealthConnectMorningCheckExportSection(
-    exportEnabled: Boolean,
-    hasAllPermissions: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    onRequestPermissions: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.health_connect_morning_check_export_title),
-                style = MaterialTheme.typography.titleMedium
-            )
-            Text(
-                text = stringResource(R.string.health_connect_morning_check_export_summary),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Switch(
-            checked = exportEnabled,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.semantics { testTag = "health_connect_morning_check_export_switch" }
-        )
-    }
-
-    if (exportEnabled && !hasAllPermissions) {
-        Text(
-            text = stringResource(R.string.health_connect_morning_check_permissions_needed),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error
-        )
-        Button(
-            onClick = onRequestPermissions,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { testTag = "health_connect_morning_check_permissions_button" }
-        ) {
-            Text(
-                text = stringResource(R.string.health_connect_grant_permissions_cta),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun HealthConnectPrivacyRationaleButton(onShowRationale: () -> Unit) {
-    OutlinedButton(
-        onClick = onShowRationale,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .semantics { testTag = "health_connect_show_rationale_button" }
-    ) {
-        Icon(
-            imageVector = Icons.Default.Shield,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = stringResource(R.string.health_connect_privacy_info_cta),
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_NO)
 @Composable
 private fun HealthConnectSettingsBodyLightPreview() {
     ATrainingTrackerTheme {
         HealthConnectSettingsBody(
-            isAvailable = true,
-            sdkStatus = HealthConnectClient.SDK_AVAILABLE,
-            syncEnabled = true,
-            hasPermissions = true,
-            lastSyncText = "Last synced: Today 10:00",
-            hrvImportEnabled = false,
-            hasHrvPermissions = false,
-            morningCheckExportEnabled = true,
-            hasAllMorningCheckPermissions = false,
+            uiState = HealthConnectSettingsUiState(
+                isAvailable = true,
+                sdkStatus = HealthConnectClient.SDK_AVAILABLE,
+                syncEnabled = true,
+                hasPermissions = true,
+                lastSyncText = "Last synced: Today 10:00",
+                recoveryImportEnabled = true,
+                hasAnyRecoveryPermissions = true,
+                hasAllRecoveryPermissions = false,
+                morningCheckExportEnabled = true,
+                hasAllMorningCheckPermissions = false
+            ),
             onSyncCheckedChange = {},
             onRequestSyncPermissions = {},
-            onHrvCheckedChange = {},
-            onRequestHrvPermissions = {},
+            onRecoveryImportCheckedChange = {},
+            onRequestRecoveryPermissions = {},
             onMorningCheckExportCheckedChange = {},
             onRequestMorningCheckPermissions = {},
             onShowRationale = {}
@@ -584,19 +453,22 @@ private fun HealthConnectSettingsBodyLightPreview() {
 private fun HealthConnectSettingsBodyDarkPreview() {
     ATrainingTrackerTheme {
         HealthConnectSettingsBody(
-            isAvailable = false,
-            sdkStatus = HealthConnectClient.SDK_UNAVAILABLE,
-            syncEnabled = false,
-            hasPermissions = false,
-            lastSyncText = "Never synced",
-            hrvImportEnabled = false,
-            hasHrvPermissions = false,
-            morningCheckExportEnabled = false,
-            hasAllMorningCheckPermissions = false,
+            uiState = HealthConnectSettingsUiState(
+                isAvailable = false,
+                sdkStatus = HealthConnectClient.SDK_UNAVAILABLE,
+                syncEnabled = false,
+                hasPermissions = false,
+                lastSyncText = "Never synced",
+                recoveryImportEnabled = false,
+                hasAnyRecoveryPermissions = false,
+                hasAllRecoveryPermissions = false,
+                morningCheckExportEnabled = false,
+                hasAllMorningCheckPermissions = false
+            ),
             onSyncCheckedChange = {},
             onRequestSyncPermissions = {},
-            onHrvCheckedChange = {},
-            onRequestHrvPermissions = {},
+            onRecoveryImportCheckedChange = {},
+            onRequestRecoveryPermissions = {},
             onMorningCheckExportCheckedChange = {},
             onRequestMorningCheckPermissions = {},
             onShowRationale = {}
@@ -609,19 +481,22 @@ private fun HealthConnectSettingsBodyDarkPreview() {
 private fun HealthConnectSettingsBodyAmoledPreview() {
     ATrainingTrackerTheme(darkTheme = true, amoled = true) {
         HealthConnectSettingsBody(
-            isAvailable = true,
-            sdkStatus = HealthConnectClient.SDK_AVAILABLE,
-            syncEnabled = true,
-            hasPermissions = true,
-            lastSyncText = "Last synced: Today 10:00",
-            hrvImportEnabled = true,
-            hasHrvPermissions = true,
-            morningCheckExportEnabled = true,
-            hasAllMorningCheckPermissions = true,
+            uiState = HealthConnectSettingsUiState(
+                isAvailable = true,
+                sdkStatus = HealthConnectClient.SDK_AVAILABLE,
+                syncEnabled = true,
+                hasPermissions = true,
+                lastSyncText = "Last synced: Today 10:00",
+                recoveryImportEnabled = true,
+                hasAnyRecoveryPermissions = true,
+                hasAllRecoveryPermissions = true,
+                morningCheckExportEnabled = true,
+                hasAllMorningCheckPermissions = true
+            ),
             onSyncCheckedChange = {},
             onRequestSyncPermissions = {},
-            onHrvCheckedChange = {},
-            onRequestHrvPermissions = {},
+            onRecoveryImportCheckedChange = {},
+            onRequestRecoveryPermissions = {},
             onMorningCheckExportCheckedChange = {},
             onRequestMorningCheckPermissions = {},
             onShowRationale = {}

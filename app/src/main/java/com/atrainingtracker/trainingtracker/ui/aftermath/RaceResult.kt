@@ -20,7 +20,6 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.runtime.Immutable
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import java.util.Locale
@@ -71,45 +70,8 @@ enum class RaceSportType(
     }
 }
 
-/**
- * Optional leg and transition splits for Triathlon races (`REQ-REV-027.1`, `ATT-10032`).
- *
- * All fields are nullable and stored in canonical SI units (milliseconds and meters) so partial
- * entries round-trip cleanly as SQL `NULL`.
- */
-@Immutable
-data class TriathlonSplits(
-    val swimTimeMs: Long? = null,
-    val swimDistanceM: Double? = null,
-    val t1TimeMs: Long? = null,
-    val bikeTimeMs: Long? = null,
-    val bikeDistanceM: Double? = null,
-    val t2TimeMs: Long? = null,
-    val runTimeMs: Long? = null,
-    val runDistanceM: Double? = null
-) {
-    fun hasAnySplit(): Boolean =
-        hasAnySplitTime() ||
-            listOfNotNull(swimDistanceM, bikeDistanceM, runDistanceM).any { it.isFinite() && it > 0.0 }
-
-    fun hasAnySplitTime(): Boolean =
-        listOfNotNull(swimTimeMs, t1TimeMs, bikeTimeMs, t2TimeMs, runTimeMs).any { it > 0L }
-
-    fun populatedTimeCount(): Int = listOf(swimTimeMs, t1TimeMs, bikeTimeMs, t2TimeMs, runTimeMs)
-        .count { it != null && it > 0L }
-
-    /** Sum of all populated positive leg & transition split times in ms, or `null` if none. */
-    fun totalSplitsTimeMs(): Long? {
-        val parts = listOfNotNull(
-            swimTimeMs?.takeIf { it > 0L },
-            t1TimeMs?.takeIf { it > 0L },
-            bikeTimeMs?.takeIf { it > 0L },
-            t2TimeMs?.takeIf { it > 0L },
-            runTimeMs?.takeIf { it > 0L }
-        )
-        return if (parts.isEmpty()) null else parts.sum()
-    }
-}
+/** Compatibility alias for relocated `repositories.TriathlonSplits` (`REQ-ARC-011.1`). */
+typealias TriathlonSplits = com.atrainingtracker.trainingtracker.repositories.TriathlonSplits
 
 /**
  * Canonical preset keys persisted in `RaceResults.distance_category` (`REQ-DAT-051.2`, `REQ-REV-027.2`).
@@ -156,50 +118,5 @@ object RaceDistanceCategory {
     const val DIST_TRI_FULL_TOTAL_M: Double = 226_000.0
 }
 
-/** Official race result persisted in `RaceResults` (`REQ-DAT-051.2`, `REQ-REV-027.1`). */
-@Immutable
-data class RaceResult(
-    val id: Long = -1L,
-    val workoutId: Long? = null,
-    val bSport: String? = null,
-    val sportId: Long? = null,
-    val raceDate: String? = null,
-    val eventName: String? = null,
-    val distanceCategory: String? = null,
-    val officialDistanceM: Double? = null,
-    val officialTimeMs: Long? = null,
-    val placeOverall: Int? = null,
-    val totalFinishers: Int? = null,
-    val ageGroup: String? = null,
-    val placeAgeGroup: Int? = null,
-    val totalAgeGroupFinishers: Int? = null,
-    val placeGender: Int? = null,
-    val totalGenderFinishers: Int? = null,
-    val bibNumber: String? = null,
-    val resultsUrl: String? = null,
-    val notes: String? = null,
-    val triathlonSplits: TriathlonSplits? = null
-) {
-    fun hasAnyTriathlonSplit(): Boolean = triathlonSplits?.hasAnySplit() == true
-
-    fun isTriathlon(): Boolean =
-        bSport?.trim().equals(RaceSportType.TRIATHLON.storageKey, ignoreCase = true)
-
-    /**
-     * Returns `true` when at least one FIT 2.0 race metadata field (`9..28`) is populated.
-     */
-    fun hasFitCoreMetadata(): Boolean =
-        (officialDistanceM != null && officialDistanceM.isFinite() && officialDistanceM > 0.0) ||
-            (officialTimeMs != null && officialTimeMs > 0L) ||
-            !distanceCategory.isNullOrBlank() ||
-            (placeOverall != null && placeOverall > 0) ||
-            (totalFinishers != null && totalFinishers > 0) ||
-            !ageGroup.isNullOrBlank() ||
-            (placeAgeGroup != null && placeAgeGroup > 0) ||
-            (totalAgeGroupFinishers != null && totalAgeGroupFinishers > 0) ||
-            (placeGender != null && placeGender > 0) ||
-            (totalGenderFinishers != null && totalGenderFinishers > 0) ||
-            !bibNumber.isNullOrBlank() ||
-            hasAnyTriathlonSplit() ||
-            isTriathlon()
-}
+/** Compatibility alias for relocated `repositories.RaceResult` (`REQ-ARC-011.1`). */
+typealias RaceResult = com.atrainingtracker.trainingtracker.repositories.RaceResult

@@ -54,6 +54,7 @@ import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
@@ -149,6 +150,14 @@ class HealthConnectSettingsDialogTest {
             HealthConnectManager.HRV_READ_PERMISSIONS.contains(
                 HealthPermission.getReadPermission(RestingHeartRateRecord::class)
             )
+        )
+        assertEquals(
+            setOf(
+                HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class),
+                HealthPermission.getReadPermission(RestingHeartRateRecord::class),
+                HealthPermission.getReadPermission(SleepSessionRecord::class)
+            ),
+            HealthConnectManager.RECOVERY_READ_PERMISSIONS
         )
     }
 
@@ -638,5 +647,396 @@ class HealthConnectSettingsDialogTest {
         assertFalse("Workout sync must NOT persist true without granted permissions", TrainingApplication.syncToHealthConnect())
         assertFalse("HRV import must NOT persist true without granted permissions", TrainingApplication.isHealthConnectHrvImportEnabled())
         assertFalse("Morning Check export must NOT persist true without granted permissions", HealthConnectMorningCheckExporter.isEnabled(context))
+    }
+
+    @Tst("TST-SET-103.6")
+    @Test
+    fun recoveryImportSwitch_requestsAllThreePermissions_supportsPartialGrantAndRevertsOnFullDenial_tstSet103_6() {
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockClient.permissionController } returns mockPermController
+        coEvery { mockPermController.getGrantedPermissions() } returns emptySet()
+        HealthConnectManager.clientProvider = { mockClient }
+
+        var backfillCalls = 0
+        var capturedDaysBack = -1
+        HealthConnectHrvImporter.backfillAsyncDelegate = { _, daysBack ->
+            backfillCalls++
+            capturedDaysBack = daysBack
+            Job()
+        }
+
+        var requestedPerms: Any? = null
+        var nextGrantResponse: Set<String> = emptySet()
+        val testRegistryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) {
+                    requestedPerms = input
+                    dispatchResult(requestCode, nextGrantResponse)
+                }
+            }
+        }
+
+        var dismissCount = 0
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides testRegistryOwner) {
+                ATrainingTrackerTheme {
+                    HealthConnectSettingsDialog(
+                        onDismiss = { dismissCount++ },
+                        onShowRationale = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val switchNode = composeTestRule.onNodeWithTag("health_connect_hrv_switch")
+        switchNode.performScrollTo().assertIsDisplayed().assertIsOff()
+
+        // Criterion 1 & 3: All 3 recovery permissions requested; full denial reverts OFF with 0 backfill
+        nextGrantResponse = emptySet()
+        switchNode.performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(HealthConnectManager.RECOVERY_READ_PERMISSIONS, requestedPerms)
+        switchNode.assertIsOff()
+        assertEquals(0, backfillCalls)
+
+        // Criterion 2: Partial grant (Sleep + Resting HR, HRV denied) keeps toggle ON + shows non-error remaining CTA
+        nextGrantResponse = setOf(
+            HealthPermission.getReadPermission(SleepSessionRecord::class),
+            HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+        )
+        switchNode.performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(HealthConnectManager.RECOVERY_READ_PERMISSIONS, requestedPerms)
+        switchNode.assertIsOn()
+        composeTestRule.onNodeWithTag("health_connect_recovery_partial_hint")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("health_connect_recovery_error_prompt").assertDoesNotExist()
+        val remainingCta = composeTestRule.onNodeWithTag("health_connect_recovery_permissions_button")
+        remainingCta.performScrollTo().assertIsDisplayed()
+        assertTrue(remainingCta.getUnclippedBoundsInRoot().height >= 48.dp)
+
+        // Re-opening via remaining CTA with Sleep-only (1/3) still keeps toggle ON
+        requestedPerms = null
+        nextGrantResponse = setOf(HealthPermission.getReadPermission(SleepSessionRecord::class))
+        remainingCta.performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(HealthConnectManager.RECOVERY_READ_PERMISSIONS, requestedPerms)
+        switchNode.assertIsOn()
+        composeTestRule.onNodeWithTag("health_connect_recovery_partial_hint").assertIsDisplayed()
+
+        // Save persists true and triggers 60-day backfill under partial grant
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, dismissCount)
+        assertTrue(TrainingApplication.isHealthConnectHrvImportEnabled())
+        assertEquals(1, backfillCalls)
+        assertEquals(60, capturedDaysBack)
+
+        // Granting all 3 permissions clears partial hint and CTA
+        nextGrantResponse = HealthConnectManager.RECOVERY_READ_PERMISSIONS
+        remainingCta.performClick()
+        composeTestRule.waitForIdle()
+        switchNode.assertIsOn()
+        composeTestRule.onNodeWithTag("health_connect_recovery_partial_hint").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("health_connect_recovery_error_prompt").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("health_connect_recovery_permissions_button").assertDoesNotExist()
+    }
+
+    @Tst("TST-SET-103.6")
+    @Test
+    fun recoveryImport_preEnabledBackwardsCompatibility_handlesRevokedErrorPromptAndUpgradeGrant_tstSet103_6() {
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        TrainingApplication.setHealthConnectHrvImportEnabled(true)
+
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockClient.permissionController } returns mockPermController
+        // Simulate external OS revocation: toggle persisted ON, 0/3 permissions currently granted
+        coEvery { mockPermController.getGrantedPermissions() } returns emptySet()
+        HealthConnectManager.clientProvider = { mockClient }
+
+        var backfillCalls = 0
+        HealthConnectHrvImporter.backfillAsyncDelegate = { _, _ ->
+            backfillCalls++
+            Job()
+        }
+
+        var nextGrantResponse: Set<String> = HealthConnectManager.RECOVERY_READ_PERMISSIONS
+        val testRegistryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) {
+                    dispatchResult(requestCode, nextGrantResponse)
+                }
+            }
+        }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides testRegistryOwner) {
+                ATrainingTrackerTheme {
+                    HealthConnectSettingsDialog(
+                        onDismiss = {},
+                        onShowRationale = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Criterion 4: pre-existing opt-in preserved ON; 0/3 granted shows error prompt + filled Grant CTA
+        composeTestRule.onNodeWithTag("health_connect_hrv_switch").performScrollTo().assertIsOn()
+        composeTestRule.onNodeWithTag("health_connect_recovery_error_prompt")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("health_connect_recovery_partial_hint").assertDoesNotExist()
+        val grantBtn = composeTestRule.onNodeWithTag("health_connect_recovery_permissions_button")
+        grantBtn.performScrollTo().assertIsDisplayed()
+
+        // Re-granting Sleep + RHR clears error prompt, shows partial hint, and Save launches 60-day backfill
+        nextGrantResponse = setOf(
+            HealthPermission.getReadPermission(SleepSessionRecord::class),
+            HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+        )
+        grantBtn.performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("health_connect_recovery_error_prompt").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("health_connect_recovery_partial_hint").assertIsDisplayed()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(TrainingApplication.isHealthConnectHrvImportEnabled())
+        assertEquals(1, backfillCalls)
+    }
+
+    @Tst("TST-SET-103.6")
+    @Test
+    fun recoveryImport_cancelBackReturningEmptySet_reQueriesPreservesPartialGrantAndRevertsWhenTrulyEmpty_tstSet103_6() {
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        TrainingApplication.setHealthConnectHrvImportEnabled(true)
+
+        val partialGrant = setOf(
+            HealthPermission.getReadPermission(SleepSessionRecord::class),
+            HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+        )
+        var currentOsGranted: Set<String> = partialGrant
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockClient.permissionController } returns mockPermController
+        coEvery { mockPermController.getGrantedPermissions() } answers { currentOsGranted }
+        HealthConnectManager.clientProvider = { mockClient }
+
+        var backfillCalls = 0
+        HealthConnectHrvImporter.backfillAsyncDelegate = { _, _ ->
+            backfillCalls++
+            Job()
+        }
+
+        // Simulate OS Health Connect Cancel/Back (Activity.RESULT_CANCELED -> emptySet())
+        val testRegistryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) {
+                    dispatchResult(requestCode, emptySet<String>())
+                }
+            }
+        }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides testRegistryOwner) {
+                ATrainingTrackerTheme {
+                    HealthConnectSettingsDialog(
+                        onDismiss = {},
+                        onShowRationale = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val switchNode = composeTestRule.onNodeWithTag("health_connect_hrv_switch")
+        val remainingCta = composeTestRule.onNodeWithTag("health_connect_recovery_permissions_button")
+        switchNode.performScrollTo().assertIsOn()
+        composeTestRule.onNodeWithTag("health_connect_recovery_partial_hint").performScrollTo().assertIsDisplayed()
+
+        // 1. User taps "Grant more permissions" and presses Cancel/Back (emptySet) while OS still holds 2/3 grants
+        remainingCta.performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        switchNode.assertIsOn()
+        composeTestRule.onNodeWithTag("health_connect_recovery_partial_hint").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("health_connect_recovery_error_prompt").assertDoesNotExist()
+
+        // Save preserves enabled=true without spuriously re-triggering backfill
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(
+            "Cancel/Back on permission sheet must NOT disable active partial-grant recovery import",
+            TrainingApplication.isHealthConnectHrvImportEnabled()
+        )
+        assertEquals(0, backfillCalls)
+
+        // 2. When OS genuinely holds 0/3 recovery permissions, emptySet re-query reverts switch cleanly to OFF
+        currentOsGranted = emptySet()
+        remainingCta.performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        switchNode.assertIsOff()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.save)).performClick()
+        composeTestRule.waitForIdle()
+        assertFalse(
+            "Genuine 0/3 recovery permissions on re-query must revert and persist OFF",
+            TrainingApplication.isHealthConnectHrvImportEnabled()
+        )
+        assertEquals(0, backfillCalls)
+    }
+
+    @Tst("TST-SET-103.3")
+    @Test
+    fun recoveryImportSection_allNineLocalesAt360dpAnd130PercentFontScale_singleLineZeroOverflowNoEmojis_tstSet103_3() {
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        TrainingApplication.setHealthConnectHrvImportEnabled(true)
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockClient.permissionController } returns mockPermController
+        coEvery { mockPermController.getGrantedPermissions() } returns setOf(
+            HealthPermission.getReadPermission(SleepSessionRecord::class),
+            HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+        )
+        HealthConnectManager.clientProvider = { mockClient }
+
+        val allNineLocales = listOf("en", "de", "pl", "es", "fr", "it", "ja", "nl", "pt")
+        val testRegistryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) = Unit
+            }
+        }
+
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = context,
+            locales = allNineLocales,
+            widthDp = StressLocaleComposeTestHelper.COMPACT_WIDTH_DP,
+            fontScale = StressLocaleComposeTestHelper.STRESS_FONT_SCALE,
+            content = { _, _ ->
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides testRegistryOwner) {
+                    ATrainingTrackerTheme {
+                        HealthConnectSettingsDialog(
+                            onDismiss = {},
+                            onShowRationale = {}
+                        )
+                    }
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val stringsToAudit = listOf(
+                    localizedContext.getString(R.string.health_connect_hrv_import_title),
+                    localizedContext.getString(R.string.health_connect_hrv_import_summary),
+                    localizedContext.getString(R.string.health_connect_hrv_permissions_needed),
+                    localizedContext.getString(R.string.health_connect_recovery_partial_permissions_hint),
+                    localizedContext.getString(R.string.health_connect_grant_remaining_permissions_cta)
+                )
+                stringsToAudit.forEach { text ->
+                    assertFalse(
+                        "Recovery string in [$localeTag] must not contain decorative emojis: $text",
+                        text.codePoints().anyMatch { cp ->
+                            cp in 0x1F300..0x1FAFF || cp in 0x2600..0x27BF
+                        }
+                    )
+                }
+
+                composeTestRule.onNodeWithTag("health_connect_recovery_partial_hint")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+
+                val expectedRemainingCta =
+                    localizedContext.getString(R.string.health_connect_grant_remaining_permissions_cta)
+                val ctaBtn = composeTestRule.onNodeWithTag("health_connect_recovery_permissions_button")
+                ctaBtn.performScrollTo().assertIsDisplayed()
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = ctaBtn,
+                    label = "health_connect_grant_remaining_permissions_cta[$localeTag]",
+                    expectedText = expectedRemainingCta,
+                    containerBounds = ctaBtn.getUnclippedBoundsInRoot()
+                )
+            }
+        )
+    }
+
+    @Tst("TST-SET-103.6")
+    @Test
+    fun recoveryImportDialog_optionalVisualSnapshotCapture_partialAndRevoked_enDePl_tstSet103_6() {
+        if (!GoldenScreenshotOutput.isGoldenUpdateEnabled()) return
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        TrainingApplication.setHealthConnectHrvImportEnabled(true)
+        val mockClient = mockk<HealthConnectClient>(relaxed = true)
+        val mockPermController = mockk<PermissionController>()
+        coEvery { mockClient.permissionController } returns mockPermController
+        coEvery { mockPermController.getGrantedPermissions() } returns setOf(
+            HealthPermission.getReadPermission(SleepSessionRecord::class),
+            HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+        )
+        HealthConnectManager.clientProvider = { mockClient }
+
+        val testRegistryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) = Unit
+            }
+        }
+
+        // Capture partial-grant state in EN Dark (1.0x), DE Light (1.3x), PL Light (1.3x)
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = context,
+            locales = listOf("en", "de", "pl"),
+            widthDp = StressLocaleComposeTestHelper.COMPACT_WIDTH_DP,
+            fontScale = StressLocaleComposeTestHelper.STRESS_FONT_SCALE,
+            content = { localeTag, _ ->
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides testRegistryOwner) {
+                    ATrainingTrackerTheme(darkTheme = localeTag == "en") {
+                        HealthConnectSettingsDialog(
+                            onDismiss = {},
+                            onShowRationale = {}
+                        )
+                    }
+                }
+            },
+            verify = { localeTag, _ ->
+                composeTestRule.onNodeWithTag("health_connect_recovery_permissions_button")
+                    .performScrollTo()
+                    .assertIsDisplayed()
+                val bitmap = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
+                val file = GoldenScreenshotOutput.saveBitmapPng(
+                    bitmap = bitmap,
+                    trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-11027_recovery_partial_${localeTag}.png"
+                )
+                assertTrue(file.exists() && file.length() > 0L)
+            }
+        )
     }
 }

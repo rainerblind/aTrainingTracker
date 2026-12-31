@@ -1,0 +1,174 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batch_timeouts_sec": [
+      1200,
+      1200
+    ],
+    "batches_executed": 2,
+    "batches_total": 2,
+    "cache_reused_xml_count": 0,
+    "details": "567 Android unit tests passed (78 JUnit XML, 2 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 567,
+    "reused_xml_count": 0,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "author_conv_id": "fb78688a-97fa-4eac-8ddb-f8f2975015c4",
+  "author_model": "gemini-4-neon-high",
+  "author_plan_model": "MODEL_PLACEHOLDER_M532",
+  "author_vendor": "google",
+  "checks": [
+    {
+      "details": "Jira tier verified: 'tier-b' matches Jira ATT-11027 (customfield_10206).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 567 Android unit tests passed (78 JUnit XML, 2 batch(es)). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 6 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 4989 <ID> entries (limit=4989, base=4989, ceiling=4989). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 50 <ID> entries (limit=50, base=50, ceiling=50).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (3 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "Semicolon-packing check passed (3 modified production file(s) clean).",
+      "name": "semicolon_packing",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (14799 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 3 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "10 governed PNG(s) within 250 KB cap.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "4301a2e55a8b14e30948abdcce8576e44eae1ae3",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [],
+  "deferred_transitive_suite_count": 0,
+  "deferred_transitive_suites_count": 0,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 6 modified .kt file(s)).",
+    "failure_kind": null,
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "infra_diagnostics": null,
+    "infra_failure": false,
+    "infra_reason": null,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/cloud/healthconnect/HealthConnectManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/healthconnect/HealthConnectSettingsDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/healthconnect/HealthConnectSettingsSections.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/cloud/healthconnect/HealthConnectAvailabilityTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/cloud/healthconnect/HealthConnectHrvImporterTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/settings/healthconnect/HealthConnectSettingsDialogTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 18,
+  "generated_by": {
+    "script_sha256": "787acfa4794d8ea6e8d60d28f5be51a21feabbd0870767a0726fdd5951c441f2",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "20bda00775638cf94e299c928ec6872d941f81a2",
+  "integrated_source_tree_sha": "5e9d986c79e13fe385dd5c0f9ed68adb0fa3939e6a7e4a8f18338722bf0433a8",
+  "integrated_sprint": "sprint/2026-12-31_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 78,
+    "suites": 78,
+    "tests": 567,
+    "time_seconds": 625.266
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "4301a2e55a8b14e30948abdcce8576e44eae1ae3",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-31T13:08:40.539794+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-11027_emulator_hc_en.png",
+    "screenshots/ATT-11027_emulator_hc_de.png",
+    "screenshots/ATT-11027_recovery_partial_en.png",
+    "screenshots/ATT-11027_recovery_partial_de.png",
+    "screenshots/ATT-11027_recovery_partial_pl.png"
+  ],
+  "suites_capped": false,
+  "ticket_key": "ATT-11027",
+  "tier0_count": 6,
+  "tier1_count": 3,
+  "tier2_selected_count": 69,
+  "transitive_only_candidates_count": 60,
+  "transitive_suites_capped": false,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

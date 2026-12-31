@@ -24,6 +24,7 @@ import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.metadata.DataOrigin
 import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
@@ -713,4 +714,66 @@ class HealthConnectHrvImporterTest {
         job!!.join()
         assertTrue("Non-UI backfill Job must complete cleanly", job.isCompleted)
     }
+
+    /**
+     * TST-PER-039.1 (`ATT-11027`): Partial recovery grant (Sleep + Resting HR granted, HRV denied)
+     * keeps recovery import active without crashing HRV backfill while enabling Sleep prefill.
+     */
+    @Tst("TST-PER-039.1")
+    @Test
+    fun testPartialRecoveryGrantWithoutHrv_sleepAndRhrOnly_importerReturnsZeroWithoutCrashAndSleepPrefillWorks_tstPer039_1() =
+        runBlocking {
+            TrainingApplication.setHealthConnectHrvImportEnabled(true)
+            HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+
+            val partialGrant = setOf(
+                HealthPermission.getReadPermission(SleepSessionRecord::class),
+                HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+            )
+            coEvery { mockPermissionController.getGrantedPermissions() } returns partialGrant
+            assertTrue(HealthConnectManager.hasAnyRecoveryReadPermissions(context))
+            assertFalse(HealthConnectManager.hasAllRecoveryReadPermissions(context))
+            assertFalse(HealthConnectManager.hasHrvReadPermissions(context))
+
+            // Attempting to read HRV records without READ_HEART_RATE_VARIABILITY would fail
+            coEvery {
+                mockClient.readRecords(match<ReadRecordsRequest<HeartRateVariabilityRmssdRecord>> {
+                    it.recordType == HeartRateVariabilityRmssdRecord::class
+                })
+            } throws SecurityException("READ_HEART_RATE_VARIABILITY not granted")
+
+            val sleepEnd = Instant.now().minus(1, java.time.temporal.ChronoUnit.HOURS)
+            val sleepStart = sleepEnd.minus(450, java.time.temporal.ChronoUnit.MINUTES)
+            val sleepRecord = SleepSessionRecord(
+                startTime = sleepStart,
+                startZoneOffset = ZoneOffset.UTC,
+                endTime = sleepEnd,
+                endZoneOffset = ZoneOffset.UTC,
+                metadata = createTestMetadata("polar-sleep-1", "fi.polar.polarflow")
+            )
+            val sleepResponse = mockk<ReadRecordsResponse<SleepSessionRecord>>(relaxed = true)
+            coEvery { sleepResponse.records } returns listOf(sleepRecord)
+            coEvery { sleepResponse.pageToken } returns null
+            coEvery {
+                mockClient.readRecords(match<ReadRecordsRequest<SleepSessionRecord>> {
+                    it.recordType == SleepSessionRecord::class
+                })
+            } returns sleepResponse
+
+            val backfillResult = HealthConnectHrvImporter.importHrvRange(
+                context = context,
+                startTime = sleepStart.minus(1, java.time.temporal.ChronoUnit.DAYS),
+                endTime = Instant.now(),
+                repository = repository,
+                clientOverride = mockClient
+            )
+            assertTrue("Partial-grant backfill without HRV must succeed cleanly", backfillResult.isSuccess)
+            assertEquals(0, backfillResult.getOrNull())
+            assertTrue(repository.getAllEntries(HrvPosture.OVERNIGHT_WEARABLE).isEmpty())
+
+            val sleepSession = HealthConnectManager.getLastNightSleepSession(context, ZoneOffset.UTC)
+            assertNotNull("Morning Check sleep prefill must succeed with READ_SLEEP granted", sleepSession)
+            assertEquals(450, sleepSession!!.durationMinutes)
+            assertEquals("fi.polar.polarflow", sleepSession.sourcePackageName)
+        }
 }

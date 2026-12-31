@@ -18,56 +18,88 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist
 
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Structural contract and invariant unit tests verifying that [WorkoutFilterBottomSheet]
- * has eliminated Section 9 Favorite Tracks (Lieblingsstrecken) and its cluster chip picker,
- * while preserving drill-down cluster filtering on criteria application (REQ-UI-209, TST-UI-163).
- * Refactored to pure JVM reflection and behavioral testing per docs/coding_standards.md §5.4 and REQ-PRO-049.
+ * Behavioral Compose UI tests verifying that [WorkoutFilterBottomSheet] omits the retired
+ * Favorite Tracks (Lieblingsstrecken) cluster picker while preserving drill-down cluster
+ * filtering across criteria application (`REQ-UI-209`, `TST-UI-163`, `REQ-UI-2829.3`, `ATT-10158`).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class WorkoutFilterBottomSheetClusterRemovalTest {
 
-    @Test
-    fun testWorkoutFilterBottomSheetDoesNotContainClusterSection() {
-        val sheetClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterBottomSheetKt")
-        val methods = sheetClazz.declaredMethods
-        val method = methods.find { it.name.startsWith("WorkoutFilterBottomSheet") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("WorkoutFilterBottomSheet composable must exist", method)
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun testWorkoutTabsScreenDoesNotPassAvailableClustersToBottomSheet() {
-        val screenClazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutTabsScreenKt")
-        val methods = screenClazz.declaredMethods
-        val method = methods.find { it.name.startsWith("WorkoutTabsScreen") && Modifier.isPublic(it.modifiers) }
-        assertNotNull("WorkoutTabsScreen composable must exist", method)
-    }
-
-    @Test
-    fun testWorkoutFilterCriteriaClusterPreservationInCriteriaCopy() {
-        val original = WorkoutFilterCriteria(
+    @Tst("TST-UI-2829.3")
+    fun testWorkoutFilterBottomSheet_omitsClusterSectionAndPreservesDrillDownClusterOnApply() {
+        val initialCriteria = WorkoutFilterCriteria(
             query = "Morning",
             clusterId = 42L,
             clusterName = "River Loop",
             year = 2026
         )
+        var appliedCriteria: WorkoutFilterCriteria? = null
 
-        // Simulating the onApply preservation behavior of the bottom sheet:
-        // User changes query, but existing clusterId and clusterName remain intact
-        val updated = original.copy(
-            query = "Evening"
-        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                WorkoutFilterBottomSheet(
+                    criteria = initialCriteria,
+                    allWorkouts = emptyList(),
+                    onApplyCriteria = { appliedCriteria = it },
+                    onClearAll = {},
+                    onDismissRequest = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
 
-        assertEquals("Evening", updated.query)
-        assertEquals(42L, updated.clusterId)
-        assertEquals("River Loop", updated.clusterName)
-        assertEquals(2026, updated.year)
-        assertFalse(updated.isEmpty)
+        // Retired Favorite Tracks cluster picker must not be rendered inside the bottom sheet
+        composeTestRule.onNodeWithText(context.getString(R.string.my_locations))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.filter_clusters_title))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithText("River Loop").assertDoesNotExist()
+
+        // Toggle Commute filter and apply via OK button
+        composeTestRule.onNodeWithText(context.getString(R.string.filter_commute))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.OK)).performClick()
+        composeTestRule.waitForIdle()
+
+        val applied = appliedCriteria
+        assertNotNull("Applying filter sheet must emit updated WorkoutFilterCriteria", applied)
+        assertEquals(true, applied!!.isCommute)
+        assertEquals("Morning", applied.query)
+        assertEquals(42L, applied.clusterId)
+        assertEquals("River Loop", applied.clusterName)
+        assertEquals(2026, applied.year)
+        assertFalse(applied.isEmpty)
     }
 }

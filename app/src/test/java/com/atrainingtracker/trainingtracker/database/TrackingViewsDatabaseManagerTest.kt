@@ -30,6 +30,7 @@ import org.junit.Test
 import com.atrainingtracker.banalservice.helpers.HavePressureSensor
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.filters.FilterType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
 import java.lang.reflect.Field
 
@@ -1273,5 +1274,182 @@ class TrackingViewsDatabaseManagerTest {
             anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_HORIZON_S, 300)
             anyConstructed<ContentValues>().put(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_COLOR, "DYNAMIC_ZONE")
         }
+    }
+
+    @Test
+    @Tst("TST-DAT-058.2")
+    fun typedQueries_singleAndBatchSensorFieldMappingAreSymmetricAndNullSafe() {
+        val manager = TrackingViewsDatabaseManager.getInstance(mockContext)
+        injectMockDatabase(manager, mockDb)
+        val helper = TrackingViewsDatabaseManager.TrackingViewsDbHelper::class.java
+
+        fun stubRowCursor(sensorType: String?, filterType: String?, viewSize: String?, colWeight: Float): Cursor {
+            val c = mockk<Cursor>(relaxed = true)
+            every { c.moveToFirst() } returns true
+            every { c.moveToNext() } returns false
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROW_ID) } returns 0
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROW_NR) } returns 1
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.COL_NR) } returns 2
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SENSOR_TYPE) } returns 3
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.FILTER_TYPE) } returns 4
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.FILTER_CONSTANT) } returns 5
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEW_SIZE) } returns 6
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SOURCE_DEVICE_ID) } returns 7
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_VALUE) } returns 8
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BAR) } returns 9
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.COL_WEIGHT) } returns 10
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_GRAPH) } returns 11
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_HORIZON_S) } returns 12
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.GRAPH_COLOR) } returns 13
+
+            every { c.getLong(0) } returns 200L
+            every { c.getInt(1) } returns 2
+            every { c.getInt(2) } returns 1
+            every { c.getString(3) } returns sensorType
+            every { c.getString(4) } returns filterType
+            every { c.getDouble(5) } returns 3.0
+            every { c.getString(6) } returns viewSize
+            every { c.getLong(7) } returns 12L
+            every { c.isNull(any()) } returns false
+            every { c.getInt(8) } returns 1
+            every { c.getInt(9) } returns 1
+            every { c.getFloat(10) } returns colWeight
+            every { c.getInt(11) } returns 1
+            every { c.getInt(12) } returns 600
+            every { c.getString(13) } returns "VIOLET"
+            return c
+        }
+
+        // Single vs batch symmetry on valid row
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROWS_TABLE,
+                null,
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROW_ID}=?",
+                arrayOf("200"),
+                null, null, null
+            )
+        } returns stubRowCursor("POWER", "AVERAGE", "LARGE", 2.5f)
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROWS_TABLE,
+                null,
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEW_ID}=?",
+                arrayOf("1"),
+                null, null, any()
+            )
+        } returns stubRowCursor("POWER", "AVERAGE", "LARGE", 2.5f)
+
+        val single = manager.getSensorFieldRecord(200L)
+        val batch = manager.getSensorFieldRecordsForView(1L)
+        assertNotNull(helper)
+        assertNotNull(single)
+        assertEquals(1, batch.size)
+        assertEquals("Single and batch SensorFieldRecord mappers must be 100% symmetric (§2.1)", single, batch[0])
+        assertEquals(2.5f, single!!.colWeight(), 0.001f)
+        assertEquals("VIOLET", single.graphColor())
+
+        // Null / invalid enum values fall back gracefully without crashing
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROWS_TABLE,
+                null,
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROW_ID}=?",
+                arrayOf("201"),
+                null, null, null
+            )
+        } returns stubRowCursor(null, "UNKNOWN_FILTER", "GIANT_NOT_AN_ENUM", -1f)
+
+        val fallback = manager.getSensorFieldRecord(201L)
+        assertNotNull(fallback)
+        assertEquals(SensorType.TIME_ACTIVE, fallback!!.sensorType())
+        assertEquals(FilterType.INSTANTANEOUS, fallback.filterType())
+        assertEquals(ViewSize.NORMAL, fallback.viewSize())
+        assertEquals(1.0f, fallback.colWeight(), 0.001f)
+    }
+
+    @Test
+    @Tst("TST-DAT-058.2")
+    fun typedQueries_singleAndBatchTrackingViewMappingAndHasMmpCurve() {
+        val manager = TrackingViewsDatabaseManager.getInstance(mockContext)
+        injectMockDatabase(manager, mockDb)
+
+        fun stubViewCursor(singleRow: Boolean): Cursor {
+            val c = mockk<Cursor>(relaxed = true)
+            if (singleRow) {
+                every { c.moveToFirst() } returns true
+            } else {
+                every { c.moveToNext() } returnsMany listOf(true, false)
+            }
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID) } returns 0
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.NAME) } returns 1
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MAP) } returns 2
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LAP_BUTTON) } returns 3
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_SEGMENTS) } returns 4
+            every { c.getColumnIndexOrThrow(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE) } returns 5
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_LIVE_CLIMBS) } returns 6
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_NAVIGATION_HINTS) } returns 7
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE) } returns 8
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD) } returns 9
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_BIKE_BELL) } returns 10
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE) } returns 11
+            every { c.getColumnIndex(TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_RADAR_LIGHT) } returns 12
+
+            every { c.getLong(0) } returns 42L
+            every { c.getString(1) } returns "Power+"
+            every { c.getInt(2) } returns 1
+            every { c.getInt(3) } returns 0
+            every { c.getInt(4) } returns 1
+            every { c.getInt(5) } returns 1
+            every { c.getInt(6) } returns 0
+            every { c.getInt(7) } returns 1
+            every { c.getInt(8) } returns 1
+            every { c.getInt(9) } returns 250 // coerced to >= 500
+            every { c.getInt(10) } returns 1
+            every { c.getInt(11) } returns 1
+            every { c.getInt(12) } returns 1
+            return c
+        }
+
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                any(),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID}=?",
+                arrayOf("42"),
+                null, null, null
+            )
+        } returns stubViewCursor(singleRow = true)
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                any(),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE}=?",
+                arrayOf("BIKE_POWER"),
+                null, null, "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.LAYOUT_NR} ASC"
+            )
+        } returns stubViewCursor(singleRow = false)
+
+        val single = manager.getTrackingView(42L)
+        val batch = manager.getTrackingViews(com.atrainingtracker.banalservice.ActivityType.BIKE_POWER)
+        assertNotNull(single)
+        assertEquals(1, batch.size)
+        assertEquals("Single and batch TrackingViewRecord mappers must be 100% symmetric (§2.1)", single, batch[0])
+        assertEquals(500, single!!.elevationProfileLookahead())
+        assertTrue(single.showBikeBell())
+        assertTrue(single.showMmpCurve())
+        assertTrue(single.showRadarLight())
+
+        val mmpCursor = mockk<Cursor>(relaxed = true)
+        every { mmpCursor.moveToFirst() } returns true
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.SHOW_MMP_CURVE}=1",
+                null, null, null, null, "1"
+            )
+        } returns mmpCursor
+        assertTrue(manager.hasAnyViewWithMmpCurve())
     }
 }

@@ -214,8 +214,8 @@ class WorkoutSummariesDatabaseSourceMigrationTest {
             mockDb.update(
                 WorkoutSummaries.TABLE,
                 any(),
-                match { it.contains(WorkoutSummaries.C_ID) },
-                null
+                "${WorkoutSummaries.C_ID}=?",
+                arrayOf("101")
             )
         } returns 1
 
@@ -229,8 +229,8 @@ class WorkoutSummariesDatabaseSourceMigrationTest {
             mockDb.update(
                 WorkoutSummaries.TABLE,
                 any(),
-                match { it.contains(WorkoutSummaries.C_ID) },
-                null
+                "${WorkoutSummaries.C_ID}=?",
+                arrayOf("101")
             )
         }
     }

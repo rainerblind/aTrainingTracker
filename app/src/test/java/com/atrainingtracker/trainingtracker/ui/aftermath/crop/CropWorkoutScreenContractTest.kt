@@ -18,21 +18,60 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.crop
 
+import android.app.Application
+import android.content.Context
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.map.MapVisualization
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
-import org.junit.Assert.*
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.unmockkAll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Contract tests verifying Crop UI state management, validation invariants,
- * range scrubbing calculations, and error state transitions (REQ-UI-368, TST-UI-331).
+ * Behavioral Compose UI & math contract tests verifying [CropWorkoutScreen] layout inside
+ * [AppModalBottomSheet], validation invariants, range scrubbing calculations, and map track
+ * styling (`REQ-UI-368`, `TST-UI-331`, `REQ-UI-2829.3`, `ATT-10158`).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class CropWorkoutScreenContractTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private lateinit var app: Application
 
     private val samplePoints = listOf(
         CropSamplePoint(1, 0, "2026-10-14 10:00:00", 0, 0, 0.0, null, 100.0, 1),
@@ -43,7 +82,20 @@ class CropWorkoutScreenContractTest {
         CropSamplePoint(6, 5, "2026-10-14 10:00:50", 50, 50, 250.0, null, 105.0, 1)
     )
 
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        TrainingApplication.setAppContextForTesting(app)
+    }
+
+    @After
+    fun tearDown() {
+        TrainingApplication.setAppContextForTesting(null)
+        unmockkAll()
+    }
+
     @Test
+    @Tst("TST-UI-2829.3")
     fun testInitialUiStateCalculation() {
         val total = samplePoints.size
         val origDist = samplePoints.last().distanceTotalM - samplePoints.first().distanceTotalM
@@ -75,6 +127,7 @@ class CropWorkoutScreenContractTest {
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
     fun testRangeUpdateValidatesAndRecomputesMetrics() {
         val total = samplePoints.size
         val start = 1
@@ -88,37 +141,57 @@ class CropWorkoutScreenContractTest {
         val valid = CropWorkoutMath.isCropValid(start, end, total, croppedDur.toDouble())
 
         assertTrue(valid)
-        assertEquals(150.0, croppedDist, 1e-4) // 200 - 50
-        assertEquals(30L, croppedDur) // 40 - 10
+        assertEquals(150.0, croppedDist, 1e-4)
+        assertEquals(30L, croppedDur)
         assertEquals(5.0, avgSpeed, 1e-4)
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
     fun testInvalidZeroDurationOrSinglePointCropRejected() {
         val total = samplePoints.size
-        // Single point (start == end)
         assertFalse(CropWorkoutMath.isCropValid(2, 2, total, 0.0))
-        // Inverted range
         assertFalse(CropWorkoutMath.isCropValid(4, 2, total, 10.0))
-        // Out of bounds
         assertFalse(CropWorkoutMath.isCropValid(-1, 3, total, 10.0))
         assertFalse(CropWorkoutMath.isCropValid(2, 10, total, 10.0))
     }
 
-    /**
-     * Verifies that [CropWorkoutScreen] does not declare an inner [Modifier.verticalScroll] on its content column.
-     * Hosting [CropWorkoutScreen] inside [AppModalBottomSheet] already wraps the body in a scrollable column;
-     * nesting an inner verticalScroll creates an unconstrained infinity height measurement that triggers a fatal
-     * [IllegalStateException] on Android runtime.
-     */
     @Test
-    fun testCropWorkoutScreen_doesNotDeclareNestedVerticalScroll_preventingInfinityHeightConstraintCrash() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropWorkoutScreenKt")
-        val method = clazz.declaredMethods.find { it.name.startsWith("CropWorkoutScreen") && java.lang.reflect.Modifier.isPublic(it.modifiers) }
-        assertNotNull("CropWorkoutScreen composable must exist and be public", method)
+    @Tst("TST-UI-2829.3")
+    fun testCropWorkoutScreen_rendersInsideModalSheetWithoutNestedScrollCrashAndDismissesOnCancel() {
+        val workout = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 42L
+            every { workoutName } returns "Morning Run"
+            every { bSportType } returns BSportType.RUN
+        }
+        val repo = mockk<WorkoutRepository>(relaxed = true)
+        every { repo.allWorkouts } returns MutableStateFlow(listOf(workout))
+        coEvery { repo.getCropSamplePoints(42L) } returns samplePoints
+
+        val viewModel = CropWorkoutViewModel(app, 42L, repo, Dispatchers.Unconfined)
+        var dismissed = false
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                CropWorkoutScreen(
+                    workoutId = 42L,
+                    onDismiss = { dismissed = true },
+                    viewModel = viewModel
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText((app as Context).getString(R.string.crop_workout_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("crop_workout_action_button").assertIsDisplayed()
+        composeTestRule.onNodeWithText((app as Context).getString(R.string.cancel)).performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(dismissed)
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
+    @Suppress("DEPRECATION")
     fun testBuildPreviewMapTrack_usesTrackTypeBestForCanonicalBlueRendering() {
         val path = listOf(
             PathPoint(distance = 0.0, latLng = LatLng(48.1351, 11.5820), altitude = 520.0, timeSec = 0L),

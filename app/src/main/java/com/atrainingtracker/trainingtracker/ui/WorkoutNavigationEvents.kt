@@ -18,10 +18,17 @@
 
 package com.atrainingtracker.trainingtracker.ui
 
+import android.content.Context
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarVisuals
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.asLiveData
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.repositories.TpmsAlertEvent
+import com.atrainingtracker.trainingtracker.repositories.TpmsAlertEventBus
+import com.atrainingtracker.trainingtracker.repositories.TpmsAlertKind
+import com.atrainingtracker.trainingtracker.repositories.TpmsAlertSeverity as DomainTpmsAlertSeverity
+import java.util.Locale
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -192,6 +199,44 @@ object WorkoutNavigationEvents {
      */
     @JvmStatic
     fun consumeTpmsAlert() {
+        TpmsAlertEventBus.consume()
         _tpmsAlert.tryEmit(null)
+    }
+
+    /** Formats a domain [TpmsAlertEvent] at the UI boundary using the athlete's active [locale] (`REQ-ARC-011.1`). */
+    @JvmStatic
+    @JvmOverloads
+    fun formatTpmsAlert(
+        context: Context,
+        event: TpmsAlertEvent,
+        locale: Locale = Locale.getDefault()
+    ): TpmsAlert {
+        val dropStr = String.format(locale, "%.1f%%", event.dropPercentage)
+        val (titleRes, msgRes) = when (event.kind) {
+            TpmsAlertKind.LOW_PRESSURE ->
+                R.string.itpms_low_pressure_reminder_title to R.string.itpms_low_pressure_reminder_message
+            TpmsAlertKind.SLOW_PUNCTURE ->
+                R.string.itpms_slow_puncture_alert_title to R.string.itpms_slow_puncture_alert_message
+            TpmsAlertKind.DUAL_REAR_PUNCTURE ->
+                R.string.itpms_dual_puncture_rear_title to R.string.itpms_dual_puncture_rear_message
+            TpmsAlertKind.DUAL_FRONT_PUNCTURE ->
+                R.string.itpms_dual_puncture_front_title to R.string.itpms_dual_puncture_front_message
+        }
+        val uiSeverity = when (event.severity) {
+            DomainTpmsAlertSeverity.WARNING -> TpmsAlertSeverity.WARNING
+            DomainTpmsAlertSeverity.CRITICAL -> TpmsAlertSeverity.CRITICAL
+        }
+        return TpmsAlert(
+            title = context.getString(titleRes),
+            message = context.getString(msgRes, dropStr),
+            severity = uiSeverity,
+            dropPercentage = event.dropPercentage
+        )
+    }
+
+    init {
+        TpmsAlertEventBus.registerListener { appContext, event ->
+            triggerTpmsAlert(formatTpmsAlert(appContext, event))
+        }
     }
 }

@@ -114,6 +114,12 @@ class RoutesDatabaseManager private constructor(context: Context) {
         }
     }
 
+    /**
+     * Executes [block] inside a single SQLite transaction on `Routes.db`, committing on normal
+     * completion and rolling back automatically on exception (`REQ-ARC-011.2`, `coding_standards.md` §2.5).
+     */
+    fun <T> runInTransaction(block: () -> T): T = getDatabase().inTransaction { block() }
+
     companion object {
         private const val BATCH_SELECT_CHUNK_SIZE = 500
 

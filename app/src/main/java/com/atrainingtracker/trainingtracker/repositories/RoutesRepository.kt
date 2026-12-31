@@ -36,14 +36,17 @@ import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.routes.RouteWaypoint
+import com.atrainingtracker.trainingtracker.geo.PathPoint
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaRoute
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaStream
-import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.util.AppHttpClient
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -577,8 +580,8 @@ class RoutesRepository internal constructor(
                     Log.w(TAG, "Strava route pagination hit safety cap ($MAX_STRAVA_ROUTE_PAGES pages); skipping prune")
                 }
 
-                // 5. Update timestamp & notify observers
-                val timestamp = java.text.DateFormat.getDateTimeInstance().format(java.util.Date())
+                // 5. Update timestamp & notify observers (deterministic ISO Locale.ROOT, REQ-ARC-011.2)
+                val timestamp = LocalDateTime.now().format(STRAVA_SYNC_TIMESTAMP_FORMATTER)
                 TrainingApplication.setLastUpdateTimeOfStravaRoutes(timestamp)
 
                 refreshRoutesInternal()
@@ -790,19 +793,13 @@ class RoutesRepository internal constructor(
         repositoryScope.cancel()
     }
 
-    fun getAllRoutesFromDb(): List<RouteWithPath> = routesDb.getAllRoutes()
-    fun updateRouteSummarySync(summary: RouteSummary) = routesDb.updateRouteSummary(summary)
-    fun reassignClusterRoutes(sourceId: Long, targetId: Long) = routesDb.reassignClusterRoutes(sourceId, targetId)
+    internal fun getAllRoutesFromDb(): List<RouteWithPath> = routesDb.getAllRoutes()
+    internal fun updateRouteSummarySync(summary: RouteSummary) = routesDb.updateRouteSummary(summary)
+    internal fun reassignClusterRoutes(sourceId: Long, targetId: Long) =
+        routesDb.reassignClusterRoutes(sourceId, targetId)
 
-    fun runInTransaction(block: () -> Unit) {
-        val db = routesDb.getDatabase()
-        db.beginTransaction()
-        try {
-            block()
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
+    internal fun runInTransaction(block: () -> Unit) {
+        routesDb.runInTransaction(block)
     }
 
     companion object {
@@ -812,6 +809,8 @@ class RoutesRepository internal constructor(
         internal const val MAX_STRAVA_ROUTE_PAGES = 50
         private const val HTTP_UNAUTHORIZED = 401
         private const val DEFAULT_STRAVA_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+        internal val STRAVA_SYNC_TIMESTAMP_FORMATTER: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT)
 
         @Volatile
         private var instance: RoutesRepository? = null

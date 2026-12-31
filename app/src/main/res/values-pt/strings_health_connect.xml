@@ -9,9 +9,11 @@
     <string name="health_connect_sync_manual">Sincronizar para o Health Connect</string>
     <string name="health_connect_sync_success">Treino sincronizado com o Health Connect</string>
     <string name="health_connect_permissions_needed">Permissões de escrita no Health Connect são necessárias para sincronizar os dados de treino</string>
-    <string name="health_connect_hrv_import_title">Importar VFC em repouso do Health Connect</string>
-    <string name="health_connect_hrv_import_summary">Importar dados nocturnos de VFC em repouso e frequência cardíaca em repouso de dispositivos vestíveis</string>
-    <string name="health_connect_hrv_permissions_needed">Permissões de leitura do Health Connect são necessárias para importar dados noturnos de VFC</string>
+    <string name="health_connect_hrv_import_title">Importar recuperação do Health Connect</string>
+    <string name="health_connect_hrv_import_summary">Importar VFC em repouso, frequência cardíaca em repouso e sono de dispositivos vestíveis</string>
+    <string name="health_connect_hrv_permissions_needed">São necessárias permissões de leitura do Health Connect para VFC, frequência cardíaca em repouso ou sono</string>
+    <string name="health_connect_recovery_partial_permissions_hint">Acesso parcial ativo. Conceda as permissões restantes para importar também VFC, frequência cardíaca em repouso e sono.</string>
+    <string name="health_connect_grant_remaining_permissions_cta">Conceder mais permissões</string>
     <string name="health_connect_morning_check_export_title">Exportar check matinal para o Health Connect</string>
     <string name="health_connect_morning_check_export_summary">Publicar automaticamente VFC, frequência cardíaca em repouso e sono do check matinal no Health Connect</string>
     <string name="health_connect_morning_check_permissions_needed">São necessárias permissões de escrita do Health Connect para VFC, frequência cardíaca em repouso e sono para exportar todos os valores</string>

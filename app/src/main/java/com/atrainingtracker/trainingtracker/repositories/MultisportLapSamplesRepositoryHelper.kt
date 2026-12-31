@@ -24,6 +24,7 @@ import android.util.Log
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import kotlin.math.abs
 
@@ -44,22 +45,26 @@ data class MultisportLapTransitionWindow(
 /**
  * Repository-layer SQL helper encapsulating `WorkoutSamples.db` multisport `LAP_NR` updates,
  * bounded tail altitude queries, and null-island-filtered coordinate reads behind
- * [WorkoutRepository] (`coding_standards.md` §2.5, `REQ-WKO-044.1`, `REQ-WKO-044.4`).
+ * `WorkoutRepository` (`coding_standards.md` §2.5, `REQ-WKO-044.1`, `REQ-WKO-044.4`, `REQ-ARC-011.4`).
  */
-@Suppress("TooGenericExceptionCaught")
 internal object MultisportLapSamplesRepositoryHelper {
 
     private const val TAG = "MultisportLapRepoHelper"
     internal const val LAST_ALTITUDE_SCAN_LIMIT = 300
     private const val NULL_ISLAND_EPSILON = 1e-5
 
+    @Suppress("TooGenericExceptionCaught")
     fun queryLastFiniteAltitude(
         samplesManager: WorkoutSamplesDatabaseManager,
         baseFileName: String
     ): Double {
         if (baseFileName.isBlank() || !samplesManager.existsTable(baseFileName)) return Double.NaN
         return try {
-            val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+            val tableName = SqliteSchemaUtils.quoteSqlIdentifier(
+                SqliteSchemaUtils.unquoteSqlIdentifier(
+                    WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+                )
+            )
             val altCol = SensorType.ALTITUDE.name
             val idCol = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.C_ID
             samplesManager.database.query(
@@ -74,8 +79,9 @@ internal object MultisportLapSamplesRepositoryHelper {
             ).use { cursor ->
                 findFirstFiniteDouble(cursor)
             }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to query last finite altitude for $baseFileName", t)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            runCatching { Log.w(TAG, "Failed to query last finite altitude for $baseFileName", e) }
             Double.NaN
         }
     }
@@ -125,16 +131,19 @@ internal object MultisportLapSamplesRepositoryHelper {
         val hasTimeCol = columns.contains(timeCol)
         if (!hasTimeTotal && !hasTimeCol) return false
 
+        val quotedTable = SqliteSchemaUtils.quoteSqlIdentifier(
+            SqliteSchemaUtils.unquoteSqlIdentifier(table)
+        )
         val epochExpr = "CAST(strftime('%s', $timeCol) AS INTEGER)"
         var lapNrAdded = false
         db.beginTransaction()
         try {
             if (!columns.contains(lapNrCol)) {
-                db.execSQL("ALTER TABLE $table ADD COLUMN $lapNrCol INTEGER DEFAULT 1")
+                db.execSQL("ALTER TABLE $quotedTable ADD COLUMN $lapNrCol INTEGER DEFAULT 1")
                 lapNrAdded = true
             }
             for (window in windows) {
-                applySingleWindow(db, table, lapNrCol, timeTotalCol, epochExpr, hasTimeTotal, hasTimeCol, window)
+                applySingleWindow(db, quotedTable, lapNrCol, timeTotalCol, epochExpr, hasTimeTotal, hasTimeCol, window)
             }
             db.setTransactionSuccessful()
         } finally {

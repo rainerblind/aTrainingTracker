@@ -58,6 +58,7 @@ class WorkoutSummariesEpicMigrationTest {
     private val openedDbs = mutableListOf<SQLiteDatabase>()
     private val dbNames = mutableListOf<String>()
 
+    // Pre-v32 schema aligned with WorkoutSummariesMigrationHelper v11/v13/v14 & CREATE_TABLE (ATT-10140 / e3c67aa5)
     private val createV31WorkoutSummariesTableWithoutEpic = """
         create table ${WorkoutSummaries.TABLE} (
             ${WorkoutSummaries.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -67,7 +68,7 @@ class WorkoutSummariesEpicMigrationTest {
             ${WorkoutSummaries.GOAL} text,
             ${WorkoutSummaries.METHOD} text,
             ${WorkoutSummaries.B_SPORT} text,
-            ${WorkoutSummaries.SPORT_ID} int,
+            ${WorkoutSummaries.SPORT_ID} int DEFAULT 0,
             ${WorkoutSummaries.EQUIPMENT_ID} int,
             ${WorkoutSummaries.TIME_START} DATETIME DEFAULT CURRENT_TIMESTAMP,
             ${WorkoutSummaries.TIME_ACTIVE_s} int,
@@ -83,9 +84,9 @@ class WorkoutSummariesEpicMigrationTest {
             ${WorkoutSummaries.UPLOAD_TO_STRAVA} int DEFAULT -1,
             ${WorkoutSummaries.ASCENDING} int,
             ${WorkoutSummaries.DESCENDING} int,
-            ${WorkoutSummaries.MAP_POLYLINE} text,
-            ${WorkoutSummaries.DISTANCE_STREAM} text,
-            ${WorkoutSummaries.ALTITUDE_STREAM} text,
+            ${WorkoutSummaries.MAP_POLYLINE} text DEFAULT '',
+            ${WorkoutSummaries.DISTANCE_STREAM} text DEFAULT '',
+            ${WorkoutSummaries.ALTITUDE_STREAM} text DEFAULT '',
             ${WorkoutSummaries.CLUSTER_ID} int DEFAULT -1,
             ${WorkoutSummaries.EXTREMA_VALUES_CALCULATED} int,
             ${WorkoutSummaries.BOUND_MIN_LAT} real,

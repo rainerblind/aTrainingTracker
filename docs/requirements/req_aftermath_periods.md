@@ -1,11 +1,11 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.146  
-**Status**: Approved  
+**Version**: 1.0.148  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
@@ -869,10 +869,10 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `HealthConnectHrvImporter.kt`, `HealthConnectManager.kt`, `HrvPosture.kt`, `HrvReadinessRepository.kt`, `HealthConnectSettingsDialog.kt`, `AndroidManifest.xml`
-- **Rationale**: Ingests passive nocturnal wearable `HeartRateVariabilityRmssdRecord` and `RestingHeartRateRecord` metrics from Android Health Connect under an isolated `OVERNIGHT_WEARABLE` cohort without contaminating waking spot-check baselines (`ATT-4981`, `ATT-6712`).
+- **Implementation**: `HealthConnectHrvImporter.kt`, `HealthConnectManager.kt`, `HrvPosture.kt`, `HrvReadinessRepository.kt`, `HealthConnectSettingsDialog.kt`, `HealthConnectSettingsSections.kt`, `AndroidManifest.xml`
+- **Rationale**: Ingests passive nocturnal wearable `HeartRateVariabilityRmssdRecord` and `RestingHeartRateRecord` metrics from Android Health Connect under an isolated `OVERNIGHT_WEARABLE` cohort without contaminating waking spot-check baselines, while sharing the unified recovery read opt-in with `SleepSessionRecord` prefill under partial permission grants (`ATT-4981`, `ATT-6712`, `ATT-11027`).
 - **Description**:
-  1. *Permission & Opt-In Gating (`REQ-PER-031.1`)*: `HealthConnectManager` and `HealthConnectSettingsDialog` SHALL declare `READ_HEART_RATE_VARIABILITY` and optional `READ_RESTING_HEART_RATE` permissions, gating HRV sync on explicit user opt-in (`isHealthConnectHrvImportEnabled`) while treating resting HR permissions as optional.
+  1. *Permission & Opt-In Gating (`REQ-PER-031.1`, refined in `ATT-11027`)*: `HealthConnectManager`, `HealthConnectSettingsDialog`, and `HealthConnectHrvImporter` SHALL expose unified `RECOVERY_READ_PERMISSIONS` (`READ_HEART_RATE_VARIABILITY`, `READ_RESTING_HEART_RATE`, `READ_SLEEP`) with partial-grant opt-in persistence (`isHealthConnectHrvImportEnabled` remains enabled when `>= 1` recovery read permission is granted), gating nocturnal HRV record queries on explicit user opt-in and `hasHrvReadPermissions(context)` so Sleep- or RHR-only partial grants return `Result.success(0)` cleanly without crashing.
   2. *Nocturnal Log-Normal Aggregation & Date Attribution (`REQ-PER-031.2`)*: `HealthConnectHrvImporter` SHALL paginate nocturnal records across `18:00..12:00`, attribute them to the waking calendar day `date_iso`, aggregate log-normal HRV via arithmetic mean of $\ln(\text{rMSSD}_i)$ (`geometric mean exp(ln_rmssd)`), and average valid resting HR samples.
   3. *Isolated `OVERNIGHT_WEARABLE` Cohort (`REQ-PER-031.3`)*: `HrvReadinessRepository` and `HrvReadinessCalculator` SHALL persist imported nocturnal entries under `HrvPosture.OVERNIGHT_WEARABLE` (`artifact_rate_pct = null`) and evaluate their SWC baseline strictly in isolation from waking postures (`SUPINE`, `SEATED`, `STANDING`).
   4. *Idempotent Ingestion & In-Place Updates (`REQ-PER-031.4`)*: `HealthConnectHrvImporter` SHALL deduplicate by `(date_iso, OVERNIGHT_WEARABLE)` with source package/UID metadata in `notes`, updating unpinned rows in-place when newer samples arrive while never overwriting manually pinned rows or creating duplicate daily entries.
@@ -1751,3 +1751,5 @@
 | `1.0.144` | 2026-12-26 | Lane 1 Author (`ATT-10270`, `--as agent1`) | `ATT-10270` | Promoted `REQ-SPT-011` (`.1`–`.3`, symmetric with `TST-SPT-015` `v1.0.154`) to `[Verified]` following `211/211` targeted unit, Robolectric SQLite/Canvas, Compose UI, formatter, `TranslationParityTest`, and `ArchitectureConformanceContractTest` PASS across `28` suites (`:app:detekt` `0` issues, `check_static_analysis_baselines.py` PASS, `0` new Kotlin warnings, 9/9 locales, all 19 LoC budgets PASS), `5` `Rule 8.5` Compose PNGs (Light/Dark/AMOLED + `de`/`pl` `360.dp @ 130%` + compact-height charts) + `2` live `emulator-5554` PNGs (`3,107` workouts, `APP_PID=31495`, `CRASH_LINES=0`) audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10270/`). |
 | `1.0.145` | 2026-12-27 | Lane 2 Author (`ATT-10264`, `--as agent1`) | `ATT-10264` | Added `[Planned]` `REQ-HRV-060` (`.1`–`.4`, Derived SW-only refining `SYSREQ-TRK-012`, `REQ-HRV-040.4`, `REQ-HRV-041.5`, `REQ-HRV-056.4`, `REQ-PER-032.4`; IEC 62304 Class B per `DOC-PRO-MEDTECH`) for Morning HRV coroutine cancellation & retryable carry-over hygiene, lossless disabled-column merge, physiological RR-to-BPM/SDNN bounds, pure-JVM O(1) incremental live causal filtering, resource-only errors, non-fabricating history edit & verbatim unknown tags, and first-class Wellness chart `Injured` tag/legend parity. |
 | `1.0.146` | 2026-12-27 | Lane 1 Author (`ATT-10264`, `--as agent1`) | `ATT-10264` | Promoted `REQ-HRV-060` (`.1`–`.4`, symmetric with `TST-HRV-060` `v1.0.156`) to `[Verified]` following `164/164` targeted unit, Robolectric Compose UI, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` PASS across `12` suites (`0` fail, `0` skip, `:app:detekt` `0` issues, `0` Kotlin warnings on modified files, all 11 LoC budgets PASS), `4` `Rule 8.5` PNGs (`en`/`de`/`pl`, Light/AMOLED, `<= 720px` & `<= 250 KB`) audited via `read_file`, live `emulator-5554` verification (`APP_PID=18473`, `CRASH_COUNT=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10264/`). |
+| `1.0.147` | 2026-12-31 | Lane 3 Author (`ATT-11027`, `--as agent1`) | `ATT-11027` | Refined `REQ-PER-031` (`REQ-PER-031.1`, `[Planned]`) to align opt-in gating with unified `RECOVERY_READ_PERMISSIONS` (`HRV`, `Resting HR`, `Sleep`) partial-grant resilience while keeping `HealthConnectHrvImporter` safely gated on `hasHrvReadPermissions()` so Sleep/RHR-only grants complete cleanly without crashes. |
+| `1.0.148` | 2026-12-31 | Lane 3 Author (`ATT-11027`, `--as agent1`) | `ATT-11027` | Promoted `REQ-PER-031` (`REQ-PER-031.1`, symmetric with `TST-PER-039` `v1.0.158`) to `[Verified]` following `HealthConnectHrvImporterTest` (`11/11 PASS` incl. `testPartialRecoveryGrantWithoutHrv_sleepAndRhrOnly_importerReturnsZeroWithoutCrashAndSleepPrefillWorks_tstPer039_1`) within `83/83` targeted PASS across `11` suites (`:app:detekt` `0` issues, live `emulator-5554` EN+DE `CRASH_COUNT=0`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11027/`). |

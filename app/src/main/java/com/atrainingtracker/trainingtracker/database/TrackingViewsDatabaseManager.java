@@ -44,8 +44,10 @@ import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.util.CursorUtils;
 import com.atrainingtracker.util.EnumUtils;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 
 public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingViewsDatabaseManager.TrackingViewsDbHelper> {
@@ -796,6 +798,72 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
 
 
 
+    /** Pure persistence record for a row in {@link TrackingViewsDbHelper#VIEWS_TABLE} (`REQ-DAT-058.2`). */
+    public record TrackingViewRecord(
+            long tabViewId,
+            @NonNull String rawName,
+            boolean showMap,
+            boolean showLapButton,
+            boolean showLiveSegments,
+            boolean showElevationProfile,
+            boolean showLiveClimbs,
+            boolean showNavigationHints,
+            int elevationProfileScopeDbValue,
+            int elevationProfileLookahead,
+            boolean showBikeBell,
+            boolean showMmpCurve,
+            boolean showRadarLight
+    ) {
+    }
+
+    /** Pure persistence record for a row in {@link TrackingViewsDbHelper#ROWS_TABLE} (`REQ-DAT-058.2`). */
+    public record SensorFieldRecord(
+            long sensorFieldId,
+            int rowNr,
+            int colNr,
+            @NonNull ViewSize viewSize,
+            @NonNull SensorType sensorType,
+            @NonNull FilterType filterType,
+            double filterConstant,
+            long sourceDeviceId,
+            boolean showValue,
+            boolean showBar,
+            boolean showGraph,
+            int graphHorizonSeconds,
+            float colWeight,
+            @NonNull String graphColor
+    ) {
+    }
+
+    @WorkerThread
+    @Nullable
+    public TrackingViewRecord getTrackingView(long tabViewId) {
+        return TrackingViewsQueryHelper.getTrackingView(getDatabase(), tabViewId);
+    }
+
+    @WorkerThread
+    @NonNull
+    public List<TrackingViewRecord> getTrackingViews(@NonNull ActivityType activityType) {
+        return TrackingViewsQueryHelper.getTrackingViews(getDatabase(), activityType);
+    }
+
+    @WorkerThread
+    @NonNull
+    public List<SensorFieldRecord> getSensorFieldRecordsForView(long tabViewId) {
+        return TrackingViewsQueryHelper.getSensorFieldRecordsForView(getDatabase(), tabViewId);
+    }
+
+    @WorkerThread
+    @Nullable
+    public SensorFieldRecord getSensorFieldRecord(long sensorFieldId) {
+        return TrackingViewsQueryHelper.getSensorFieldRecord(getDatabase(), sensorFieldId);
+    }
+
+    @WorkerThread
+    public boolean hasAnyViewWithMmpCurve() {
+        return TrackingViewsQueryHelper.hasAnyViewWithMmpCurve(getDatabase());
+    }
+
     // TODO: create own helper class instad of passing a database manager.
     @NonNull
     public List<FilterData> getAllFilterData(DevicesDatabaseManager devicesDatabaseManager) {
@@ -805,7 +873,7 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                 null,
                 null,
                 null, null, null)) {
-            return CursorUtils.mapList(cursor, c -> {
+            List<FilterData> rawList = CursorUtils.mapList(cursor, c -> {
                 int sensorTypeIdx = c.getColumnIndex(TrackingViewsDbHelper.SENSOR_TYPE);
                 String sensorTypeStr = sensorTypeIdx != -1 ? c.getString(sensorTypeIdx) : null;
                 SensorType sensorType = EnumUtils.safeValueOf(SensorType.class, sensorTypeStr, SensorType.TIME_ACTIVE, TAG);
@@ -813,7 +881,6 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                 int sourceDeviceIdx = c.getColumnIndex(TrackingViewsDbHelper.SOURCE_DEVICE_ID);
                 int sourceDeviceId = sourceDeviceIdx != -1 ? c.getInt(sourceDeviceIdx) : -1;
                 long normalizedDeviceId = sourceDeviceId > 0 ? sourceDeviceId : -1L;
-                String deviceName = normalizedDeviceId > 0L ? devicesDatabaseManager.getDeviceName(sourceDeviceId) : null;
 
                 int filterTypeIdx = c.getColumnIndex(TrackingViewsDbHelper.FILTER_TYPE);
                 String filterTypeStr = filterTypeIdx != -1 ? c.getString(filterTypeIdx) : null;
@@ -822,8 +889,25 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                 int filterConstIdx = c.getColumnIndex(TrackingViewsDbHelper.FILTER_CONSTANT);
                 double filterConstant = filterConstIdx != -1 ? c.getDouble(filterConstIdx) : 1.0;
 
-                return new FilterData(deviceName, sensorType, filterType, filterConstant, normalizedDeviceId);
+                return new FilterData(null, sensorType, filterType, filterConstant, normalizedDeviceId);
             });
+            boolean hasPinnedDevice = false;
+            for (FilterData fd : rawList) {
+                if (fd.deviceId > 0L) {
+                    hasPinnedDevice = true;
+                    break;
+                }
+            }
+            if (!hasPinnedDevice || devicesDatabaseManager == null) {
+                return rawList;
+            }
+            Map<Long, String> deviceNames = devicesDatabaseManager.getAllDeviceNames();
+            List<FilterData> resolved = new ArrayList<>(rawList.size());
+            for (FilterData fd : rawList) {
+                String deviceName = fd.deviceId > 0L ? deviceNames.get(fd.deviceId) : null;
+                resolved.add(new FilterData(deviceName, fd.sensorType, fd.filterType, fd.filterConstant, fd.deviceId));
+            }
+            return resolved;
         }
     }
 

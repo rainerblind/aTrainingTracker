@@ -611,7 +611,7 @@ object WorkoutSensorMergeEngine {
             val end = persistedStreams.points.last()
             try {
                 val knownLocRepo = KnownLocationsRepository.getInstance(context)
-                knownLocRepo.recordWorkoutStart(start, persistedStreams.startAltitude)
+                knownLocRepo.recordWorkoutStartSuspended(start, persistedStreams.startAltitude)
                 knownLocRepo.reconcileHitCounts()
             } catch (t: Throwable) {
                 Log.w(TAG, "KnownLocations update skipped/failed post-merge: ${t.message}")
