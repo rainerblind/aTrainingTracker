@@ -2,7 +2,7 @@
 
 [Deutsch](../de/index.md) | [English](../en/index.md) | [Español](../es/index.md) | [Français](../fr/index.md) | [Italiano](../it/index.md) | [日本語](../ja/index.md) | [Nederlands](../nl/index.md) | [Polski](../pl/index.md) | [Português](../pt/index.md)
 
-Welkom bij de officiële Nederlandse gebruikershandleiding van **aTrainingTracker**. Deze handleiding begeleidt je door alle functies, instellingen en sportwetenschappelijke trainingsmetrieken van de app.
+Welkom bij de officiële Nederlandse gebruikershandleiding van **aTrainingTracker** – **voor iedereen die een app zoekt die veel meer doet dan alleen stappen tellen en slaap analyseren**. Of je nu met alleen je smartphone aan je eerste 5 km of fietsrondje begint, of gericht met sensoren traint voor een toertocht, marathon of Ironman: deze gids legt alle functies helder uit.
 
 ---
 
@@ -24,7 +24,7 @@ Welkom bij de officiële Nederlandse gebruikershandleiding van **aTrainingTracke
    - AMOLED-donkere modus, zonebalken & slimme schermdimmer
    - Geïntegreerde elektronische fietsbel
 5. [Hoofdstuk 5: Kaarten, GPX-routes, hoogteprofielen & Strava Live Segmenten](05-maps-routes-climbs-segments.md)
-   - GPX-routes importeren en volgen (*Follow Track*)
+   - Offline OpenStreetMap-vectorkaarten (*Fiets & Gravel* en *Hardlopen & Trails* met reliëfschaduw), Google Maps & GPX-routes (*Follow Track*)
    - Interactief hoogteprofiel met hellingskleuren & klimcategorieën
    - Realtime Strava Live Segmenten met PR/KOM-vergelijking
 6. [Hoofdstuk 6: Favoriete routes & automatische routeclustering](06-automatic-route-clustering.md)

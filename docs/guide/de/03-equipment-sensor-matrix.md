@@ -18,7 +18,7 @@ Für Sportler mit mehreren Rädern (z. B. Rennrad, Gravelbike, Mountainbike) ode
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/03_equipment_bikes.png"><img src="../img/03_equipment_bikes.png" width="240" alt="Fahrrad-Verwaltung in der Garage" /></a>
+  <a href="../img/de/03_equipment_bikes.png"><img src="../img/de/03_equipment_bikes.png" width="240" alt="Fahrrad-Verwaltung in der Garage" /></a>
   <br/><sub><em>Ausrüstungsübersicht für Fahrräder mit Gesamtkilometern</em></sub>
 </td>
 </tr>
@@ -42,7 +42,7 @@ Wenn du dedizierte Leistungsmesser oder Geschwindigkeits-Sensoren an bestimmten 
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/03_equipment_shoes.png"><img src="../img/03_equipment_shoes.png" width="240" alt="Laufschuhe & Sportart-Zuordnung" /></a>
+  <a href="../img/de/03_equipment_shoes.png"><img src="../img/de/03_equipment_shoes.png" width="240" alt="Laufschuhe & Sportart-Zuordnung" /></a>
   <br/><sub><em>Schuhverwaltung & Zuordnung von Sportarten</em></sub>
 </td>
 </tr>

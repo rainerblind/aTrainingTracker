@@ -10,7 +10,7 @@
 
 ## 1.1 Der Start-Tab & Sportart-Auswahl
 
-Wenn du **aTrainingTracker** öffnest, startest du direkt im ersten Tab **Start**:
+Wenn du **aTrainingTracker** öffnest, startest du direkt im ersten Tab **Start** – du kannst sofort nur mit deinem Smartphone loslegen oder beliebig viele Sensoren vom lockeren Feierabendlauf bis zum Marathon oder Ironman koppeln:
 
 - **Sensor-Statusleiste (ganz oben)**: Zeigt dir auf einen Blick, welche internen und externen Sensoren bereits aktiv sind (Trainingszeit, GPS, Höhe, Speicherkarte sowie – sobald verbunden – Geschwindigkeit, Trittfrequenz, Herzfrequenz und Leistung).
 - **Bekannte Orte**: Startest du an einem gespeicherten Referenzpunkt (z. B. *„Zu Hause erkannt"*), kalibriert die App den barometrischen Höhenmesser automatisch auf die hinterlegte Meereshöhe.
@@ -22,7 +22,7 @@ Wenn du **aTrainingTracker** öffnest, startest du direkt im ersten Tab **Start*
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/01_control_tracking.png"><img src="../img/01_control_tracking.png" width="240" alt="Start-Tab & Sportart-Auswahl" /></a>
+  <a href="../img/de/01_control_tracking.png"><img src="../img/de/01_control_tracking.png" width="240" alt="Start-Tab & Sportart-Auswahl" /></a>
   <br/><sub><em>Der Start-Tab vor Trainingsbeginn</em></sub>
 </td>
 </tr>
@@ -46,7 +46,7 @@ Wischst du nach links (oder tippst oben auf **Standard**, **Leistung**, **Karte*
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/01_cockpit_standard.png"><img src="../img/01_cockpit_standard.png" width="240" alt="Standard Live-Cockpit" /></a>
+  <a href="../img/de/01_cockpit_standard.png"><img src="../img/de/01_cockpit_standard.png" width="240" alt="Standard Live-Cockpit" /></a>
   <br/><sub><em>Aktives Live-Cockpit mit Zonenbalken, Sparklines, Radar & Klingel</em></sub>
 </td>
 </tr>
@@ -69,11 +69,11 @@ Während der Fahrt kümmert sich **aTrainingTracker** automatisch um Ampelstopps
 - **Fortsetzen oder Beenden (`Stopp`)**: Sobald das Training pausiert ist, heißt der erste Tab **Pause** und zeigt zwei große Symbole nebeneinander:
   - **Fortsetzen (Play)**: Nimmt die Aufzeichnung wieder auf.
   - **Stopp (Quadrat)**: Beendet das Training und speichert die Einheit sofort in der lokalen Datenbank (und startet je nach Einstellung den automatischen Export).
-- **Live-Segmente im Blick**: Näherst du dich unterwegs einem markierten Strava-Segment (im Bild unten: *„Zum Bäcker – Anpirschen"*), blendet sich am unteren Rand automatisch die Live-Segment-Vorschau mit Countdown und Höhenprofil ein.
+- **Verbundene Sensoren & Segmente im Blick**: Auch während einer Pause siehst du im *Pause*-Tab jederzeit den aktuellen Live-Status deiner gekoppelten Sensoren; unterwegs blendet das Cockpit zudem Strava Live-Segmente automatisch am unteren Rand ein (siehe Kapitel 5.3).
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/01_auto_paused.png"><img src="../img/01_auto_paused.png" width="240" alt="Auto-Pause & Live-Segment" /></a>
+  <a href="../img/de/01_auto_paused.png"><img src="../img/de/01_auto_paused.png" width="240" alt="Auto-Pause & Live-Segment" /></a>
   <br/><sub><em>Auto-Pause-Banner & Live-Segment im Cockpit</em></sub>
 </td>
 </tr>

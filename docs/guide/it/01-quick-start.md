@@ -10,7 +10,7 @@
 
 ## 1.1 La scheda Avvia e selezione dello sport
 
-Quando apri **aTrainingTracker**, parti direttamente dalla prima scheda **Avvia**:
+Quando apri **aTrainingTracker**, parti subito dalla scheda **Avvia**: puoi premere Play immediatamente usando solo lo smartphone oppure collegare sensori esterni dalle prime uscite fino alla maratona o all'Ironman:
 
 - **Barra di stato dei sensori (in alto)**: Ti mostra a colpo d'occhio quali sorgenti interne ed esterne sono attive (tempo trascorso, segnale GPS, altitudine, memoria e, appena connessi, velocità, cadenza, frequenza cardiaca e potenza).
 - **Luoghi preferiti**: Se inizi un allenamento in un punto di riferimento salvato (es. *«Casa rilevato»*), l'app calibra automaticamente l'altimetro barometrico sulla quota reale memorizzata.
@@ -69,7 +69,7 @@ Durante l'uscita, **aTrainingTracker** gestisce automaticamente semafori e soste
 - **Riprendi o ferma (`Ferma`)**: In pausa, la prima scheda si chiama **Pausa** e mostra due grandi pulsanti affiancati:
   - **Riprendi (Play)**: Riprende la registrazione attiva.
   - **Ferma (Quadrato)**: Termina l'allenamento, salva subito la sessione nel database SQLite locale e avvia l'eventuale esportazione automatica.
-- **Strava Live Segments in vista**: Quando ti avvicini a un segmento preferito Strava (nell'immagine: *«Zum Bäcker – In avvicinamento»*), dal basso compare automaticamente la scheda con conto alla rovescia e profilo altimetrico.
+- **Stato sensori e segmenti live**: Anche in pausa, la scheda *Pausa* continua a mostrare i sensori collegati e la quota calibrata; su strada, gli Strava Live Segments compaiono inoltre automaticamente nella parte bassa del cockpit (vedi Capitolo 5.3).
 
 </td>
 <td width="35%" valign="top" align="center">

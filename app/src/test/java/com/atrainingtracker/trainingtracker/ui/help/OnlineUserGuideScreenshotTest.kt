@@ -95,90 +95,91 @@ import org.robolectric.annotation.GraphicsMode
 import kotlin.math.sin
 
 /**
- * Generates and validates authentic 1080x2400 German Jetpack Compose screenshots for the
- * Online User Guide (`docs/guide/img/`, ATT-8976, REQ-PRO-033).
+ * Generates and validates authentic 1080x2400 English (`docs/guide/img/`) and German
+ * (`docs/guide/img/de/`) Jetpack Compose screenshots for the Online User Guide
+ * (`ATT-8976`, `ATT-10555`, `REQ-PRO-033`).
  *
  * Uses [GoldenScreenshotOutput] so routine unit tests write only to untracked build outputs;
  * pass `-DupdateGoldenScreenshots=true` to regenerate tracked `docs/guide/img/` PNGs.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "de-rDE-w412dp-h915dp-420dpi")
 class OnlineUserGuideScreenshotTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
 
     @Test
-    fun captureWorkoutDetailOverview_de() {
-        composeTestRule.setContent {
-            ATrainingTrackerTheme(darkTheme = false) {
-                Surface(
-                    color = MaterialTheme.colorScheme.background,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag(TAG_ROOT)
-                ) {
-                    WorkoutDetailOverviewShowcase()
-                }
-            }
-        }
+    @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h915dp-420dpi")
+    fun captureWorkoutDetailOverview_en() {
+        renderRoot { WorkoutDetailOverviewShowcase(isGerman = false) }
         captureAndVerify("docs/guide/img/08_workout_detail.png")
     }
 
     @Test
-    fun captureRadarOverlayAndLightSheet_de() {
-        composeTestRule.setContent {
-            ATrainingTrackerTheme(darkTheme = false) {
-                Surface(
-                    color = MaterialTheme.colorScheme.background,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag(TAG_ROOT)
-                ) {
-                    RadarShowcase()
-                }
-            }
-        }
+    @Config(sdk = [34], qualifiers = "de-rDE-w412dp-h915dp-420dpi")
+    fun captureWorkoutDetailOverview_de() {
+        renderRoot { WorkoutDetailOverviewShowcase(isGerman = true) }
+        captureAndVerify("docs/guide/img/de/08_workout_detail.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h915dp-420dpi")
+    fun captureRadarOverlayAndLightSheet_en() {
+        renderRoot { RadarShowcase() }
         captureAndVerify("docs/guide/img/02_radar_light_sheet.png")
     }
 
     @Test
-    fun captureAttFusedUnifiedConfig_de() {
-        composeTestRule.setContent {
-            ATrainingTrackerTheme(darkTheme = false) {
-                Surface(
-                    color = MaterialTheme.colorScheme.background,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag(TAG_ROOT)
-                ) {
-                    AttFusedConfigShowcase()
-                }
-            }
-        }
+    @Config(sdk = [34], qualifiers = "de-rDE-w412dp-h915dp-420dpi")
+    fun captureRadarOverlayAndLightSheet_de() {
+        renderRoot { RadarShowcase() }
+        captureAndVerify("docs/guide/img/de/02_radar_light_sheet.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h915dp-420dpi")
+    fun captureAttFusedUnifiedConfig_en() {
+        renderRoot { AttFusedConfigShowcase() }
         captureAndVerify("docs/guide/img/02_att_fused_config.png")
     }
 
     @Test
-    fun captureHrvDfaA1ZonesTab_de() {
-        composeTestRule.setContent {
-            ATrainingTrackerTheme(darkTheme = false) {
-                Surface(
-                    color = MaterialTheme.colorScheme.background,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag(TAG_ROOT)
-                ) {
-                    HrvZonesShowcase()
-                }
-            }
-        }
+    @Config(sdk = [34], qualifiers = "de-rDE-w412dp-h915dp-420dpi")
+    fun captureAttFusedUnifiedConfig_de() {
+        renderRoot { AttFusedConfigShowcase() }
+        captureAndVerify("docs/guide/img/de/02_att_fused_config.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h915dp-420dpi")
+    fun captureHrvDfaA1ZonesTab_en() {
+        renderRoot { HrvZonesShowcase(isGerman = false) }
         captureAndVerify("docs/guide/img/07_hrv_dfa_a1.png")
     }
 
     @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w412dp-h915dp-420dpi")
+    fun captureHrvDfaA1ZonesTab_de() {
+        renderRoot { HrvZonesShowcase(isGerman = true) }
+        captureAndVerify("docs/guide/img/de/07_hrv_dfa_a1.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "en-rUS-w412dp-h915dp-420dpi")
+    fun captureAftermathHrvDfaA1_en() {
+        renderRoot { AftermathHrvShowcase(isGerman = false) }
+        captureAndVerify("docs/guide/img/08_hrv_dfa_aftermath.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w412dp-h915dp-420dpi")
     fun captureAftermathHrvDfaA1_de() {
+        renderRoot { AftermathHrvShowcase(isGerman = true) }
+        captureAndVerify("docs/guide/img/de/08_hrv_dfa_aftermath.png")
+    }
+
+    private fun renderRoot(content: @Composable () -> Unit) {
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
                 Surface(
@@ -187,11 +188,10 @@ class OnlineUserGuideScreenshotTest {
                         .fillMaxSize()
                         .testTag(TAG_ROOT)
                 ) {
-                    AftermathHrvShowcase()
+                    content()
                 }
             }
         }
-        captureAndVerify("docs/guide/img/08_hrv_dfa_aftermath.png")
     }
 
     private fun captureAndVerify(trackedRelativePath: String) {
@@ -213,22 +213,22 @@ class OnlineUserGuideScreenshotTest {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun WorkoutDetailOverviewShowcase() {
+    private fun WorkoutDetailOverviewShowcase(isGerman: Boolean) {
         val headerData = WorkoutHeaderData(
-            workoutName = "Schönbuch-Runde #29",
-            formattedDate = "13.12.2026",
+            workoutName = if (isGerman) "Schönbuch Runde #29" else "Schoenbuch Loop #29",
+            formattedDate = if (isGerman) "13.12.2026" else "Dec 13, 2026",
             formattedTime = "08:15",
             startTimeS = 1_797_146_100L,
             bSportType = BSportType.BIKE,
-            sportName = "Radeln",
-            equipmentName = "Canyon Endurance",
+            sportName = if (isGerman) "Radeln" else "Road Cycling",
+            equipmentName = "Canyon Endurace",
             commute = false,
             trainer = false,
             uploadToStrava = 0,
             clusterId = 1L,
-            clusterName = "Schönbuch-Runde",
+            clusterName = if (isGerman) "Schönbuch-Runde" else "Schoenbuch Loop",
             finished = true,
-            startLocationName = "Zu Hause, Schönaich"
+            startLocationName = if (isGerman) "Zu Hause, Schönaich" else "Home, Schoenaich"
         )
         val detailsData = WorkoutDetailsData(
             totalDistance = 48_600.0,
@@ -263,6 +263,11 @@ class OnlineUserGuideScreenshotTest {
             minPassingDistanceM = 1.4,
             heavyVehicleCount = 3
         )
+        val tabs = if (isGerman) {
+            listOf("Übersicht", "Karte & Diagramme", "Zonen")
+        } else {
+            listOf("Overview", "Map & Graphs", "Zones")
+        }
 
         Column(modifier = Modifier.fillMaxSize()) {
             Spacer(modifier = Modifier.height(12.dp))
@@ -279,7 +284,7 @@ class OnlineUserGuideScreenshotTest {
                 onShareWorkout = {}
             )
             PrimaryScrollableTabRow(selectedTabIndex = 0, edgePadding = 8.dp) {
-                listOf("Übersicht", "Karte & Diagramme", "Zonen").forEachIndexed { idx, label ->
+                tabs.forEachIndexed { idx, label ->
                     Tab(
                         selected = idx == 0,
                         onClick = {},
@@ -455,7 +460,12 @@ class OnlineUserGuideScreenshotTest {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun HrvZonesShowcase() {
+    private fun HrvZonesShowcase(isGerman: Boolean) {
+        val tabLabels = if (isGerman) {
+            listOf("HF (Laufen)", "HF (Radeln)", "Leistung", stringResource(R.string.tab_hrv_dfa_a1))
+        } else {
+            listOf("HR (Run)", "HR (Bike)", "Power", stringResource(R.string.tab_hrv_dfa_a1))
+        }
         Column(modifier = Modifier.fillMaxSize()) {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,
@@ -468,7 +478,7 @@ class OnlineUserGuideScreenshotTest {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Profil & Zonen",
+                        text = stringResource(R.string.title_edit_zones),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -476,14 +486,13 @@ class OnlineUserGuideScreenshotTest {
                 }
             }
             PrimaryScrollableTabRow(selectedTabIndex = 3, edgePadding = 8.dp) {
-                listOf("HF (Laufen)", "HF (Radeln)", "Leistung", stringResource(R.string.tab_hrv_dfa_a1))
-                    .forEachIndexed { idx, title ->
-                        Tab(
-                            selected = idx == 3,
-                            onClick = {},
-                            text = { Text(text = title, maxLines = 1) }
-                        )
-                    }
+                tabLabels.forEachIndexed { idx, title ->
+                    Tab(
+                        selected = idx == 3,
+                        onClick = {},
+                        text = { Text(text = title, maxLines = 1) }
+                    )
+                }
             }
             HrvDfaA1SettingsContent(
                 onOpenHrvTest = {},
@@ -493,7 +502,7 @@ class OnlineUserGuideScreenshotTest {
     }
 
     @Composable
-    private fun AftermathHrvShowcase() {
+    private fun AftermathHrvShowcase(isGerman: Boolean) {
         val hrvPath = buildHrvSamplePath()
         Column(
             modifier = Modifier
@@ -502,7 +511,7 @@ class OnlineUserGuideScreenshotTest {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "HRV & DFA α1 Auswertung",
+                text = if (isGerman) "HRV & DFA α1 Auswertung" else "HRV & DFA α1 Analysis",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface

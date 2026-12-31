@@ -8,9 +8,14 @@
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 5.1 GPX-routes importeren & kaartnavigatie
+## 5.1 Offline OpenStreetMap-stijlen, Google Maps & GPX-navigatie
 
-Fiets of loop geplande routes met heldere visuele begeleiding op Google Maps:
+Volg geplande routes op **Google Maps** of volledig zonder mobiel bereik met regionale **Offline OpenStreetMap**-vectorkaarten:
+
+- **Offline OpenStreetMap & sportspecifieke kaartstijlen**:
+  - Download regionale `.map`-pakketten inclusief **topografische reliëfschaduw (DEM-hillshading)** rechtstreeks in de app voor 100% offline navigatie.
+  - **Fiets & Gravel (*Cycling & Gravel*)**: Benadrukt fietspaden, verharde versus onverharde gravelstroken en hoogtelijnen.
+  - **Hardlopen & Trails (*Running & Trails*)**: Licht voetpaden, bospaden en singletracks duidelijk uit, naast direct wisselen naar Google Maps (Kaart, Terrein of Satelliet).
 
 - **Eenvoudig routes importeren**:
   - Laad `.gpx`-bestanden rechtstreeks vanuit Downloads, berichtenapps of routeportals (Komoot, Strava, RideWithGPS) in **Routes**.

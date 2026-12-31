@@ -10,7 +10,7 @@
 
 ## 1.1 Karta Start i wybór dyscypliny
 
-Po otwarciu **aTrainingTracker** trafiasz bezpośrednio na pierwszą kartę **Start**:
+Po otwarciu **aTrainingTracker** trafiasz od razu na kartę **Start** — możesz ruszyć natychmiast z samym smartfonem albo sparować czujniki od rekreacyjnych treningów aż po maraton czy zawody Ironman:
 
 - **Pasek statusu czujników (u samej góry)**: Pokazuje od razu, które czujniki wewnętrzne i zewnętrzne są aktywne (czas treningu, GPS, wysokość, pamięć, a po połączeniu także prędkość, kadencja, tętno i moc).
 - **Ulubione lokalizacje**: Gdy zaczynasz trening w zapisanym punkcie odniesienia (np. *„Dom wykryty”*), aplikacja automatycznie kalibruje wysokościomierz barometryczny do zapisanej wysokości nad poziomem morza.
@@ -69,7 +69,7 @@ Podczas jazdy lub biegu **aTrainingTracker** automatycznie obsługuje postoje na
 - **Wznowienie lub zatrzymanie (`Stop`)**: Po wstrzymaniu pierwsza karta nosi nazwę **Pauza** i pokazuje dwa duże przyciski obok siebie:
   - **Wznów (Play)**: Wznawia rejestrowanie treningu.
   - **Stop (Kwadrat)**: Kończy sesję, natychmiast zapisuje trening w lokalnej bazie SQLite i uruchamia skonfigurowany eksport automatyczny.
-- **Strava Live Segments na ekranie**: Gdy zbliżasz się do oznaczonego gwiazdką segmentu Strava (poniżej: *„Zum Bäcker – Zbliżanie się”*), na dole automatycznie wysuwa się podgląd segmentu na żywo z odliczaniem i profilem wysokości.
+- **Status czujników i segmenty na żywo**: Nawet podczas postoju karta *Pauza* pokazuje aktualny stan sparowanych czujników i kalibracji wysokości, a w trakcie jazdy zbliżające się Strava Live Segments wysuwają się automatycznie u dołu kokpitu (zob. rozdział 5.3).
 
 </td>
 <td width="35%" valign="top" align="center">

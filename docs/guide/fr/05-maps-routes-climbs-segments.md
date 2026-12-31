@@ -8,9 +8,14 @@
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 5.1 Importer des itinéraires GPX et navigation cartographique
+## 5.1 Cartes OpenStreetMap hors ligne, Google Maps et navigation GPX
 
-Suivez vos parcours planifiés avec un guidage visuel clair sur Google Maps :
+Suivez vos parcours sur **Google Maps** ou en totale autonomie hors réseau grâce aux cartes vectorielles régionales **OpenStreetMap hors ligne** :
+
+- **OpenStreetMap hors ligne et styles adaptés au sport** :
+  - Téléchargez des cartes régionales `.map` avec **ombrage topographique du relief (DEM)** directement dans l'application pour naviguer à 100 % hors connexion en montagne.
+  - **Vélo & Gravel (*Cycling & Gravel*)** : Met en évidence les pistes cyclables, les revêtements goudronnés ou gravel et les courbes de niveau.
+  - **Course & Sentiers (*Running & Trails*)** : Valorise les chemins piétons, monotraces et sentiers forestiers, tout en permettant de basculer à tout moment vers Google Maps (Plan, Relief ou Satellite).
 
 - **Importation simple de tracés** :
   - Chargez des fichiers `.gpx` depuis vos téléchargements, messageries ou plateformes (Komoot, Strava, RideWithGPS) dans **Itinéraires**.

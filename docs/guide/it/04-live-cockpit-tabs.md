@@ -10,7 +10,7 @@
 
 ## 4.1 Layout a griglia e configurazione del cockpit
 
-Il cockpit live di **aTrainingTracker** si adatta interamente alle tue preferenze di lettura e al supporto sul manubrio grazie all'editor visivo:
+Il cockpit live di **aTrainingTracker** si configura in modo semplice e individuale per ogni sport in base alle tue preferenze visive e al supporto sul manubrio:
 
 - **Editor di righe e colonne**:
   - Con i **pulsanti `+` blu** aggiungi nuove righe o dividi una riga esistente in 1, 2, 3 o più riquadri affiancati.
@@ -41,7 +41,7 @@ Il cockpit live di **aTrainingTracker** si adatta interamente alle tue preferenz
 Per massimizzare l'autonomia della batteria nelle uscite lunghe evitando abbagliamenti:
 
 - **Risparmio batteria AMOLED**: Usa il nero assoluto (`#000000`) nei riquadri durante l'allenamento, riducendo sensibilmente i consumi sugli schermi OLED.
-- **Barre indicatore di zona a colori**: Le zone attuali di frequenza cardiaca e potenza appaiono subito sotto i valori principali (da Z1 grigio a Z7 rosso scuro), così controlli lo sforzo con la coda dell'occhio.
+- **Sfondi dei riquadri colorati per zona e barre**: La zona attuale di frequenza cardiaca e potenza può colorare sia la barra inferiore sia l'**intero sfondo del riquadro** (o le barre laterali) con la scala a 7 zone (**Z1 verde chiaro, Z2 verde, Z3 ambra/arancione, Z4 rosso, Z5 viola, Z6 marrone, Z7 nero / bianco su tema scuro**), leggibile subito con la coda dell'occhio.
 - **Oscuramento dinamico dello schermo (*Auto-Dimmer*)**:
   - In modalità Automatica, la retroilluminazione si attenua nei tratti regolari per risparmiare energia.
   - Quando arriva un momento chiave — una salita ripida, il superamento di soglie FC o watt, una svolta imminente o l'ingresso in un segmento — lo schermo torna istantaneamente alla massima luminosità.

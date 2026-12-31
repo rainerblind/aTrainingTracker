@@ -8,9 +8,14 @@
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 5.1 GPX-Routen importieren & Streckenführung
+## 5.1 Offline-OpenStreetMap-Stile, Google Maps & GPX-Navigation
 
-Fahre oder laufe geplante Strecken mit verlässlicher visueller Orientierung auf Google Maps ab:
+Navigiere geplante Strecken flexibel auf **Google Maps** oder komplett unabhängig vom Mobilfunknetz mit regionalen **Offline-OpenStreetMap-Vektorkarten**:
+
+- **Offline-OpenStreetMap & Sportart-spezifische Kartenstile**:
+  - Lade regionale `.map`-Kartenpakete inklusive **topografischer Schummerung (DEM-Hillshading)** direkt in der App für 100 % Offline-Navigation in den Bergen oder im Funkloch herunter.
+  - **Rad & Gravel (*Cycling & Gravel*)**: Hebt Radwege, Asphalt- vs. Schotteroberflächen und Höhenlinien kontrastreich hervor.
+  - **Lauf & Trail (*Running & Trails*)**: Betont Fußwege, Singletrails, Waldpfade und feine Geländekonturen – jederzeit kombinierbar mit Google Maps (Straßen-, Gelände- oder Satellitenansicht).
 
 - **Einfacher Strecken-Import**:
   - Lade `.gpx`-Dateien direkt aus Downloads, Messengern oder Tourenportalen (Komoot, Strava, RideWithGPS) in **Routen**.
@@ -23,7 +28,7 @@ Fahre oder laufe geplante Strecken mit verlässlicher visueller Orientierung auf
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/05_map_cockpit.png"><img src="../img/05_map_cockpit.png" width="240" alt="Karten-Cockpit & Navigation" /></a>
+  <a href="../img/de/05_map_cockpit.png"><img src="../img/de/05_map_cockpit.png" width="240" alt="Karten-Cockpit & Navigation" /></a>
   <br/><sub><em>Aktives Karten-Cockpit mit Track, Höhenprofil & Klingel</em></sub>
 </td>
 </tr>
@@ -47,7 +52,7 @@ Entlang der gewählten Route analysiert **aTrainingTracker** das Höhenrelief de
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/05_gpx_routes.png"><img src="../img/05_gpx_routes.png" width="240" alt="GPX-Routen & Höhenprofile" /></a>
+  <a href="../img/de/05_gpx_routes.png"><img src="../img/de/05_gpx_routes.png" width="240" alt="GPX-Routen & Höhenprofile" /></a>
   <br/><sub><em>Routen-Übersicht mit farbcodiertem Höhenprofil</em></sub>
 </td>
 </tr>
@@ -71,7 +76,7 @@ Messe dich während der Fahrt direkt mit deinen Bestzeiten und Vereinskollegen:
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/05_live_segments.png"><img src="../img/05_live_segments.png" width="240" alt="Strava Live Segmente" /></a>
+  <a href="../img/de/05_live_segments.png"><img src="../img/de/05_live_segments.png" width="240" alt="Strava Live Segmente" /></a>
   <br/><sub><em>Live-Segment-Vorschau mit Countdown & Höhenprofil</em></sub>
 </td>
 </tr>

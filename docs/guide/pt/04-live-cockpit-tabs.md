@@ -10,7 +10,7 @@
 
 ## 4.1 Disposição em grelha e configuração do cockpit
 
-O cockpit ao vivo do **aTrainingTracker** adapta-se por completo às tuas preferências visuais e ao suporte do guiador através do editor visual:
+O cockpit ao vivo do **aTrainingTracker** configura-se de forma simples e individual para cada modalidade, adaptando-se ao teu gosto e ao suporte do guiador:
 
 - **Editor de linhas e colunas**:
   - Com os **botões `+` azuis** adicionas novas linhas ou divides qualquer linha em 1, 2, 3 ou mais blocos lado a lado.
@@ -41,7 +41,7 @@ O cockpit ao vivo do **aTrainingTracker** adapta-se por completo às tuas prefer
 Para maximizar a autonomia da bateria em voltas longas sem encandear:
 
 - **Economia de bateria AMOLED**: Utiliza preto profundo (`#000000`) nos blocos durante o treino, poupando energia em ecrãs OLED.
-- **Barras de zona com código de cores**: As zonas atuais de frequência cardíaca e potência surgem logo abaixo dos valores principais (de Z1 cinzento a Z7 vermelho escuro) para controlares a intensidade num relance.
+- **Fundos coloridos por zona e barras de zona**: A tua zona atual de frequência cardíaca e potência pode colorir tanto a barra inferior como **todo o fundo do bloco** (ou barras laterais) com a paleta de 7 zonas (**Z1 verde-claro, Z2 verde, Z3 âmbar/laranja, Z4 vermelho, Z5 roxo, Z6 castanho, Z7 preto / branco no modo escuro**).
 - **Atenuação dinâmica do ecrã (*Auto-Dimmer*)**:
   - No modo Automático, o brilho reduz-se em ritmo constante para poupar bateria.
   - Assim que ocorre um momento importante — subida inclinada, ultrapassagem de limiares de FC/watts, mudança de direção próxima ou início de segmento — o ecrã volta automaticamente ao brilho máximo.

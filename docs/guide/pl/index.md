@@ -2,7 +2,7 @@
 
 [Deutsch](../de/index.md) | [English](../en/index.md) | [Español](../es/index.md) | [Français](../fr/index.md) | [Italiano](../it/index.md) | [日本語](../ja/index.md) | [Nederlands](../nl/index.md) | [Polski](../pl/index.md) | [Português](../pt/index.md)
 
-Witamy w oficjalnym polskim podręczniku użytkownika aplikacji **aTrainingTracker**. Ten przewodnik przeprowadzi Cię przez wszystkie funkcje, ustawienia oraz sportowo-naukowe metryki treningowe dostępne w aplikacji.
+Witamy w oficjalnym polskim podręczniku **aTrainingTracker** – **dla każdego, kto szuka aplikacji potrafiącej znacznie więcej niż tylko liczyć kroki i analizować sen**. Niezależnie od tego, czy ruszasz na swoje pierwsze 5 km lub przejażdżkę tylko ze smartfonem, czy trenujesz z czujnikami do maratonu, wyścigu szosowego lub zawodów Ironman, ten przewodnik przeprowadzi Cię przez wszystkie funkcje.
 
 ---
 
@@ -24,7 +24,7 @@ Witamy w oficjalnym polskim podręczniku użytkownika aplikacji **aTrainingTrack
    - Tryb ciemny AMOLED, wskaźniki stref i dynamiczne przyciemnianie ekranu
    - Zintegrowany elektroniczny dzwonek rowerowy
 5. [Rozdział 5: Mapy, trasy GPX, profile wysokości i Strava Live Segments](05-maps-routes-climbs-segments.md)
-   - Importowanie i jazda według tras GPX (*Follow Track*)
+   - Wektorowe mapy offline OpenStreetMap (*Rower i gravel* oraz *Bieg i szlaki* z cieniowaniem terenu), Google Maps i trasy GPX (*Follow Track*)
    - Interaktywny profil wysokości z kolorami nachylenia i kategoriami podjazdów
    - Strava Live Segments w czasie rzeczywistym z porównaniem PR / KOM
 6. [Rozdział 6: Ulubione trasy i automatyczne grupowanie](06-automatic-route-clustering.md)

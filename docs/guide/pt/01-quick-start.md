@@ -10,7 +10,7 @@
 
 ## 1.1 O separador Iniciar e seleção de desporto
 
-Quando abres o **aTrainingTracker**, começas diretamente no primeiro separador **Iniciar**:
+Quando abres o **aTrainingTracker**, começas logo no separador **Iniciar** — pronto para arrancar de imediato só com o telemóvel ou ligar sensores externos desde os primeiros treinos até à maratona ou ao Ironman:
 
 - **Barra de estado dos sensores (no topo)**: Mostra num instante quais as fontes internas e externas ativas (tempo de treino, GPS, altitude, armazenamento e — assim que ligados — velocidade, cadência, frequência cardíaca e potência).
 - **Locais favoritos**: Se iniciares um treino num ponto de referência guardado (ex. *«Casa detetada»*), a app calibra automaticamente o altímetro barométrico para a altitude exata memorizada.
@@ -69,7 +69,7 @@ Durante o percurso, o **aTrainingTracker** trata automaticamente de semáforos e
 - **Retomar ou parar (`Parar`)**: Em pausa, o primeiro separador chama-se **Pausa** e mostra dois grandes botões lado a lado:
   - **Retomar (Play)**: Retoma a gravação do treino.
   - **Parar (Quadrado)**: Termina a sessão, guarda imediatamente o treino na base SQLite local e inicia a exportação automática configurada.
-- **Strava Live Segments à vista**: Ao aproximares-te de um segmento favorito do Strava (em baixo: *«Zum Bäcker – Aproximando-se»*), surge automaticamente na parte inferior o cartão ao vivo com contagem decrescente e perfil de altitude.
+- **Estado dos sensores e segmentos ao vivo**: Mesmo em pausa, o separador *Pausa* mostra num relance os sensores ligados e a altitude calibrada; na estrada, os Strava Live Segments também surgem automaticamente na base do cockpit (ver Capítulo 5.3).
 
 </td>
 <td width="35%" valign="top" align="center">

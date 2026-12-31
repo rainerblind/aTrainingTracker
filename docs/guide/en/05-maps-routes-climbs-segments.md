@@ -8,9 +8,14 @@
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 5.1 GPX Route Import & Map Navigation
+## 5.1 Offline OpenStreetMap Styles, Google Maps & GPX Navigation
 
-Navigate planned routes with confidence using intuitive visual guidance powered by Google Maps:
+Navigate planned courses seamlessly on **Google Maps** or completely off-grid with regional **Offline OpenStreetMap** vector maps:
+
+- **Offline OpenStreetMap & Sport-Specific Map Styles**:
+  - Download regional `.map` packages with **topographic DEM hillshading** directly inside the app for 100% offline reliability in alpine terrain and dead zones.
+  - **Cycling & Gravel**: Highlights cycleways, paved vs. unpaved gravel surfaces, and elevation contours for road and gravel rides.
+  - **Running & Trails**: Emphasizes footpaths, singletrack trails, forest paths, and contour lines—alongside instant switching to Google Maps (Road, Terrain, or Satellite).
 
 - **Effortless Course Import**:
   - Load `.gpx` tracks directly from downloads, messaging apps, or tour portals (Komoot, Strava, RideWithGPS) into **Routes**.
@@ -65,7 +70,7 @@ Along your loaded course, **aTrainingTracker** inspects and renders the upcoming
 
 Challenge your personal records and local rivals in real time during outdoor rides:
 
-- **Automatic Proximity Alert**: Approaching a starred Strava segment automatically slides up the live segment countdown sheet (*"Anpirschen"*).
+- **Automatic Proximity Alert**: Approaching a starred Strava segment automatically slides up the live segment countdown sheet (*"Approaching"* / *"On Segment"*).
 - **Live Comparison**: Track your time delta and distance gap against your personal best (*PR*), the course record (*KOM/QOM*), or target goals.
 - **Segment Elevation Scrubbing**: An interactive profile preview illustrates remaining distance and gradient up to the segment's finish line.
 

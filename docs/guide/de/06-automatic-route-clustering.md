@@ -20,7 +20,7 @@ Die meisten Athleten haben feste Hausrunden, Pendelwege oder Standard-Trainingss
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/06_cluster_expanded.png"><img src="../img/06_cluster_expanded.png" width="240" alt="Lieblingsstrecken-Übersicht" /></a>
+  <a href="../img/de/06_cluster_expanded.png"><img src="../img/de/06_cluster_expanded.png" width="240" alt="Lieblingsstrecken-Übersicht" /></a>
   <br/><sub><em>Lieblingsstrecken mit 175×120-dp-Kartenvorschauen & Bestzeiten</em></sub>
 </td>
 </tr>
@@ -44,7 +44,7 @@ Tippst du auf eine Lieblingsstrecke, öffnet sich eine umfassende historische An
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/06_cluster_heatmap.png"><img src="../img/06_cluster_heatmap.png" width="240" alt="Cluster-Detailansicht & Heatmap" /></a>
+  <a href="../img/de/06_cluster_heatmap.png"><img src="../img/de/06_cluster_heatmap.png" width="240" alt="Cluster-Detailansicht & Heatmap" /></a>
   <br/><sub><em>Leistungsverlauf mit Ausreißer-Erkennung & Track-Überlagerung</em></sub>
 </td>
 </tr>
