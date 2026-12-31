@@ -251,6 +251,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                         && (mState == State.SEARCHING || (mIsBackgroundReconnecting && mState == State.DISCONNECTED))) {
                     mBluetoothGatt = newGatt;
                     mRejectedMismatchGatt = null;
+                    mTeardownCoordinator.clearSupersededGatt(newGatt);
                     mCurrentGattAutoConnect = autoConnect;
                     mLastDirectConnectAddressType = pendingAddrType;
                     closeStale = false;
@@ -310,6 +311,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                     gattToClose = mBluetoothGatt;
                     needUnregister = sensorsRegistered();
                     clearGattTrackingLocked();
+                    mTeardownCoordinator.markSupersededGatt(gattToClose);
                     mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
                 } else {
                     gattToClose = null;
@@ -329,6 +331,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                         && (mState == State.SEARCHING || (mIsBackgroundReconnecting && mState == State.DISCONNECTED))) {
                     mBluetoothGatt = newGatt;
                     mRejectedMismatchGatt = null;
+                    mTeardownCoordinator.clearSupersededGatt(newGatt);
                     mCurrentGattAutoConnect = false;
                     closeNewGatt = false;
                 } else {
@@ -425,7 +428,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                         dev = getBluetoothDevice(btAdapter);
                     }
                     if (dev != null) triggerGattConnect(dev, true);
-                }, true);
+                }, true, false);
             } else if (needOpenPassiveGatt) {
                 final BluetoothDevice dev;
                 synchronized (mGattLock) {
@@ -465,18 +468,21 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
             final boolean isPaused;
             final BluetoothGatt currentGatt;
-            final boolean isRejectedMismatch;
+            final boolean ignoreStaleGatt;
             synchronized (mGattLock) {
                 isPaused = mIsGattPaused;
                 currentGatt = mBluetoothGatt;
-                isRejectedMismatch = (gatt != null && gatt == mRejectedMismatchGatt);
+                boolean isRejectedMismatch = (gatt != null && gatt == mRejectedMismatchGatt);
                 if (isRejectedMismatch && newState == BluetoothProfile.STATE_DISCONNECTED) {
                     mRejectedMismatchGatt = null;
                 }
+                boolean isSuperseded = (!isRejectedMismatch && gatt != null && gatt != currentGatt
+                        && mTeardownCoordinator.consumeSupersededGatt(gatt, newState == BluetoothProfile.STATE_DISCONNECTED));
+                ignoreStaleGatt = isRejectedMismatch || isSuperseded;
             }
-            if (isRejectedMismatch) {
+            if (ignoreStaleGatt) {
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    closeGattSafely(gatt, "late STATE_CONNECTED for rejected mismatch GATT");
+                    closeGattSafely(gatt, "late STATE_CONNECTED for rejected/superseded GATT");
                 }
                 return;
             }
@@ -833,13 +839,8 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         }
     }
 
-    public boolean isGattPaused() {
-        return mIsGattPaused;
-    }
-
-    public String getAddress() {
-        return mAddress;
-    }
+    public boolean isGattPaused() { return mIsGattPaused; }
+    public String getAddress() { return mAddress; }
 
     @Override
     public void startSearching() {
@@ -851,10 +852,14 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                 return;
             }
             if (DEBUG) Log.i(TAG, "startSearching()");
-            if (mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) {
+            if (mHasConnectedInSession) {
+                mCurrentReconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
+            }
+            if (mBluetoothGatt != null || mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) {
                 staleGatt = mBluetoothGatt;
                 needUnregister = sensorsRegistered();
                 clearGattTrackingLocked();
+                mTeardownCoordinator.markSupersededGatt(staleGatt);
             } else {
                 staleGatt = null;
                 needUnregister = false;
@@ -864,17 +869,13 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             mIsBackgroundReconnecting = false;
             mState = State.SEARCHING;
 
-            // Cancel any pending search timeout or reconnect runnable
             mHandler.removeCallbacks(mSearchTimeoutRunnable);
             mHandler.removeCallbacks(mReconnectRunnable);
-
-            // stop searching after configurable timeout
-            long timeoutMs = TrainingApplication.getBtleSearchPeriodMs();
-            mHandler.postDelayed(mSearchTimeoutRunnable, timeoutMs);
+            mHandler.postDelayed(mSearchTimeoutRunnable, TrainingApplication.getBtleSearchPeriodMs());
         }
 
         if (staleGatt != null || needUnregister) {
-            finishGattTeardownOutsideLock(staleGatt, needUnregister, false, "startSearching stale GATT");
+            finishGattTeardownOutsideLock(staleGatt, needUnregister, true, "startSearching stale GATT");
         }
         initiateScanAndConnect(true);
     }
@@ -932,9 +933,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         }
     }
 
-    protected void disconnectFromGatt() {
-        disconnectFromGatt(null);
-    }
+    protected void disconnectFromGatt() { disconnectFromGatt(null); }
 
     /**
      * Clears pending GATT queues, disconnects/closes any active {@link BluetoothGatt} on
@@ -942,10 +941,6 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
      */
     protected void disconnectFromGatt(@Nullable final Runnable onGattClosed) {
         disconnectFromGattInternal(onGattClosed, false, false);
-    }
-
-    private void disconnectFromGattInternal(@Nullable final Runnable onGattClosed, final boolean onlyIfNotAutoConnectDisconnected) {
-        disconnectFromGattInternal(onGattClosed, onlyIfNotAutoConnectDisconnected, false);
     }
 
     private void disconnectFromGattInternal(@Nullable final Runnable onGattClosed, final boolean onlyIfNotAutoConnectDisconnected, final boolean skipIfPaused) {
@@ -1323,6 +1318,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             }
             if (gatt != null) {
                 mRejectedMismatchGatt = null;
+                mTeardownCoordinator.clearSupersededGatt(gatt);
             }
             mBluetoothGatt = gatt;
         }

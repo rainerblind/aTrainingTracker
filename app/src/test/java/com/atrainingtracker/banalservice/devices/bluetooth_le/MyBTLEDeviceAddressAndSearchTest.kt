@@ -633,5 +633,19 @@ class MyBTLEDeviceAddressAndSearchTest {
         device.gattCallbackForTesting.onServicesDiscovered(gatt3, BluetoothGatt.GATT_SUCCESS)
         assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, device.getStateForTest())
         assertEquals(listOf(gatt3), configuredGatts)
+
+        // 3. Stale DISCONNECTED passive GATT on startSearching() closes stale gatt3 and attaches fresh gatt4 (TST-CON-051.4)
+        BleScanCoordinator.resetForTesting()
+        val gatt4 = mockk<BluetoothGatt>(relaxed = true)
+        every { mockAdapter.bluetoothLeScanner } returns null
+        every { mockDevice.connectGatt(any(), any(), any(), any()) } returns gatt4
+        device.setStateForTesting(MyBTLEDevice.State.DISCONNECTED)
+        device.setBluetoothGattForTesting(gatt3)
+        clearMocks(gatt3, answers = false, recordedCalls = true)
+
+        device.startSearching()
+        verify(exactly = 1) { gatt3.disconnect() }
+        verify(exactly = 1) { gatt3.close() }
+        assertSame("Disconnected startSearching() must replace stale GATT with gatt4", gatt4, device.getGattForTest())
     }
 }

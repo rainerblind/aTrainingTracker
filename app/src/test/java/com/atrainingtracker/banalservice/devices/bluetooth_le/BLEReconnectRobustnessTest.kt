@@ -1048,4 +1048,172 @@ class BLEReconnectRobustnessTest {
         verify(atLeast = 1) { mismatchGatt3.disconnect() }
         verify(atLeast = 1) { mismatchGatt3.close() }
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-052.4")
+    fun activeResearch_resetsEscalatedBackoffTo1s_andPreservesBackgroundEscalation_TST_CON_052_4() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val mockPrefs = mockk<android.content.SharedPreferences>(relaxed = true)
+        mockkStatic(androidx.preference.PreferenceManager::class)
+        every { androidx.preference.PreferenceManager.getDefaultSharedPreferences(mockContext) } returns mockPrefs
+        var periodSecSetting = 60
+        every {
+            mockPrefs.contains(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_ENABLED)
+        } returns true
+        every {
+            mockPrefs.contains(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_FINAL_PERIOD_SEC)
+        } returns true
+        every {
+            mockPrefs.getBoolean(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_ENABLED, true)
+        } returns true
+        every {
+            mockPrefs.getInt(com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.SP_PERIODIC_RESEARCH_FINAL_PERIOD_SEC, 60)
+        } answers { periodSecSetting }
+
+        for (capSec in listOf(60, 120)) {
+            periodSecSetting = capSec
+            MyBTLEDevice.clearScanTimestampsForTesting()
+            postedDelayedRunnables.clear()
+            every { mockRemoteDevice.connectGatt(mockContext, true, any(), BluetoothDevice.TRANSPORT_LE) } returns mockGatt
+
+            val device = TestReconnectBTLEDevice(mockContext, mockSensorManager, 5100L + capSec, "AA:BB:CC:DD:EE:61")
+            injectTrackingHandler(device, runPosted = true)
+            device.setHasConnectedInSession(true)
+
+            // Escalate backoff to the full 60s / 120s cap via repeated timeouts
+            repeat(9) { device.searchTimeoutRunnable.run() }
+            assertEquals(capSec * 1000L, device.currentReconnectDelayMs)
+
+            // Background reconnect must NOT reset escalated backoff
+            postedDelayedRunnables.clear()
+            device.reconnectRunnable.run()
+            assertEquals(capSec * 1000L, device.currentReconnectDelayMs)
+
+            // Explicit active re-search resets backoff immediately to 1,000 ms
+            postedDelayedRunnables.clear()
+            device.startSearching()
+            assertEquals("startSearching() must reset escalated backoff to 1,000 ms", 1000L, device.currentReconnectDelayMs)
+
+            // If initial 5s search expires before crank wakes up, follow-up steps 1s -> 2s -> 4s
+            postedDelayedRunnables.clear()
+            device.searchTimeoutRunnable.run()
+            assertEquals(1000L, postedDelayedRunnables.last { it.first == device.reconnectRunnable }.second)
+            assertEquals(2000L, device.currentReconnectDelayMs)
+
+            postedDelayedRunnables.clear()
+            device.searchTimeoutRunnable.run()
+            assertEquals(2000L, postedDelayedRunnables.last { it.first == device.reconnectRunnable }.second)
+            assertEquals(4000L, device.currentReconnectDelayMs)
+        }
+
+        // REQ-SET-123 preservation: never-connected workout sensor still converges passively with 0 mReconnectRunnable & 0 background scans
+        MyBTLEDevice.clearScanTimestampsForTesting()
+        val neverConnected = TestReconnectBTLEDevice(mockContext, mockSensorManager, 5199L, "AA:BB:CC:DD:EE:62")
+        injectTrackingHandler(neverConnected, runPosted = true)
+        val priorPassiveGatt = mockk<BluetoothGatt>(relaxed = true)
+        val refreshedPassiveGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { mockRemoteDevice.connectGatt(mockContext, true, any(), BluetoothDevice.TRANSPORT_LE) } returns refreshedPassiveGatt
+        neverConnected.setStateForTesting(MyBTLEDevice.State.DISCONNECTED)
+        neverConnected.setBluetoothGattForTesting(priorPassiveGatt)
+
+        postedDelayedRunnables.clear()
+        neverConnected.startSearching()
+        verify(exactly = 1) { priorPassiveGatt.disconnect() }
+        verify(exactly = 1) { priorPassiveGatt.close() }
+
+        postedDelayedRunnables.clear()
+        neverConnected.searchTimeoutRunnable.run()
+        assertFalse(
+            "Never-connected workout sensor must still schedule 0 mReconnectRunnable after active re-search timeout",
+            postedDelayedRunnables.any { it.first == neverConnected.reconnectRunnable }
+        )
+        assertTrue(neverConnected.isBackgroundReconnecting())
+        assertTrue(neverConnected.isCurrentGattAutoConnect())
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-051.4")
+    fun activeResearch_closesStaleDisconnectedGattOutsideLockAndSuppressesLateCallbacks_TST_CON_051_4() {
+        MyBTLEDevice.clearScanTimestampsForTesting()
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+
+        // Saturate 4-in-30s scan quota so startSearching() must rely on triggerGattConnect()
+        val now = System.currentTimeMillis()
+        repeat(4) { MyBTLEDevice.addScanTimestampForTesting(now - it * 500L) }
+        assertEquals(4, MyBTLEDevice.getScanTimestampsCountForTesting())
+
+        val device = TestReconnectBTLEDevice(mockContext, mockSensorManager, 5201L, "AA:BB:CC:DD:EE:63")
+        val postedQueue = mutableListOf<Runnable>()
+        val handler = injectTrackingHandler(device, runPosted = false)
+        every { handler.post(any()) } answers {
+            postedQueue.add(firstArg())
+            true
+        }
+        val gattLockField = MyBTLEDevice::class.java.getDeclaredField("mGattLock").apply { isAccessible = true }
+        val gattLock = gattLockField.get(device)!!
+
+        val stalePassiveGatt = mockk<BluetoothGatt>(relaxed = true)
+        val freshGatt = mockk<BluetoothGatt>(relaxed = true)
+        val callOrder = mutableListOf<String>()
+        every { stalePassiveGatt.disconnect() } answers {
+            assertFalse("staleGatt.disconnect() must NEVER execute inside mGattLock", Thread.holdsLock(gattLock))
+            callOrder.add("stale.disconnect")
+        }
+        every { stalePassiveGatt.close() } answers {
+            assertFalse("staleGatt.close() must NEVER execute inside mGattLock", Thread.holdsLock(gattLock))
+            callOrder.add("stale.close")
+        }
+        every { mockRemoteDevice.connectGatt(mockContext, true, any(), BluetoothDevice.TRANSPORT_LE) } answers {
+            assertFalse("connectGatt() must NEVER execute inside mGattLock", Thread.holdsLock(gattLock))
+            callOrder.add("fresh.connectGatt")
+            freshGatt
+        }
+
+        // Seed State.DISCONNECTED with stale passive autoConnect=true handle and escalated backoff
+        device.setHasConnectedInSession(true)
+        device.setStateForTesting(MyBTLEDevice.State.DISCONNECTED)
+        device.setBluetoothGattForTesting(stalePassiveGatt)
+        val autoConnField = MyBTLEDevice::class.java.getDeclaredField("mCurrentGattAutoConnect").apply { isAccessible = true }
+        autoConnField.setBoolean(device, true)
+        repeat(8) { device.searchTimeoutRunnable.run() }
+        assertEquals(60_000L, device.currentReconnectDelayMs)
+
+        // Invoke startSearching(): stale GATT must close strictly outside mGattLock before fresh connectGatt posts
+        postedQueue.clear()
+        device.startSearching()
+        assertFalse("Scan must be throttled under saturated quota", device.isScanning())
+        assertEquals(1000L, device.currentReconnectDelayMs)
+        assertEquals(listOf("stale.disconnect", "stale.close"), callOrder)
+
+        // Late Binder STATE_DISCONNECTED from closed stalePassiveGatt while mBluetoothGatt == null MUST NOT abort SEARCHING
+        device.gattCallbackForTesting.onConnectionStateChange(
+            stalePassiveGatt,
+            BluetoothGatt.GATT_SUCCESS,
+            BluetoothProfile.STATE_DISCONNECTED
+        )
+        assertEquals("Superseded stale STATE_DISCONNECTED must not abort SEARCHING", MyBTLEDevice.State.SEARCHING, device.getState())
+        assertTrue("Superseded stale STATE_DISCONNECTED must not clear isSearching", device.isSearching)
+
+        // Execute posted triggerGattConnect -> must open and attach freshGatt instead of no-oping on stale handle
+        assertEquals(1, postedQueue.size)
+        postedQueue.removeAt(0).run()
+        assertEquals(listOf("stale.disconnect", "stale.close", "fresh.connectGatt"), callOrder)
+        val gattField = MyBTLEDevice::class.java.getDeclaredField("mBluetoothGatt").apply { isAccessible = true }
+        assertTrue("Fresh GATT handle must be attached", gattField.get(device) === freshGatt)
+
+        // Late STATE_CONNECTED from a second superseded handle must be closed without mutating active state
+        val supersededConnected = mockk<BluetoothGatt>(relaxed = true)
+        device.setStateForTesting(MyBTLEDevice.State.DISCONNECTED)
+        device.setBluetoothGattForTesting(supersededConnected)
+        postedQueue.clear()
+        device.startSearching()
+        clearMocks(supersededConnected, answers = false, recordedCalls = true)
+        device.gattCallbackForTesting.onConnectionStateChange(
+            supersededConnected,
+            BluetoothGatt.GATT_SUCCESS,
+            BluetoothProfile.STATE_CONNECTED
+        )
+        verify(exactly = 1) { supersededConnected.close() }
+        assertEquals(MyBTLEDevice.State.SEARCHING, device.getState())
+    }
 }

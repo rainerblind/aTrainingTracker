@@ -6859,4 +6859,81 @@ class PolarOnlineStreamingBridgeTest {
         }
         verify(exactly = 0) { mockApi.stopStreaming(any(), PmdMeasurementType.PPI) }
     }
+
+    @Test
+    @Tst("TST-CON-052.4")
+    fun activeResearch_resetsEscalatedBackoffTo1sInWorkoutAndRestingModes_TST_CON_052_4() = runTest {
+        com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.clockMsProvider = { testScheduler.currentTime }
+        com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.setPeriodicResearchEnabled(context, true)
+        com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.setPeriodicResearchFinalPeriodSec(context, 60)
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:B7"
+        val polarId = "250FB701"
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar H10 $polarId", "Polar Electro", 90, true)
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = mac,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> mockApi },
+            searchTimeoutMsProvider = { 5_000L }
+        )
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar H10 $polarId", true)
+        try {
+            // Never-connected Polar bridge: startSearching() timeout still schedules 0 reconnect jobs
+            bridge.startSearching()
+            testScheduler.advanceTimeBy(5_001L)
+            testScheduler.runCurrent()
+            assertNull("Never-connected Polar bridge must schedule 0 reconnect jobs", bridge.getReconnectJobForTesting())
+
+            // Connect in session, then escalate backoff to 10s active-workout cap
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            for (stepMs in listOf(1_000L, 2_000L, 4_000L, 8_000L)) {
+                testScheduler.advanceTimeBy(stepMs + 1L)
+                testScheduler.runCurrent()
+                testScheduler.advanceTimeBy(5_001L)
+                testScheduler.runCurrent()
+            }
+            assertEquals(10_000L, bridge.getArmedReconnectDelayMsForTesting())
+            assertEquals(10_000L, bridge.getCurrentReconnectDelayMsForTesting())
+
+            // Explicit active startSearching() in TRACKING resets backoff to 1,000 ms; post-timeout retry arms at 1,000 ms
+            bridge.startSearching()
+            assertEquals(1_000L, bridge.getCurrentReconnectDelayMsForTesting())
+            testScheduler.advanceTimeBy(5_001L)
+            testScheduler.runCurrent()
+            assertEquals("Post-timeout Polar retry after startSearching() must arm at 1,000 ms", 1_000L, bridge.getArmedReconnectDelayMsForTesting())
+            assertEquals(2_000L, bridge.getCurrentReconnectDelayMsForTesting())
+
+            // Resting READY + live sensor UI: escalate backoff to 60,000 ms, then explicit startSearching() resets to 1,000 ms
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(true)
+            for (stepMs in listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 32_000L)) {
+                testScheduler.advanceTimeBy(stepMs + 1L)
+                testScheduler.runCurrent()
+                testScheduler.advanceTimeBy(5_001L)
+                testScheduler.runCurrent()
+            }
+            assertEquals(60_000L, bridge.getArmedReconnectDelayMsForTesting())
+            assertEquals(60_000L, bridge.getCurrentReconnectDelayMsForTesting())
+
+            bridge.startSearching()
+            assertEquals(1_000L, bridge.getCurrentReconnectDelayMsForTesting())
+            testScheduler.advanceTimeBy(5_001L)
+            testScheduler.runCurrent()
+            assertEquals("Resting post-timeout Polar retry after startSearching() must arm at 1,000 ms", 1_000L, bridge.getArmedReconnectDelayMsForTesting())
+            assertEquals(2_000L, bridge.getCurrentReconnectDelayMsForTesting())
+        } finally {
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(false)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.shutDown()
+        }
+    }
 }
