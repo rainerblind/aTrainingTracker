@@ -18,17 +18,42 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.splits
 
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
-import org.junit.Assert.*
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit tests verifying [LapSplitVisualizer] data model compliance and aesthetic constraints.
- * (REQ-UI-204, TST-UI-158 / ATT-1742)
+ * Unit and behavioral Compose UI tests verifying [LapSplitVisualizerCard] data model compliance,
+ * fastest-split rabbit badge rendering (zero hedgehog icon), expansion, and lap selection
+ * (`REQ-UI-204`, `TST-UI-158`, `REQ-UI-2829.3`, `ATT-10158`).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class LapSplitVisualizerTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private val context: Context
+        get() = ApplicationProvider.getApplicationContext()
 
     private fun createLap(
         lapNr: Long,
@@ -50,18 +75,51 @@ class LapSplitVisualizerTest {
     }
 
     @Test
-    fun testLapSplitVisualizerSource_containsRabbitAndNoHedgehog() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitVisualizerKt")
-        val methods = clazz.declaredMethods
-        val method = methods.find { it.name.startsWith("LapSplitVisualizerCard") && java.lang.reflect.Modifier.isPublic(it.modifiers) }
-        assertNotNull("LapSplitVisualizerCard composable must exist and be public", method)
+    @Tst("TST-UI-2829.3")
+    fun testLapSplitVisualizerCard_rendersRabbitBadgeExpandsAllLapsAndDispatchesLapClick() {
+        val laps = listOf(
+            createLap(1L, speedMps = 3.5),
+            createLap(2L, speedMps = 4.2),
+            createLap(3L, speedMps = 3.8),
+            createLap(4L, speedMps = 3.6)
+        )
+        val data = LapSplitCalculator.calculateSplitData(laps, BSportType.RUN)!!
+        val clickedLaps = mutableListOf<Long>()
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                LapSplitVisualizerCard(
+                    splitData = data,
+                    selectedLapNr = 2L,
+                    onLapClick = { clickedLaps.add(it) }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.aftermath_laps_splits_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription(context.getString(R.string.cd_fastest_split)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("🐇", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("🦔", substring = true).assertDoesNotExist()
+
+        // Initially collapsed to 3 laps; lap 4 hidden until "Show all" clicked
+        composeTestRule.onNodeWithText("Lap 4").assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.show_all_laps, 4)).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Lap 4").assertIsDisplayed()
+
+        // Clicking a split invokes onLapClick with its lapNr
+        composeTestRule.onNodeWithText("Lap 4").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(4L), clickedLaps)
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
     fun testVisualizerDataModel_identifiesBestSplitForBadge() {
         val laps = listOf(
             createLap(1L, speedMps = 3.5),
-            createLap(2L, speedMps = 4.2), // fastest
+            createLap(2L, speedMps = 4.2),
             createLap(3L, speedMps = 3.8)
         )
 
@@ -74,12 +132,12 @@ class LapSplitVisualizerTest {
         assertEquals(2L, bestSplit!!.lapNr)
         assertEquals(2L, data.fastestLapNr)
 
-        // Verify other splits are not fastest
         assertFalse(data.splits[0].isFastest)
         assertFalse(data.splits[2].isFastest)
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
     fun testVisualizerDataModel_columnarPropertiesPresent() {
         val laps = listOf(
             createLap(1L, speedMps = 3.0, distanceM = 1000.0, timeS = 333),
@@ -99,14 +157,21 @@ class LapSplitVisualizerTest {
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
     fun testVisualizerDataModel_customLapNamesPreserved() {
         val laps = listOf(
-            LapData(id = 1L, workoutId = 1L, lapNr = 1L, timeStart = "2026-10-01 10:00:00",
-                timeTotalS = 300, distanceTotalM = 1000.0, speedAverageMps = 3.33, name = "Warm-up", description = null),
-            LapData(id = 2L, workoutId = 1L, lapNr = 2L, timeStart = "2026-10-01 10:05:00",
-                timeTotalS = 240, distanceTotalM = 1000.0, speedAverageMps = 4.16, name = "Intervall 1", description = null),
-            LapData(id = 3L, workoutId = 1L, lapNr = 3L, timeStart = "2026-10-01 10:09:00",
-                timeTotalS = 360, distanceTotalM = 1000.0, speedAverageMps = 2.77, name = null, description = null)
+            LapData(
+                id = 1L, workoutId = 1L, lapNr = 1L, timeStart = "2026-10-01 10:00:00",
+                timeTotalS = 300, distanceTotalM = 1000.0, speedAverageMps = 3.33, name = "Warm-up", description = null
+            ),
+            LapData(
+                id = 2L, workoutId = 1L, lapNr = 2L, timeStart = "2026-10-01 10:05:00",
+                timeTotalS = 240, distanceTotalM = 1000.0, speedAverageMps = 4.16, name = "Intervall 1", description = null
+            ),
+            LapData(
+                id = 3L, workoutId = 1L, lapNr = 3L, timeStart = "2026-10-01 10:09:00",
+                timeTotalS = 360, distanceTotalM = 1000.0, speedAverageMps = 2.77, name = null, description = null
+            )
         )
 
         val data = LapSplitCalculator.calculateSplitData(laps, BSportType.RUN)
@@ -118,4 +183,3 @@ class LapSplitVisualizerTest {
         assertEquals("Lap 3", data.splits[2].displayName)
     }
 }
-

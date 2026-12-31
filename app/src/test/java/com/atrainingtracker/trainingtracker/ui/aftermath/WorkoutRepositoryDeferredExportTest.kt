@@ -30,6 +30,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator.HostController
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator.PostProcessingRequest
@@ -182,6 +183,7 @@ class WorkoutRepositoryDeferredExportTest {
     }
 
     @Test
+    @Tst("TST-UI-2829.2")
     fun testSaveWorkout_whenPostProcessingActive_persistsMetadataAndRpeFeelWhileDeferringExport_tstTrk091_2() = runTest(testDispatcher) {
         val blocker = CompletableDeferred<Unit>()
         WorkoutPostProcessingCoordinator.dispatcher = testDispatcher
@@ -232,6 +234,7 @@ class WorkoutRepositoryDeferredExportTest {
     }
 
     @Test
+    @Tst("TST-UI-2829.2")
     fun testSaveWorkout_whenPostProcessingInactive_triggersExportImmediately_tstTrk091_2() = runTest(testDispatcher) {
         val initial = sampleWorkout(id = 2415L, name = "After Finish", rpe = 6, feel = 4)
         seedAllWorkouts(initial)
@@ -245,6 +248,7 @@ class WorkoutRepositoryDeferredExportTest {
     }
 
     @Test
+    @Tst("TST-UI-2829.2")
     fun testLoadFreshWorkoutForExport_readsDirectSqliteCursorAndClosesCleanly_tstTrk091_2() = runTest(testDispatcher) {
         val mockCursor = mockk<Cursor>(relaxed = true)
         val expected = sampleWorkout(id = 2414L, name = "Fresh From DB", rpe = 7, feel = 4)
@@ -270,6 +274,7 @@ class WorkoutRepositoryDeferredExportTest {
     }
 
     @Test
+    @Tst("TST-UI-2829.2")
     fun testSaveWorkout_deferredExportPreservesSyncToHealthConnectTrueAndFalseOverrides_tstTrk091_2() = runTest(testDispatcher) {
         val gate1 = CompletableDeferred<Unit>()
         val gate2 = CompletableDeferred<Unit>()

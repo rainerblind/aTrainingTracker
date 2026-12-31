@@ -17,10 +17,20 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.periodlist
 
 import android.app.Application
 import android.util.Log
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import io.mockk.*
@@ -33,14 +43,23 @@ import kotlinx.coroutines.test.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit tests for PeriodsViewModel sport type filtering and multi-sport projections.
- * Verifies REQ-PER-022 and TST-PER-028 (ATT-4770).
+ * Unit and Compose UI decoupling tests for PeriodsViewModel sport type filtering and multi-sport projections.
+ * Verifies REQ-PER-022, TST-PER-028, and REQ-UI-2829.3 (`ATT-4770`, `ATT-10158`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class PeriodsViewModelTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     private val testDispatcher = StandardTestDispatcher()
     private lateinit var mockApplication: Application
@@ -644,21 +663,36 @@ class PeriodsViewModelTest {
      * PeriodsTabsScreen contains zero HRV trend composables.
      */
     @Test
+    @Tst("TST-UI-2829.3")
     fun testPeriodsCleanDecoupling_hasNoHrvDependencies() {
         val viewModel = createViewModel()
         assertNotNull(viewModel)
 
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsTabsScreenKt")
-        assertNotNull(clazz)
-        val methodNames = clazz.declaredMethods.map { it.name }
-        assertFalse(
-            "PeriodsTabsScreen must not reference HrvReadinessTrendCard (REQ-UI-513.3)",
-            methodNames.any { it.contains("HrvReadinessTrendCard") }
-        )
-        assertFalse(
-            "PeriodsTabsScreen must not reference HrvTrendSeries (REQ-UI-513.3)",
-            methodNames.any { it.contains("HrvTrendSeries") }
-        )
+        val appContext = ApplicationProvider.getApplicationContext<Application>()
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                val tabs = listOf("Weeks", "Months")
+                val pagerState = rememberPagerState(pageCount = { tabs.size })
+                val listStates = List(tabs.size) { rememberLazyListState() }
+                PeriodsTabsScreen(
+                    groupedPeriods = listOf(emptyList(), emptyList()),
+                    tabs = tabs,
+                    pagerState = pagerState,
+                    listStates = listStates,
+                    isPlayServiceAvailable = false,
+                    onHeaderClick = {},
+                    onMapClick = { _, _ -> },
+                    onSportClick = { _, _ -> },
+                    onLongestWorkoutClick = { _, _, _ -> }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(appContext.getString(R.string.workout_periods__periods))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hrv_readiness_trend_title").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("hrv_readiness_trend_canvas").assertDoesNotExist()
     }
 
     /**

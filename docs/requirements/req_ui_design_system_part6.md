@@ -1,16 +1,16 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.99  
+**Version**: 1.0.101  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
 **Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 72
+**Total Requirements**: 73
 
 ---
 
@@ -2236,6 +2236,29 @@
   3. *Root Reason for Existing Formulation*: `ThemeColorCentralizationAuditTest` requires all `Color(0x...)` literals to live in `Color.kt` and forbids darkened Z1–Z6 stroke variants (`ATT-10831`); organic UI growth accumulated >550 LoC files, legacy source-grep/reflection tests predating `REQ-PRO-132`, and 385 Detekt baseline entries.
   4. *Preservation of Core Invariants*: Preserves all `Color(0x...)` literals in `Color.kt`, canonical `TTColor.Zone1..Zone6` (`ATT-10831`), all public `TTColor`/composable signatures, zero SQLite migrations, and zero `strings*.xml` edits.
 
+### REQ-UI-2829: Behavioral Compose UI & Deterministic Sync Modernization for 21 `ui/aftermath/` Test Suites (`ATT-10158`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2829`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `EditWorkoutClassificationLayoutContractTest.kt`, `EditWorkoutHealthConnectSyncTest.kt`, `WorkoutRepositoryDeferredExportTest.kt`, `EditWorkoutFieldsLayoutTest.kt`, `EditWorkoutLayoutContractTest.kt`, `HrvReadinessTrendCardTest.kt`, `PeriodsViewModelTest.kt`, `ActiveFilterChipsRowTest.kt`, `WorkoutFilterBottomSheetClusterRemovalTest.kt`, `WorkoutFilterBottomSheetLocationStartsTest.kt`, `WorkoutSummariesTabbedScreenTest.kt`, `WorkoutSummaryClickContractTest.kt`, `WorkoutSummaryDynamicOrderContractTest.kt`, `WorkoutSummaryZoneDisplayModeTest.kt`, `CropWorkoutScreenContractTest.kt`, `WorkoutHeaderRaceBadgeVisualContractTest.kt`, `WorkoutHeaderSourceBadgeVisualContractTest.kt`, `PhotoThumbnailSizeTest.kt`, `LapSplitVisualizerTest.kt`, `WorkoutPhotoUiContractTest.kt`, `WorkoutRpeFeelTest.kt`, `app/source-reading-baseline.txt`, `app/ui-reflection-baseline.txt`, `app/tst-annotation-baseline.txt`
+- **Localization Parity**: `N/A - 0 new or modified UI strings`
+- **Rationale**: Dual-vendor code review `ATT-10090` (*G-09* Slice 1 of 3, `ATT-10158` under Epic `ATT-6033`) identified `EditWorkoutClassificationLayoutContractTest.kt` reading `EditWorkoutScreen.kt` source text (`§5.4`), `EditWorkoutHealthConnectSyncTest.kt` using flaky `delay(150)` wall-clock waits, missing `@Tst` coverage on `WorkoutRepositoryDeferredExportTest.kt` (whose `Thread.sleep` calls were replaced in `ATT-10286`), and `18` `ui/aftermath/` reflection-only `Class.forName("...Kt")` UI tests lacking behavioral Compose UI verification (`REQ-PRO-132`).
+- **Description**:
+  1. *EditWorkout Source-Text Grep Remediation (`REQ-UI-2829.1`)*: `EditWorkoutClassificationLayoutContractTest` SHALL verify classification tag tiles, grouped Strava/Health Connect sync card semantics, disabled Strava state, and ViewModel sync delegation through rendered Compose UI semantics instead of reading production source files.
+  2. *Deterministic Repository Sync Verification (`REQ-UI-2829.2`)*: `EditWorkoutHealthConnectSyncTest` and `WorkoutRepositoryDeferredExportTest` SHALL synchronize asynchronous workout save and export assertions deterministically without wall-clock sleeps or fixed timed delays.
+  3. *Behavioral Compose UI Modernization of 18 `ui/aftermath/` Suites (`REQ-UI-2829.3`)*: The 18 legacy `ui/aftermath/` test suites across `editworkout/`, `periodlist/`, `workoutlist/`, `crop/`, `header/`, `photos/`, `splits/`, and root `aftermath/` SHALL execute genuine rendered Compose UI behavioral assertions covering layout visibility, state transitions, and user interactions without `*Kt` reflection-only stubs.
+  4. *Baseline Ratchets & Test Traceability (`REQ-UI-2829.4`)*: All 21 remediated test suites SHALL carry `@Tst` annotations and strictly reduce legacy source-reading, UI-reflection, and untagged-test baselines with zero new regressions.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `EditWorkoutClassificationLayoutContractTest`, `EditWorkoutHealthConnectSyncTest`, `WorkoutRepositoryDeferredExportTest`, and the 18 modernized `ui/aftermath/` test suites, *When* executed under `:app:testDebugUnitTest`, *Then* all suites pass 100% using behavioral Compose UI and deterministic coroutine/latch synchronization with zero `File.readText()`, zero `Thread.sleep`/`delay(150)` waits, and zero `*Kt` reflection-only stubs.
+  • *Given* updated `app/source-reading-baseline.txt`, `app/ui-reflection-baseline.txt`, and `app/tst-annotation-baseline.txt`, *When* `SourceTextReadingAuditContractTest`, `UiReflectionOnlyTestAuditContractTest`, and `StaticTestHygieneContractTest` run, *Then* all three audit contracts pass with strictly decreased baselines.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-PRO-049`, `REQ-PRO-132`, `REQ-PRO-175`, `REQ-REV-013`, `REQ-REV-014`, and `REQ-TRK-091.2`.
+  2. *Historical Origin & Commit Trace*: `REQ-PRO-049` (`ATT-6186`) introduced `Class.forName("...Kt")` replacements for source greps; `ATT-8198` (`REQ-PRO-132`) introduced `app/ui-reflection-baseline.txt`; `ATT-10286` (`3a1a204e`) already removed the 3 `Thread.sleep(200)` calls in `WorkoutRepositoryDeferredExportTest.kt`.
+  3. *Root Reason for Existing Formulation*: Preserved legacy existence/grep checks until behavioral `createComposeRule()` UI suites replaced them, and `EditWorkoutHealthConnectSyncTest` relied on `delay(150)` before `ExportManager` capture.
+  4. *Preservation of Core Invariants*: All existing pure math, domain, 9-locale `LocalizationTestCache`, and non-`*Kt` excision assertions (`WorkoutSummariesListFragment`) remain intact; remaining 12 `ui/aftermath/` reflection entries stay untouched for `ATT-11036`.
+
 ---
 
 ## 5. Retired & Superseded Requirements (Traceability Archive)
@@ -2341,3 +2364,5 @@
 | `1.0.97` | 2026-12-28 | Lane 3 Author (`ATT-10272`, `--as agent1`) | `ATT-10272` | Added and verified `REQ-UI-2827` (`.1`–`.4`, symmetric with `TST-UI-2827` `v1.0.122`) for `ATT-10176` `G-12`..`G-14`: relocated `SportingJourneyRepository` (`522` LoC) to `repositories/` behind `SportingJourneyDataPorts` (`273` LoC) & `SportingJourneySummaryQueries` (`684` LoC; `BASELINE_ALLOWED_UI_DB_CALLERS` `16 -> 15`), decomposed `>= 930 LoC` monoliths (`SportingJourneyPhysiologySection`/`TrendChart`, `SportingJourneyCardRenderer`/`CanvasSections`, `SportingJourneyRhythmChart`/`Canvas`, `WheelCircumferenceHistoryChart`/`ChartMath`), hoisted per-frame Compose `Canvas` allocations across 7 chart/radar files, removed dead `EquipmentSensorMatrixScreen`/`MatrixSectionHeader`, unused `allSensors` subscription, and 6 unused `EquipmentViewModel` APIs (`§1.12`), modernized all 9 `§5.4`/`REQ-PRO-132` UI tests + added `WheelSensorGuidanceDialog`/`BikeTypeSelector` behavioral tests & `@Tst` coverage (`source-reading` `68 -> 62`, `ui-reflection` `108 -> 105`, `tst-annotation` `951 -> 937`), burned down all `154` slice Detekt baseline entries (`6,285 -> 6,131`, `:app:detekt` `0` weighted issues, `0` Kotlin compiler warnings on modified production files), and verified `6` live `emulator-5554` `en`/`de` PNGs via `read_file` (`CRASH_COUNT=0`). |
 | `1.0.98` | 2026-12-28 | Lane 2 Author (`ATT-10262`, `--as agent1`) | `ATT-10262` | Added `[Planned]` `REQ-UI-2828` (`.1`–`.4`, linked to `TST-UI-2828` `v1.0.123`) for `ATT-10178` `G-14`..`G-17` `ui/components`, `common` & `shell` monolith decomposition (preserving `Color(0x...)` centralization & canonical `TTColor.Zone1..Zone6`), immutable `WorkoutHeaderData`, hoisted `MmpDensityHeatmapRenderer`, consolidated `LapPreviewCard` + `LocalMetricFormatter`, `DescriptionData.kt` rename, 5 dead-symbol excisions & `@JvmStatic`, preview hygiene, `§5.4`/`REQ-PRO-132`/`@Tst` test modernization + new sheet/util suites, and `385`-entry Detekt burn-down (`0` `strings*.xml` edits; `Rule 8.7`: net-new extracted `.kt` filenames grounded in Stage 4/5). |
 | `1.0.99` | 2026-12-28 | Lane 2 Author (`ATT-10262`, `--as agent1`) | `ATT-10262` | Promoted `REQ-UI-2828` (`.1`–`.4`, symmetric with `TST-UI-2828` `v1.0.124`) to `[Verified]` and grounded extracted modules (`TelemetryGraphColor.kt` `97`, `ThemeColorPalettes.kt` `465`, `ATrainingTrackerNavGraph.kt` `761`, `ATrainingTrackerDialogsOverlay.kt` `463`, `WorkoutHeaderActionBar.kt` `485`, `WorkoutHeaderPreviews.kt` `249`, `LapEditFormControls.kt` `386`, `LapEditMapSection.kt` `306`, `LapPreviewCard.kt` `141`, `StravaActivityRowsAndBadges.kt` `315`, `WorkoutLapsHelper.kt` `163`, `AppNavigationDrawerModels.kt` `251`, `MetricLayout.kt`, `SplitPaneMath.kt`, `GlobalTelemetryZoomToolbarDefaults.kt`, `OnboardingStep.kt`, `WorkoutDiagnosticTestTags.kt`, `DescriptionData.kt`): `642/642` targeted PlayDebug unit/Compose/contract tests PASS, `:app:detekt` `0` weighted issues (`app/detekt-baseline.xml` `6,131 -> 5,746` `-385`), `ui-reflection-baseline.txt` `110 -> 99` (`-11`), `source-reading-baseline.txt` `58 -> 26` (`-32`), `tst-annotation-baseline.txt` `935 -> 849` (`-86`), `check_static_analysis_baselines.py --require-pmd` PASS, and `5` compressed `en`/`de` `Rule 8.5` PNGs visually verified via `read_file` (with `MetricItem.kt` single-line ellipsis fix for `de` `Geschwindigkeit`). |
+| `1.0.100` | 2026-12-31 | Lane 2 Author (`ATT-10158`, `--as agent1`) | `ATT-10158` | Added `[Planned]` `REQ-UI-2829` (`.1`–`.4`, linked to `TST-UI-2829` `v1.0.125`) for `ui/aftermath/` Part 1 behavioral Compose UI & deterministic sync modernization (`EditWorkoutClassificationLayoutContractTest` off `readText()`, `EditWorkoutHealthConnectSyncTest` off `delay(150)`, `WorkoutRepositoryDeferredExportTest` `@Tst`, and 18 `Class.forName("...Kt")` stubs migrated to `v2.createComposeRule()`). |
+| `1.0.101` | 2026-12-31 | Lane 2 Author (`ATT-10158`, `--as agent1`) | `ATT-10158` | Promoted `REQ-UI-2829` (`.1`–`.4`, symmetric with `TST-UI-2829` `v1.0.126`) to `[Verified]`: `94/94` targeted PlayDebug unit/Compose/audit tests PASS (`80/80` across all `21` modernized `ui/aftermath/` suites + `UiReflectionOnlyTestAuditContractTest` `7/7` + `StaticTestHygieneContractTest` `7/7`; `0` fail/err/skip), `0` Kotlin compiler warnings across all `21` touched files, `source-reading-baseline.txt` `30 -> 29` (`-1`), `ui-reflection-baseline.txt` `102 -> 84` (`-18`), `tst-annotation-baseline.txt` `851 -> 831` (`-20`), `0` `app/src/main/` or `strings*.xml` edits. |

@@ -24,37 +24,47 @@ import androidx.compose.material.icons.filled.SentimentNeutral
 import androidx.compose.material.icons.filled.SentimentSatisfied
 import androidx.compose.material.icons.filled.SentimentVeryDissatisfied
 import androidx.compose.material.icons.filled.SentimentVerySatisfied
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDateTime
 
 /**
- * Unit tests verifying REQ-WKO-035 through REQ-WKO-039 (TST-WKO-035 through TST-WKO-039)
- * and REQ-UI-529 (TST-UI-529).
+ * Unit and behavioral Compose UI tests verifying REQ-WKO-035 through REQ-WKO-039
+ * (TST-WKO-035 through TST-WKO-039), REQ-UI-529 (TST-UI-529), and REQ-UI-2829.3 (`ATT-10158`).
  */
-@Suppress("UnusedPrivateProperty", "MaxLineLength")
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
 class WorkoutRpeFeelTest {
 
-    private val projectRoot: File by lazy {
-        var dir = File(System.getProperty("user.dir") ?: ".")
-        while (!File(dir, "app").exists() && dir.parentFile != null) {
-            dir = dir.parentFile!!
-        }
-        dir
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-    // --- TST-WKO-035: Database schema & constants ---
     @Test
+    @Tst("TST-UI-2829.3")
     fun testDbVersionAndColumnConstants() {
         assertTrue(
             "DB_VERSION must be >= 30 (currently ${WorkoutSummariesDbHelper.DB_VERSION})",
@@ -64,8 +74,8 @@ class WorkoutRpeFeelTest {
         assertEquals("Column constant FEEL must be 'feel'", "feel", WorkoutSummaries.FEEL)
     }
 
-    // --- TST-WKO-036: RPE & Feel Anchors and Emojis ---
     @Test
+    @Tst("TST-UI-2829.3")
     fun testRpeAnchors_coverFullBorgScale1To10() {
         val expectedAnchors = mapOf(
             1 to R.string.rpe_anchor_1,
@@ -85,14 +95,9 @@ class WorkoutRpeFeelTest {
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
     fun testFeelEmojisAndAnchors_coverScale1To5() {
-        val expectedEmojis = mapOf(
-            1 to "😫",
-            2 to "😕",
-            3 to "😐",
-            4 to "🙂",
-            5 to "🤩"
-        )
+        val expectedEmojis = mapOf(1 to "😫", 2 to "😕", 3 to "😐", 4 to "🙂", 5 to "🤩")
         val expectedAnchors = mapOf(
             1 to R.string.feel_anchor_1,
             2 to R.string.feel_anchor_2,
@@ -119,6 +124,7 @@ class WorkoutRpeFeelTest {
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
     fun testTestTagsConstants() {
         assertEquals("workout_rpe_feel_section", WorkoutRpeFeelTestTags.SECTION)
         assertEquals("workout_rpe_badge", WorkoutRpeFeelTestTags.RPE_BADGE)
@@ -130,8 +136,8 @@ class WorkoutRpeFeelTest {
         assertEquals("workout_feel_clear", WorkoutRpeFeelTestTags.FEEL_CLEAR)
     }
 
-    // --- TST-WKO-037: Reorderable section defaults & tab configuration ---
     @Test
+    @Tst("TST-UI-2829.3")
     fun testSectionTypeOrderingDefaults() {
         assertEquals("RPE_AND_FEEL must be index 0 of DEFAULT_ORDER", WorkoutSectionType.RPE_AND_FEEL, WorkoutSectionType.DEFAULT_ORDER[0])
 
@@ -148,11 +154,11 @@ class WorkoutRpeFeelTest {
             workoutName = "Test Workout",
             sportId = 1L,
             sportName = "Running",
-            bSportType = com.atrainingtracker.banalservice.BSportType.RUN,
+            bSportType = BSportType.RUN,
             startTimeS = 1700000000L,
             formattedDate = "2023-11-14",
             formattedTime = "10:00",
-            localDateTime = java.time.LocalDateTime.now(),
+            localDateTime = LocalDateTime.of(2023, 11, 14, 10, 0),
             equipmentName = null,
             equipmentId = -1L,
             commute = false,
@@ -180,6 +186,7 @@ class WorkoutRpeFeelTest {
     }
 
     @Test
+    @Tst("TST-UI-2829.3")
     fun testSectionAvailability_hasRpeAndFeel() {
         val withRpe = createTestWorkout(rpe = 5)
         val withFeel = createTestWorkout(feel = 3)
@@ -221,26 +228,19 @@ class WorkoutRpeFeelTest {
         assertTrue("hasRpeAndFeel should be false when neither is set", !availNeither.hasRpeAndFeel)
     }
 
-    // --- TST-WKO-038: Foster Session-RPE score calculation ---
     @Test
+    @Tst("TST-UI-2829.3")
     fun testSessionRpeCalculation() {
-        // 60 minutes at RPE 7 = 420.0
-        val srpe = PowerPhysiologyCalculator.calculateSessionRpe(7, 3600.0)
-        assertEquals(420.0, srpe, 1e-4)
-
-        // 45 minutes at RPE 4 = 180.0
-        val srpe2 = PowerPhysiologyCalculator.calculateSessionRpe(4, 2700.0)
-        assertEquals(180.0, srpe2, 1e-4)
-
-        // Invalid durations or out-of-range scores return 0.0
+        assertEquals(420.0, PowerPhysiologyCalculator.calculateSessionRpe(7, 3600.0), 1e-4)
+        assertEquals(180.0, PowerPhysiologyCalculator.calculateSessionRpe(4, 2700.0), 1e-4)
         assertEquals(0.0, PowerPhysiologyCalculator.calculateSessionRpe(5, 0.0), 1e-4)
         assertEquals(0.0, PowerPhysiologyCalculator.calculateSessionRpe(5, -100.0), 1e-4)
         assertEquals(0.0, PowerPhysiologyCalculator.calculateSessionRpe(0, 3600.0), 1e-4)
         assertEquals(0.0, PowerPhysiologyCalculator.calculateSessionRpe(11, 3600.0), 1e-4)
     }
 
-    // --- TST-WKO-039: Tier 4 Session-RPE fallback in PMC training load ---
     @Test
+    @Tst("TST-UI-2829.3")
     fun testTier4TrainingLoadFallback() {
         val sampleWithRpe = WorkoutTrainingLoadSample(
             timestampMs = 1_700_000_000_000L,
@@ -251,11 +251,8 @@ class WorkoutRpeFeelTest {
             avgHrBpm = null,
             rpe = 6
         )
-        // 1h @ RPE 6 -> 70.0 TSS (TSS-normalized per REQ-WKO-039.2, ATT-9360)
-        val resolvedLoad = PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(sampleWithRpe)
-        assertEquals(70.0, resolvedLoad, 1e-4)
+        assertEquals(70.0, PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(sampleWithRpe), 1e-4)
 
-        // When power is available, power TSS takes precedence
         val sampleWithPowerAndRpe = WorkoutTrainingLoadSample(
             timestampMs = 1_700_000_000_000L,
             activeTimeSeconds = 3600,
@@ -265,66 +262,78 @@ class WorkoutRpeFeelTest {
             avgHrBpm = null,
             rpe = 6
         )
-        val resolvedPowerLoad = PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(sampleWithPowerAndRpe, ftpWatts = 250.0)
-        assertEquals(75.0, resolvedPowerLoad, 1e-4)
+        assertEquals(75.0, PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(sampleWithPowerAndRpe, ftpWatts = 250.0), 1e-4)
     }
 
-    // --- TST-UI-529.1: Full 7-Zone Physiological Color Mapping (REQ-UI-529.1) ---
     @Test
+    @Tst("TST-UI-2829.3")
     fun testRpeColor_mapsToAll7Zones() {
-        // 1, 2 -> Zone1 (Chartreuse / Active Recovery)
         assertEquals("RPE 1 must map to Zone1", TTColor.Zone1, TTColor.rpeColor(1))
         assertEquals("RPE 2 must map to Zone1", TTColor.Zone1, TTColor.rpeColor(2))
-
-        // 3, 4 -> Zone2 (Green / Endurance)
         assertEquals("RPE 3 must map to Zone2", TTColor.Zone2, TTColor.rpeColor(3))
         assertEquals("RPE 4 must map to Zone2", TTColor.Zone2, TTColor.rpeColor(4))
-
-        // 5, 6 -> Zone3 (Orange / Tempo / Sweet Spot)
         assertEquals("RPE 5 must map to Zone3", TTColor.Zone3, TTColor.rpeColor(5))
         assertEquals("RPE 6 must map to Zone3", TTColor.Zone3, TTColor.rpeColor(6))
-
-        // 7 -> Zone4 (Red / Threshold)
         assertEquals("RPE 7 must map to Zone4", TTColor.Zone4, TTColor.rpeColor(7))
-
-        // 8 -> Zone5 (Dark Violet / VO2max)
         assertEquals("RPE 8 must map to Zone5", TTColor.Zone5, TTColor.rpeColor(8))
-
-        // 9 -> Zone6 (Warm Earthy Brown / Anaerobic Capacity)
         assertEquals("RPE 9 must map to Zone6", TTColor.Zone6, TTColor.rpeColor(9))
-
-        // 10 -> Zone7 (Pure Black / Neuromuscular / Max)
         assertEquals("RPE 10 must map to Zone7", TTColor.Zone7, TTColor.rpeColor(10))
-
-        // Boundary clamping: <= 0 clamps to Zone1, >= 11 clamps to Zone7
         assertEquals("RPE 0 must clamp to Zone1", TTColor.Zone1, TTColor.rpeColor(0))
         assertEquals("RPE -5 must clamp to Zone1", TTColor.Zone1, TTColor.rpeColor(-5))
         assertEquals("RPE 11 must clamp to Zone7", TTColor.Zone7, TTColor.rpeColor(11))
         assertEquals("RPE 99 must clamp to Zone7", TTColor.Zone7, TTColor.rpeColor(99))
     }
 
-    // --- TST-UI-529.2: Dark Theme High-Contrast Accessibility for RPE 10 / Zone 7 (REQ-UI-529.2) ---
     @Test
-    fun testRpeColor_zone7DarkThemeContrast() {
-        // Zone 7 is Pure Black (0xFF000000)
+    @Tst("TST-UI-2829.3")
+    fun testRpeColor_zone7DarkThemeContrastAndSectionRendering() {
         assertEquals(0.0, TTColor.relativeLuminance(TTColor.Zone7), 1e-4)
-
-        // Verify contrast between Pure Black and dark theme background (#121214) is insufficient (1.04:1)
-        val darkSurfaceLuminance = TTColor.relativeLuminance(androidx.compose.ui.graphics.Color(0xFF121214))
+        val darkSurfaceLuminance = TTColor.relativeLuminance(Color(0xFF121214))
         val rawContrastRatio = (darkSurfaceLuminance + 0.05) / (0.0 + 0.05)
         assertTrue("Raw contrast against dark surface is insufficient (< 3.0:1)", rawContrastRatio < 3.0)
 
-        // Contract verification: WorkoutRpeFeelSectionKt composable and test tags must exist
-        val sectionClass = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRpeFeelSectionKt")
-        val composableMethod = sectionClass.declaredMethods.firstOrNull { it.name.startsWith("WorkoutRpeFeelSection") }
-        assertNotNull("WorkoutRpeFeelSection composable must exist", composableMethod)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                WorkoutRpeFeelSection(
+                    rpe = 10,
+                    feel = 5,
+                    activeTimeSec = 3600L
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(WorkoutRpeFeelTestTags.SECTION).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(WorkoutRpeFeelTestTags.RPE_BADGE).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(WorkoutRpeFeelTestTags.FEEL_BADGE).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(WorkoutRpeFeelTestTags.SRPE_BADGE).assertIsDisplayed()
     }
 
-    // --- TST-UI-529.5: Dedicated Non-Wrapping, Non-Occluding Dynamic RPE Header (REQ-UI-529.5) ---
     @Test
-    fun testRpeEditor_dedicatedFullWidthHeaderLayout() {
-        assertEquals("workout_rpe_clear", WorkoutRpeFeelTestTags.RPE_CLEAR)
-        assertEquals("workout_rpe_slider", WorkoutRpeFeelTestTags.RPE_SLIDER)
-        assertEquals("workout_rpe_badge", WorkoutRpeFeelTestTags.RPE_BADGE)
+    @Tst("TST-UI-2829.3")
+    fun testRpeEditor_dedicatedFullWidthHeaderLayoutAndClearActions() {
+        var currentRpe by mutableStateOf<Int?>(7)
+        var currentFeel by mutableStateOf<Int?>(4)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                RpeFeelEditorControls(
+                    rpe = currentRpe,
+                    feel = currentFeel,
+                    onRpeChange = { currentRpe = it },
+                    onFeelChange = { currentFeel = it }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(WorkoutRpeFeelTestTags.EDITOR).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(WorkoutRpeFeelTestTags.RPE_SLIDER).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(WorkoutRpeFeelTestTags.RPE_CLEAR).performClick()
+        composeTestRule.onNodeWithTag(WorkoutRpeFeelTestTags.FEEL_CLEAR).performClick()
+        composeTestRule.waitForIdle()
+
+        assertNull(currentRpe)
+        assertNull(currentFeel)
     }
 }

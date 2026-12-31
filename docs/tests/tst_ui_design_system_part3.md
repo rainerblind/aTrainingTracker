@@ -1,16 +1,16 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.124  
+**Version**: 1.0.126  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
 **Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 124
+**Total Tests**: 125
 
 ---
 
@@ -2288,6 +2288,15 @@
   3. *`§5.4`/`REQ-PRO-132` Behavioral UI Test Modernization, Untested Sheet/Util Coverage & `@Tst` Ratchet (`TST-UI-2828.3`)*: Verified `32` modernized behavioral Compose/unit tests (`SourceTextReadingAuditContractTest` `58 -> 26`, `-32`), `11` modernized reflection-only suites (`UiReflectionOnlyTestAuditContractTest` `110 -> 99`, `-11`, `0` slice entries left), `7` new behavioral/unit suites (`LapEditBottomSheetTest`, `RichStatsSheetTest`, `PowerHrDynamicsInfoDialogTest`, `RemovableFilterChipTest`, `DescriptionDataTest`, `SingleLiveEventTest`, `MmpDensityHeatmapRendererTest`) + `Att10262VisualEvidenceScreenshotTest`, and `@Tst(...)` annotations across all `86` slice test files (`StaticTestHygieneContractTest` `935 -> 849`, `-86`, `0` unannotated slice files left).
   4. *`385`-Entry Slice Detekt Burn-Down (`TST-UI-2828.4`)*: Verified `:app:detekt` passes with `0` weighted issues (`app/detekt-baseline.xml` `6,131 -> 5,746`, `-385` pure deletions, `0` additions), `check_static_analysis_baselines.py --require-pmd --base-ref sprint/2026-12-28_02_Spät` PASS, and `642/642` targeted PlayDebug unit/Compose/contract tests PASS (`0` failures).
 
+### TST-UI-2829: **Behavioral Compose UI & Deterministic Sync Modernization Suite for 21 `ui/aftermath/` Test Files (`ATT-10158`)** [Verified]
+- **Verifies**: `REQ-UI-2829` (`REQ-UI-2829.1`–`.4`)
+- **Type**: Unit
+- **Test Cases**:
+  1. *`EditWorkoutClassificationLayoutContractTest` Behavioral Compose Remediation (`TST-UI-2829.1`)*: Render `EditWorkoutScreen` via `@RunWith(RobolectricTestRunner::class)` + `v2.createComposeRule()`, verifying equal-width classification toggle tiles with `Role.Checkbox` semantics, `42.dp` minimum touch height, `indoor_short` label, grouped Strava + Health Connect sync card, disabled Strava state when mapping is unavailable, and `viewModel.updateSyncToHealthConnect(...)` dispatch without `File.readText()`. Tag `@Tst("TST-UI-2829.1")`.
+  2. *Deterministic Repository Sync Verification (`TST-UI-2829.2`)*: Replace hardcoded `delay(150)` in `EditWorkoutHealthConnectSyncTest#testWorkoutRepository_preservesSyncToHealthConnectOnSave` with deterministic `StandardTestDispatcher` + `runTest` + `CompletableDeferred` synchronization on `ExportManager.exportWorkout`, and tag `WorkoutRepositoryDeferredExportTest` (`advanceUntilIdle()` already migrated in `ATT-10286`) with `@Tst("TST-UI-2829.2")`.
+  3. *18 `ui/aftermath/` Reflection-Stub Migrations (`TST-UI-2829.3`)*: Migrate `EditWorkoutFieldsLayoutTest`, `EditWorkoutLayoutContractTest`, `HrvReadinessTrendCardTest`, `PeriodsViewModelTest`, `ActiveFilterChipsRowTest`, `WorkoutFilterBottomSheetClusterRemovalTest`, `WorkoutFilterBottomSheetLocationStartsTest`, `WorkoutSummariesTabbedScreenTest`, `WorkoutSummaryClickContractTest`, `WorkoutSummaryDynamicOrderContractTest`, `WorkoutSummaryZoneDisplayModeTest`, `CropWorkoutScreenContractTest`, `WorkoutHeaderRaceBadgeVisualContractTest`, `WorkoutHeaderSourceBadgeVisualContractTest`, `PhotoThumbnailSizeTest`, `LapSplitVisualizerTest`, `WorkoutPhotoUiContractTest`, and `WorkoutRpeFeelTest` to genuine Robolectric `v2.createComposeRule()` behavioral assertions carrying `@Tst("TST-UI-2829.3")` with zero `Class.forName("...Kt")` stubs.
+  4. *Baseline Ratchets & Audit Contract Verification (`TST-UI-2829.4`)*: Execute `SourceTextReadingAuditContractTest` (`app/source-reading-baseline.txt` `-1`), `UiReflectionOnlyTestAuditContractTest` (`app/ui-reflection-baseline.txt` `-18`), and `StaticTestHygieneContractTest` (`app/tst-annotation-baseline.txt` burned down for all newly `@Tst`-annotated files) alongside all 21 suites (`@Tst("TST-UI-2829.4")`).
+
 ---
 
 ## Change History
@@ -2412,3 +2421,5 @@
 | `1.0.122` | 2026-12-28 | Lane 3 Author (`ATT-10272`, `--as agent1`) | `ATT-10272` | Added and verified `TST-UI-2827` (`.1`–`.4`, symmetric with `REQ-UI-2827` `v1.0.97`): `525/525` targeted PlayDebug unit/Compose/contract tests PASS across `ui.sportingjourney.*`, `ui.equipment.*`, `repositories.*`, `AthleteProfileViewModelPmcDeletionTest`, `ArchitectureConformanceContractTest` (`UI->DB` `16 -> 15`), `SourceTextReadingAuditContractTest` (`68 -> 62`), `UiReflectionOnlyTestAuditContractTest` (`108 -> 105`), `StaticTestHygieneContractTest` (`951 -> 937`), and `ThemeColorCentralizationAuditTest`; `:app:detekt` `0` weighted issues (`app/detekt-baseline.xml` `6,285 -> 6,131`, `-154` pure deletions) & `check_static_analysis_baselines.py --require-pmd` PASS; `0` Kotlin compiler warnings on modified production files; `6` compressed live `emulator-5554` `en`/`de` PNGs inspected via `read_file` with `CRASH_COUNT=0`; SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10272/`. |
 | `1.0.123` | 2026-12-28 | Lane 2 Author (`ATT-10262`, `--as agent1`) | `ATT-10262` | Added `[Planned]` `TST-UI-2828` (`.1`–`.4`, symmetric with `REQ-UI-2828` `v1.0.98`) covering monolith decomposition & `Color.kt` hex-token/canonical-zone preservation, immutable `WorkoutHeaderData`, hoisted `MmpDensityHeatmapRenderer`, consolidated `LapPreviewCard`, `DescriptionData.kt` rename, 5 dead-symbol excisions & `@JvmStatic`, preview hygiene, `§5.4`/`REQ-PRO-132`/`@Tst` test modernization + new sheet/util suites, `385`-entry Detekt burn-down, and `en`/`de` `Rule 8.5` visual verification. |
 | `1.0.124` | 2026-12-28 | Lane 2 Author (`ATT-10262`, `--as agent1`) | `ATT-10262` | Promoted `TST-UI-2828` (`.1`–`.4`, symmetric with `REQ-UI-2828` `v1.0.99`) to `[Verified]`: `642/642` targeted PlayDebug unit/Compose/contract tests PASS (`0` fail/err/skip), `:app:detekt` `0` weighted issues (`app/detekt-baseline.xml` `6,131 -> 5,746` `-385`), `ui-reflection-baseline.txt` `110 -> 99` (`-11`), `source-reading-baseline.txt` `58 -> 26` (`-32`), `tst-annotation-baseline.txt` `935 -> 849` (`-86`), `check_static_analysis_baselines.py --require-pmd` PASS, and `5` compressed `en`/`de` `Rule 8.5` PNGs visually verified via `read_file`. |
+| `1.0.125` | 2026-12-31 | Lane 2 Author (`ATT-10158`, `--as agent1`) | `ATT-10158` | Added `[Planned]` `TST-UI-2829` (`.1`–`.4`, symmetric with `REQ-UI-2829` `v1.0.100`) covering behavioral `v2.createComposeRule()` remediation of `EditWorkoutClassificationLayoutContractTest` and 18 `ui/aftermath/` reflection-only UI stubs, deterministic latch sync in `EditWorkoutHealthConnectSyncTest`, `@Tst` coverage on `WorkoutRepositoryDeferredExportTest`, and baseline ratchets (`source-reading-baseline.txt`, `ui-reflection-baseline.txt`, `tst-annotation-baseline.txt`). |
+| `1.0.126` | 2026-12-31 | Lane 2 Author (`ATT-10158`, `--as agent1`) | `ATT-10158` | Promoted `TST-UI-2829` (`.1`–`.4`, symmetric with `REQ-UI-2829` `v1.0.101`) to `[Verified]`: `94/94` targeted PlayDebug unit/Compose/audit tests PASS across `23` suites (`80/80` across all `21` remediated `ui/aftermath/` suites + `UiReflectionOnlyTestAuditContractTest` `7/7` + `StaticTestHygieneContractTest` `7/7`; `0` fail/err/skip), `0` Kotlin compiler warnings across all `21` touched files, `source-reading-baseline.txt` `30 -> 29` (`-1`), `ui-reflection-baseline.txt` `102 -> 84` (`-18`), and `tst-annotation-baseline.txt` `851 -> 831` (`-20`). |

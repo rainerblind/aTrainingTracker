@@ -29,15 +29,17 @@ import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectMan
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -171,6 +173,7 @@ class EditWorkoutHealthConnectSyncTest {
      * - Null with global setting false skips sync.
      */
     @Test
+    @Tst("TST-UI-2829.2")
     fun testExportManager_honorsPerWorkoutSyncOptOutAndForceSync() {
         val exportManager = ExportManager(mockContext)
 
@@ -212,60 +215,73 @@ class EditWorkoutHealthConnectSyncTest {
      * both when passing to ExportManager and when updating in-memory cache.
      */
     @Test
-    fun testWorkoutRepository_preservesSyncToHealthConnectOnSave() = runBlocking(Dispatchers.IO) {
-        try {
-            mockkConstructor(IntentFilter::class)
-            every { anyConstructed<IntentFilter>().addAction(any()) } returns Unit
-
-            mockkStatic(LocalBroadcastManager::class)
-            val mockLbm = mockk<LocalBroadcastManager>(relaxed = true)
-            every { LocalBroadcastManager.getInstance(any()) } returns mockLbm
-
-            mockkStatic(ContextCompat::class)
-            every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
-
-            mockkStatic(WorkoutSummariesDatabaseManager::class)
-            every { WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
-
-            WorkoutClusterEngine.resetForTesting(mockClusterEngine)
-
-            mockkConstructor(ExportManager::class)
-            val capturedWorkouts = mutableListOf<WorkoutData>()
-            every { anyConstructed<ExportManager>().exportWorkout(capture(capturedWorkouts)) } returns Unit
-
-            val constructor = WorkoutRepository::class.java.getDeclaredConstructor(Application::class.java)
-            constructor.isAccessible = true
-            val repository = constructor.newInstance(mockApplication)
-
-            // Seed in-memory cache
-            val initialWorkout = createTestWorkout(workoutId = 42L, syncToHealthConnect = null)
-            val field: Field = WorkoutRepository::class.java.getDeclaredField("_allWorkouts")
-            field.isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            val flow = field.get(repository) as MutableStateFlow<List<WorkoutData>>
-            flow.value = listOf(initialWorkout)
-
-            // Test saving with syncToHealthConnect = false
-            val editedOptOut = initialWorkout.copy(syncToHealthConnect = false)
-            repository.saveWorkout(editedOptOut)
-            delay(150)
-
-            assertEquals("ExportManager must receive workout with syncToHealthConnect = false", false, capturedWorkouts.last().syncToHealthConnect)
-            val inMemoryOptOut = repository.allWorkouts.value.find { it.id == 42L }
-            assertEquals("In-memory cache must retain syncToHealthConnect = false", false, inMemoryOptOut?.syncToHealthConnect)
-
-            // Test saving with syncToHealthConnect = true
-            val editedOptIn = initialWorkout.copy(syncToHealthConnect = true)
-            repository.saveWorkout(editedOptIn)
-            delay(150)
-
-            assertEquals("ExportManager must receive workout with syncToHealthConnect = true", true, capturedWorkouts.last().syncToHealthConnect)
-            val inMemoryOptIn = repository.allWorkouts.value.find { it.id == 42L }
-            assertEquals("In-memory cache must retain syncToHealthConnect = true", true, inMemoryOptIn?.syncToHealthConnect)
-        } finally {
+    @Tst("TST-UI-2829.2")
+    fun testWorkoutRepository_preservesSyncToHealthConnectOnSave() {
+        val testDispatcher = StandardTestDispatcher()
+        runTest(testDispatcher) {
             try {
-                unmockkConstructor(ExportManager::class)
-            } catch (ignored: Exception) {}
+                mockkConstructor(IntentFilter::class)
+                every { anyConstructed<IntentFilter>().addAction(any()) } returns Unit
+
+                mockkStatic(LocalBroadcastManager::class)
+                val mockLbm = mockk<LocalBroadcastManager>(relaxed = true)
+                every { LocalBroadcastManager.getInstance(any()) } returns mockLbm
+
+                mockkStatic(ContextCompat::class)
+                every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
+
+                mockkStatic(WorkoutSummariesDatabaseManager::class)
+                every { WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
+
+                WorkoutClusterEngine.resetForTesting(mockClusterEngine)
+
+                mockkConstructor(ExportManager::class)
+                val capturedWorkouts = mutableListOf<WorkoutData>()
+                var pendingExportSignal = CompletableDeferred<WorkoutData>()
+                every { anyConstructed<ExportManager>().exportWorkout(capture(capturedWorkouts)) } answers {
+                    val captured = firstArg<WorkoutData>()
+                    pendingExportSignal.complete(captured)
+                }
+
+                val repository = WorkoutRepository(
+                    context = mockApplication,
+                    ioDispatcher = testDispatcher,
+                    defaultDispatcher = testDispatcher
+                )
+
+                // Seed in-memory cache
+                val initialWorkout = createTestWorkout(workoutId = 42L, syncToHealthConnect = null)
+                val field: Field = WorkoutRepository::class.java.getDeclaredField("_allWorkouts")
+                field.isAccessible = true
+                @Suppress("UNCHECKED_CAST")
+                val flow = field.get(repository) as MutableStateFlow<List<WorkoutData>>
+                flow.value = listOf(initialWorkout)
+
+                // Test saving with syncToHealthConnect = false
+                val editedOptOut = initialWorkout.copy(syncToHealthConnect = false)
+                repository.saveWorkout(editedOptOut)
+                advanceUntilIdle()
+                val exportedOptOut = pendingExportSignal.await()
+
+                assertEquals("ExportManager must receive workout with syncToHealthConnect = false", false, exportedOptOut.syncToHealthConnect)
+                assertEquals(false, capturedWorkouts.last().syncToHealthConnect)
+                val inMemoryOptOut = repository.allWorkouts.value.find { it.id == 42L }
+                assertEquals("In-memory cache must retain syncToHealthConnect = false", false, inMemoryOptOut?.syncToHealthConnect)
+
+                // Test saving with syncToHealthConnect = true
+                pendingExportSignal = CompletableDeferred()
+                val editedOptIn = initialWorkout.copy(syncToHealthConnect = true)
+                repository.saveWorkout(editedOptIn)
+                advanceUntilIdle()
+                val exportedOptIn = pendingExportSignal.await()
+
+                assertEquals("ExportManager must receive workout with syncToHealthConnect = true", true, exportedOptIn.syncToHealthConnect)
+                assertEquals(true, capturedWorkouts.last().syncToHealthConnect)
+                val inMemoryOptIn = repository.allWorkouts.value.find { it.id == 42L }
+                assertEquals("In-memory cache must retain syncToHealthConnect = true", true, inMemoryOptIn?.syncToHealthConnect)
+            } finally {
+                unmockkAll()
+            }
         }
     }
 }
