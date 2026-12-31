@@ -20,7 +20,6 @@ package com.atrainingtracker.trainingtracker.repositories
 
 import android.content.Context
 import android.util.Log
-import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.MyDevice
@@ -29,11 +28,9 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.tpms.DualWheelTpmsEstimator
 import com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator
 import com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStore
-import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
-import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import com.google.android.gms.maps.model.LatLng
 import java.util.Locale
@@ -70,10 +67,6 @@ internal class ItpmsSessionCoordinator(
     private val activeDeviceIdsProvider: () -> List<Long>,
     private val activeEquipmentIdProvider: () -> Long? = { null }
 ) {
-    private data class PendingTpmsAlert(
-        val titleRes: Int, val msgRes: Int,
-        val severity: WorkoutNavigationEvents.TpmsAlertSeverity, val dropPercentage: Double
-    )
     private val itpmsLock = Any()
     private val cachedBaselineCircumferences = ConcurrentHashMap<Long, Double>()
     private val pendingBaselineLoads = ConcurrentHashMap.newKeySet<Long>()
@@ -140,7 +133,7 @@ internal class ItpmsSessionCoordinator(
         }
     }
     internal fun processTelemetryTick(tick: ItpmsTelemetryTick, wheelPositionResolver: (MyDevice) -> WheelPosition?) {
-        val pendingAlerts = mutableListOf<PendingTpmsAlert>()
+        val pendingAlerts = mutableListOf<TpmsAlertEvent>()
         synchronized(itpmsLock) {
             if (tick.wheelDevices.size >= 2) processDualWheelTick(tick, wheelPositionResolver, pendingAlerts)
             else breakDualWheelSegmentLocked()
@@ -152,7 +145,7 @@ internal class ItpmsSessionCoordinator(
     /** Event-driven single-wheel raw GNSS path decoupled from the 1-Hz dual-wheel clock (`REQ-SEN-040.2`). */
     internal fun processSingleWheelGnssSample(tick: ItpmsTelemetryTick) {
         if (tick.wheelDevices.isEmpty() || !isValidGnssTick(tick)) return
-        val pendingAlerts = mutableListOf<PendingTpmsAlert>()
+        val pendingAlerts = mutableListOf<TpmsAlertEvent>()
         synchronized(itpmsLock) { processSingleWheelGnssTick(tick, pendingAlerts) }
         for (alert in pendingAlerts) emitTpmsAlert(alert)
     }
@@ -160,7 +153,7 @@ internal class ItpmsSessionCoordinator(
     internal fun processDualWheelClockTick(
         tick: ItpmsTelemetryTick, wheelPositionResolver: (MyDevice) -> WheelPosition?
     ) {
-        val pendingAlerts = mutableListOf<PendingTpmsAlert>()
+        val pendingAlerts = mutableListOf<TpmsAlertEvent>()
         synchronized(itpmsLock) {
             if (tick.wheelDevices.size >= 2) processDualWheelTick(tick, wheelPositionResolver, pendingAlerts)
             else breakDualWheelSegmentLocked()
@@ -177,7 +170,7 @@ internal class ItpmsSessionCoordinator(
     private fun resolveCalibrationMeters(dev: MyDevice): Double =
         ((dev as? MyRemoteDevice)?.calibrationFactor ?: DEFAULT_CALIBRATION_METERS)
             .takeIf { it.isFinite() && it > 0.0 } ?: DEFAULT_CALIBRATION_METERS
-    private fun processSingleWheelGnssTick(tick: ItpmsTelemetryTick, pendingAlerts: MutableList<PendingTpmsAlert>) {
+    private fun processSingleWheelGnssTick(tick: ItpmsTelemetryTick, pendingAlerts: MutableList<TpmsAlertEvent>) {
         val loc = tick.location; val acc = tick.accuracyMeters; val bearing = tick.bearingDeg
         if (loc == null || acc == null || bearing == null) return
         val overrides = tick.overrideWheelDistances
@@ -204,7 +197,7 @@ internal class ItpmsSessionCoordinator(
     private fun processDualWheelTick(
         tick: ItpmsTelemetryTick,
         wheelPositionResolver: (MyDevice) -> WheelPosition?,
-        pendingAlerts: MutableList<PendingTpmsAlert>
+        pendingAlerts: MutableList<TpmsAlertEvent>
     ) {
         val front = tick.wheelDevices.firstOrNull { wheelPositionResolver(it) == WheelPosition.FRONT }
         val rear = tick.wheelDevices.firstOrNull { wheelPositionResolver(it) == WheelPosition.REAR }
@@ -319,34 +312,24 @@ internal class ItpmsSessionCoordinator(
         dualFrontStallTicks = 0; dualRearStallTicks = 0
     }
 
-    private fun mapSingleWheelAlert(alert: IndirectTpmsEstimator.TpmsAlertResult): PendingTpmsAlert = when (alert) {
-        is IndirectTpmsEstimator.TpmsAlertResult.LowPressure -> PendingTpmsAlert(
-            R.string.itpms_low_pressure_reminder_title, R.string.itpms_low_pressure_reminder_message,
-            WorkoutNavigationEvents.TpmsAlertSeverity.WARNING, alert.dropPercentage
+    private fun mapSingleWheelAlert(alert: IndirectTpmsEstimator.TpmsAlertResult): TpmsAlertEvent = when (alert) {
+        is IndirectTpmsEstimator.TpmsAlertResult.LowPressure -> TpmsAlertEvent(
+            TpmsAlertKind.LOW_PRESSURE, TpmsAlertSeverity.WARNING, alert.dropPercentage
         )
-        is IndirectTpmsEstimator.TpmsAlertResult.SlowPuncture -> PendingTpmsAlert(
-            R.string.itpms_slow_puncture_alert_title, R.string.itpms_slow_puncture_alert_message,
-            WorkoutNavigationEvents.TpmsAlertSeverity.CRITICAL, alert.dropPercentage
+        is IndirectTpmsEstimator.TpmsAlertResult.SlowPuncture -> TpmsAlertEvent(
+            TpmsAlertKind.SLOW_PUNCTURE, TpmsAlertSeverity.CRITICAL, alert.dropPercentage
         )
     }
-    private fun mapDualWheelAlert(alert: DualWheelTpmsEstimator.DualWheelTpmsAlert): PendingTpmsAlert = when (alert) {
-        is DualWheelTpmsEstimator.DualWheelTpmsAlert.RearPuncture -> PendingTpmsAlert(
-            R.string.itpms_dual_puncture_rear_title, R.string.itpms_dual_puncture_rear_message,
-            WorkoutNavigationEvents.TpmsAlertSeverity.CRITICAL, alert.dropPercentage
+    private fun mapDualWheelAlert(alert: DualWheelTpmsEstimator.DualWheelTpmsAlert): TpmsAlertEvent = when (alert) {
+        is DualWheelTpmsEstimator.DualWheelTpmsAlert.RearPuncture -> TpmsAlertEvent(
+            TpmsAlertKind.DUAL_REAR_PUNCTURE, TpmsAlertSeverity.CRITICAL, alert.dropPercentage
         )
-        is DualWheelTpmsEstimator.DualWheelTpmsAlert.FrontPuncture -> PendingTpmsAlert(
-            R.string.itpms_dual_puncture_front_title, R.string.itpms_dual_puncture_front_message,
-            WorkoutNavigationEvents.TpmsAlertSeverity.CRITICAL, alert.dropPercentage
+        is DualWheelTpmsEstimator.DualWheelTpmsAlert.FrontPuncture -> TpmsAlertEvent(
+            TpmsAlertKind.DUAL_FRONT_PUNCTURE, TpmsAlertSeverity.CRITICAL, alert.dropPercentage
         )
     }
-    private fun emitTpmsAlert(alert: PendingTpmsAlert) {
-        val dropStr = String.format(Locale.US, "%.1f%%", alert.dropPercentage)
-        WorkoutNavigationEvents.triggerTpmsAlert(
-            WorkoutNavigationEvents.TpmsAlert(
-                appContext.getString(alert.titleRes), appContext.getString(alert.msgRes, dropStr),
-                alert.severity, alert.dropPercentage
-            )
-        )
+    private fun emitTpmsAlert(alert: TpmsAlertEvent) {
+        TpmsAlertEventBus.publish(appContext, alert)
     }
     internal fun refreshBaselineForDevice(deviceId: Long) {
         if (deviceId <= 0L) return
@@ -512,7 +495,7 @@ internal class ItpmsSessionCoordinator(
     }
     private fun collectEstimatorDiagnosticsLocked(): List<String> = perDeviceItpmsEstimators.entries.map { (id, est) ->
         val r95 = est.calibrationCiRelativeHalfWidth.takeIf { it.isFinite() }
-            ?.let { String.format(Locale.US, "%.3f%%", it * PERCENT_SCALE) } ?: "n/a"
+            ?.let { String.format(Locale.ROOT, "%.3f%%", it * PERCENT_SCALE) } ?: "n/a"
         "$id(L=${est.isStartLocked},b=${est.calibrationBlockCount},r95=$r95)"
     }
     private fun persistPartialCarryOverLockedSafe(
@@ -576,7 +559,7 @@ internal class ItpmsSessionCoordinator(
                     nextBaselineLoadGeneration(devId); cachedBaselineCircumferences[devId] = circMeters
                     perDeviceItpmsEstimators[devId]?.baselineCircumferenceMeters = circMeters
                 }
-                DeviceDataRepository.notifyBaselineCircumferenceLearned(devId, circMeters)
+                DeviceBaselineEvents.notifyBaselineCircumferenceLearned(devId, circMeters)
             }
         }
         return persistedCount
@@ -707,7 +690,7 @@ internal class ItpmsSessionCoordinator(
             ?.takeIf { isValidCircumferenceMeters(it) }
         if (backfilled != null) {
             runCatching { baselineCircumferenceWriter(deviceId, backfilled) }
-            DeviceDataRepository.notifyBaselineCircumferenceLearned(deviceId, backfilled, emitChanged = false)
+            DeviceBaselineEvents.notifyBaselineCircumferenceLearned(deviceId, backfilled, emitChanged = false)
         }
         return backfilled ?: 0.0
     }
@@ -737,7 +720,7 @@ internal class ItpmsSessionCoordinator(
         internal fun isValidCircumferenceMeters(meters: Double): Boolean =
             meters.isFinite() && meters in MIN_VALID_CIRCUMFERENCE_METERS..MAX_VALID_CIRCUMFERENCE_METERS
         internal fun notifyBaselineCircumferenceLearned(deviceId: Long, circumferenceMeters: Double) =
-            DeviceDataRepository.notifyBaselineCircumferenceLearned(deviceId, circumferenceMeters)
+            DeviceBaselineEvents.notifyBaselineCircumferenceLearned(deviceId, circumferenceMeters)
 
         init {
             PersistencePortBootstrap.registerItpmsPorts()

@@ -20,6 +20,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
+import com.atrainingtracker.trainingtracker.repositories.toLegacyMyLocation
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineDispatcher
@@ -91,8 +92,8 @@ internal object EditWorkoutClusterNamingHelper {
         return withContext(ioDispatcher) {
             runCatchingCancellable {
                 val knownLocationsRepo = KnownLocationsRepository.getInstance(context)
-                val startLoc = startPos?.let { knownLocationsRepo.getMyLocation(it) }
-                val endLoc = endPos?.let { knownLocationsRepo.getMyLocation(it) }
+                val startLoc = startPos?.let { knownLocationsRepo.getLocationByCoordinate(it)?.toLegacyMyLocation() }
+                val endLoc = endPos?.let { knownLocationsRepo.getLocationByCoordinate(it)?.toLegacyMyLocation() }
                 val endpointDistance = if (startPos != null && endPos != null) {
                     WorkoutClusterEngine.distanceBetween(startPos, endPos)
                 } else {

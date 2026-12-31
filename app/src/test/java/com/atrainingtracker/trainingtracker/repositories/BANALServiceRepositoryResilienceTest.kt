@@ -168,18 +168,11 @@ class BANALServiceRepositoryResilienceTest {
         return f.getBoolean(repo)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun cachedActiveWheelPositions(repo: BANALServiceRepository): Map<Long, WheelPosition> {
-        val f = BANALServiceRepository::class.java.getDeclaredField("cachedActiveWheelPositions")
-        f.isAccessible = true
-        return f.get(repo) as Map<Long, WheelPosition>
-    }
+    private fun cachedActiveWheelPositions(repo: BANALServiceRepository): Map<Long, WheelPosition> =
+        repo.wheelPositionCache.cachedActiveWheelPositions
 
-    private fun activeEquipmentIdField(repo: BANALServiceRepository): Long? {
-        val f = BANALServiceRepository::class.java.getDeclaredField("activeEquipmentId")
-        f.isAccessible = true
-        return f.get(repo) as Long?
-    }
+    private fun activeEquipmentIdField(repo: BANALServiceRepository): Long? =
+        repo.wheelPositionCache.activeEquipmentId
 
     @Suppress("UNCHECKED_CAST")
     private fun backgroundIoJobsSet(repo: BANALServiceRepository): Set<Job> {

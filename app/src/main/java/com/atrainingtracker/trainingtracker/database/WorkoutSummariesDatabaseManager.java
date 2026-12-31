@@ -1142,6 +1142,36 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     }
 
     /**
+     * Returns the {@code FILE_BASE_NAME} of the most recent unfinished workout ({@code FINISHED = 0}),
+     * or {@code null} when no unfinished workout exists (`REQ-ARC-011.1`, `ATT-10145`).
+     */
+    @Nullable
+    public String getLatestUnfinishedWorkoutBaseFileName() {
+        SQLiteDatabase db = getDatabase();
+        if (db == null || !db.isOpen()) {
+            return null;
+        }
+        String selection = WorkoutSummaries.FINISHED + " = 0";
+        try (Cursor cursor = db.query(
+                WorkoutSummaries.TABLE,
+                new String[]{WorkoutSummaries.FILE_BASE_NAME},
+                selection,
+                null,
+                null,
+                null,
+                WorkoutSummaries.C_ID + " DESC",
+                "1"
+        )) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return cursor.getString(0);
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error querying latest unfinished workout baseFileName: " + e.getMessage(), e);
+        }
+        return null;
+    }
+
+    /**
      * Finalizes any unfinished workout in the database (ATT-635, ATT-3165 / REQ-UI-345, REQ-STB-064.1).
      *
      * @return Number of unfinished workout rows updated to {@code FINISHED = 1}.

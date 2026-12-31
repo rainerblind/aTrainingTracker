@@ -32,10 +32,7 @@ import com.atrainingtracker.trainingtracker.exporter.ExportManager
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent
-import com.atrainingtracker.trainingtracker.ui.aftermath.toClusterWorkoutSnapshot
-import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import kotlinx.coroutines.runBlocking
 
@@ -51,7 +48,7 @@ internal class WorkoutDeletionCoordinator(
     private val samplesManagerProvider: () -> WorkoutSamplesDatabaseManager,
     private val lapsDatabaseManagerProvider: () -> LapsDatabaseManager,
     private val stravaUploadDbHelperProvider: () -> StravaUploadDbHelper,
-    private val resolvePreDeleteWorkout: (Long) -> WorkoutData?,
+    private val resolvePreDeleteWorkout: (Long) -> DeletableWorkoutSnapshot?,
     private val onEvictCaches: (Long) -> Unit,
     private val onRemoveFromAllWorkouts: (Set<Long>) -> Unit,
     private val onEmitMutationEvent: (WorkoutMutationEvent) -> Unit,
@@ -173,7 +170,7 @@ internal class WorkoutDeletionCoordinator(
      * Post-commit reconciliation fallback when [WorkoutRepository.deleteWorkout] executes against
      * an injected test mock [WorkoutDeletionHelper] that bypasses [deleteWorkoutCascade].
      */
-    fun reconcileExternalDelete(workoutId: Long, preDeleteWorkout: WorkoutData?) {
+    fun reconcileExternalDelete(workoutId: Long, preDeleteWorkout: DeletableWorkoutSnapshot?) {
         onEvictCaches(workoutId)
         onRemoveFromAllWorkouts(setOf(workoutId))
 
@@ -235,7 +232,7 @@ internal class WorkoutDeletionCoordinator(
         }
         if (ExportStatusDatabaseManager.isValidFileBaseName(fileBaseName)) {
             runIsolated("Could not delete export status for $fileBaseName") {
-                ExportStatusRepository.getInstance(application).deleteExportWorkout(fileBaseName)
+                ExportDeletionPort.deleteExportWorkout(application, fileBaseName)
             }
         }
         runIsolated("Could not delete raw sensor sidecars for $fileBaseName") {
@@ -268,7 +265,7 @@ internal class WorkoutDeletionCoordinator(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun resolvePreDeleteSnapshotSafely(workoutId: Long): WorkoutData? {
+    private fun resolvePreDeleteSnapshotSafely(workoutId: Long): DeletableWorkoutSnapshot? {
         return try {
             resolvePreDeleteWorkout(workoutId)
         } catch (e: Exception) {
@@ -278,7 +275,7 @@ internal class WorkoutDeletionCoordinator(
         }
     }
 
-    private fun updateClusterEngineSafely(workout: WorkoutData) {
+    private fun updateClusterEngineSafely(workout: DeletableWorkoutSnapshot) {
         runIsolated("Could not update cluster engine after deleting workoutId=${workout.id}") {
             WorkoutClusterEngine.getInstance(application)
                 .onWorkoutDeleted(application, workout.toClusterWorkoutSnapshot())

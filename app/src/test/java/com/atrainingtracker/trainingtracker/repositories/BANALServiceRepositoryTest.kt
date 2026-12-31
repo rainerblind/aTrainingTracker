@@ -53,13 +53,13 @@ class BANALServiceRepositoryTest {
 
     @Test
     fun testClearBreadcrumbs_sourceContract() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt")
-        val content = file.readText()
+        val repoContent = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt").readText()
+        val rehydrationContent = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/LiveTrackRehydrationCoordinator.kt").readText()
 
         // REQ-TRK-049.1 / TST-TRK-049.1: clearBreadcrumbs clears currentTrack and currentPathPoints
-        assertTrue("clearBreadcrumbs must exist", content.contains("fun clearBreadcrumbs()"))
-        assertTrue("clearBreadcrumbs must empty _currentTrack", content.contains("_currentTrack.value = emptyList()"))
-        assertTrue("clearBreadcrumbs must empty _currentPathPoints", content.contains("_currentPathPoints.value = emptyList()"))
+        assertTrue("clearBreadcrumbs must exist", repoContent.contains("fun clearBreadcrumbs()"))
+        assertTrue("clearBreadcrumbs must empty currentTrackFlow", rehydrationContent.contains("currentTrackFlow.value = emptyList()"))
+        assertTrue("clearBreadcrumbs must empty currentPathPointsFlow", rehydrationContent.contains("currentPathPointsFlow.value = emptyList()"))
     }
 
     @Test
@@ -115,86 +115,82 @@ class BANALServiceRepositoryTest {
 
     @Test
     fun testRehydrationGatingAndStartTypeNeutrality_contract_TST_TRK_080_1() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt")
-        val content = file.readText()
+        val repoContent = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt").readText()
+        val rehydrationContent = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/LiveTrackRehydrationCoordinator.kt").readText()
 
         // TST-TRK-080.1: checkAndTriggerRehydration checks tracking mode, empty track, and active workout
-        assertTrue(
-            "checkAndTriggerRehydration must exist",
-            content.contains("fun checkAndTriggerRehydration()")
-        )
+        assertTrue("checkAndTriggerRehydration must exist", repoContent.contains("fun checkAndTriggerRehydration()"))
         assertTrue(
             "checkAndTriggerRehydration must check TRACKING and PAUSED modes",
-            content.contains("mode != TrackingMode.TRACKING && mode != TrackingMode.PAUSED")
+            rehydrationContent.contains("mode != TrackingMode.TRACKING && mode != TrackingMode.PAUSED")
         )
         assertTrue(
             "checkAndTriggerRehydration must guard against already populated track",
-            content.contains("_currentTrack.value.isNotEmpty()")
+            rehydrationContent.contains("currentTrackFlow.value.isNotEmpty()")
         )
         assertTrue(
-            "checkAndTriggerRehydration must offload to Dispatchers.IO",
-            content.contains("repositoryScope.launch(Dispatchers.IO)")
+            "checkAndTriggerRehydration must offload to ioDispatcher",
+            rehydrationContent.contains("repositoryScope.launch(ioDispatcher)")
         )
         assertTrue(
             "trackingModeReceiver must trigger rehydration on TRACKING or PAUSED",
-            content.contains("newTrackingMode == TrackingMode.TRACKING || newTrackingMode == TrackingMode.PAUSED") &&
-            content.contains("checkAndTriggerRehydration()")
+            repoContent.contains("newTrackingMode == TrackingMode.TRACKING || newTrackingMode == TrackingMode.PAUSED") &&
+            repoContent.contains("checkAndTriggerRehydration()")
         )
         assertTrue(
-            "clearSparklineBuffers must reset cached rehydration samples",
-            content.contains("cachedRehydrationSamples = null")
+            "clearSparklinesAndCache must reset cached rehydration samples",
+            rehydrationContent.contains("cachedRehydrationSamples = null")
         )
     }
 
     @Test
     fun testRehydrationTelemetry_dataFlowContract_TST_TRK_080_2() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt")
-        val content = file.readText()
+        val rehydrationContent = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/LiveTrackRehydrationCoordinator.kt").readText()
 
         // TST-TRK-080.2: rehydrateActiveWorkoutTelemetry fetches samples and updates currentTrack / currentPathPoints
         assertTrue(
-            "rehydrateActiveWorkoutTelemetry must exist with Dispatchers.IO",
-            content.contains("suspend fun rehydrateActiveWorkoutTelemetry(baseFileName: String) = withContext(Dispatchers.IO)")
+            "rehydrateActiveWorkoutTelemetry must exist with ioDispatcher",
+            rehydrationContent.contains("suspend fun rehydrateActiveWorkoutTelemetry(baseFileName: String) = withContext(ioDispatcher)")
         )
         assertTrue(
             "rehydrateActiveWorkoutTelemetry must construct LatLng track",
-            content.contains("LatLng(s.latitude, s.longitude)")
+            rehydrationContent.contains("LatLng(s.latitude, s.longitude)")
         )
         assertTrue(
-            "rehydrateActiveWorkoutTelemetry must construct PathPoint with distance and nullable altitude",
-            content.contains("com.atrainingtracker.trainingtracker.ui.map.PathPoint(") &&
-            content.contains("distance = s.distanceMeters") &&
-            content.contains("altitude = s.altitude")
+            "rehydrateActiveWorkoutTelemetry must construct geo.PathPoint with distance and nullable altitude",
+            rehydrationContent.contains("PathPoint(") &&
+            rehydrationContent.contains("distance = s.distanceMeters") &&
+            rehydrationContent.contains("altitude = s.altitude")
         )
         assertTrue(
             "rehydrateActiveWorkoutTelemetry must use SnapshotChunkedList.from() with deduplicating mergeRehydratedTrack()",
-            content.contains("SnapshotChunkedList.from(mergeRehydratedTrack(historicalTrack, _currentTrack.value))")
+            rehydrationContent.contains("SnapshotChunkedList.from(mergeRehydratedTrack(historicalTrack, currentTrackFlow.value))")
         )
         assertTrue(
             "rehydrateActiveWorkoutTelemetry must merge path points monotonically via ElevationProfilePathSanitizer (ATT-9816)",
-            content.contains("mergeRehydratedPathPoints(historicalPathPoints, _currentPathPoints.value)") &&
-            content.contains("SnapshotChunkedList.from(mergedPathPoints)")
+            rehydrationContent.contains("mergeRehydratedPathPoints(historicalPathPoints, currentPathPointsFlow.value)") &&
+            rehydrationContent.contains("SnapshotChunkedList.from(mergedPathPoints)")
         )
     }
 
     @Test
     fun testSparklineRehydrationAndConcurrentMerge_contract_TST_TRK_080_4() {
-        val file = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt")
-        val content = file.readText()
+        val rehydrationContent = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/LiveTrackRehydrationCoordinator.kt").readText()
+        val sparklineContent = resolveSourceFile("app/src/main/java/com/atrainingtracker/trainingtracker/repositories/LiveSparklineRegistry.kt").readText()
 
         // TST-TRK-080.4: backfills sparklineBuffers and synchronizes track updates
         assertTrue(
             "rehydrateActiveWorkoutTelemetry must backfill registered buffers",
-            content.contains("reg.buffer.backfillHistoricalSamples(metricValues)")
+            sparklineContent.contains("reg.buffer.backfillHistoricalSamples(metricValues)")
         )
         assertTrue(
-            "registerSparklineBuffer must backfill from cachedRehydrationSamples when newly registered",
-            content.contains("cachedRehydrationSamples?.let") &&
-            content.contains("buffer.backfillHistoricalSamples(metricValues)")
+            "registerBuffer must backfill from cachedSamplesProvider when newly registered",
+            sparklineContent.contains("cachedSamplesProvider()?.let") &&
+            sparklineContent.contains("buffer.backfillHistoricalSamples(metricValues)")
         )
         assertTrue(
             "track mutations must synchronize on trackLock",
-            content.contains("synchronized(trackLock)")
+            rehydrationContent.contains("synchronized(trackLock)")
         )
     }
 }

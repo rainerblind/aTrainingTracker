@@ -50,6 +50,7 @@ import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,10 +129,16 @@ class BANALServiceRepositoryHotpathTest {
         assertEquals(Dispatchers.Default, workoutRepo.coroutineContext[ContinuationInterceptor])
 
         val equipRepo = EquipmentRepository.getInstance(mockContext)
-        assertEquals(Dispatchers.IO, equipRepo.coroutineContext[ContinuationInterceptor])
+        assertFalse(
+            "EquipmentRepository must not inherit CoroutineScope (REQ-ARC-011.2)",
+            CoroutineScope::class.java.isAssignableFrom(equipRepo.javaClass)
+        )
 
         val sportRepo = SportTypesRepository.getInstance(mockContext)
-        assertEquals(Dispatchers.IO, sportRepo.coroutineContext[ContinuationInterceptor])
+        assertFalse(
+            "SportTypesRepository must not inherit CoroutineScope (REQ-ARC-011.2)",
+            CoroutineScope::class.java.isAssignableFrom(sportRepo.javaClass)
+        )
     }
 
     @Test

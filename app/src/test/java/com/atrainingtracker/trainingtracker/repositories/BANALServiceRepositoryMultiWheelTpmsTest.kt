@@ -133,11 +133,15 @@ class BANALServiceRepositoryMultiWheelTpmsTest {
         val perDeviceField = repoClass.declaredFields.firstOrNull { it.name == "perDeviceItpmsEstimators" }
         assertNotNull("Repository must declare perDeviceItpmsEstimators map", perDeviceField)
 
-        val cachedActiveField = repoClass.declaredFields.firstOrNull { it.name == "cachedActiveWheelPositions" }
-        assertNotNull("Repository must maintain cachedActiveWheelPositions map", cachedActiveField)
+        val wheelCacheField = repoClass.declaredFields.firstOrNull { it.name == "wheelPositionCache" }
+        assertNotNull("Repository must delegate to wheelPositionCache collaborator", wheelCacheField)
 
-        val cachedScopedField = repoClass.declaredFields.firstOrNull { it.name == "cachedScopedWheelPositions" }
-        assertNotNull("Repository must maintain cachedScopedWheelPositions map", cachedScopedField)
+        val cacheClass = ActiveWheelPositionCache::class.java
+        val cachedActiveField = cacheClass.declaredFields.firstOrNull { it.name == "cachedActiveWheelPositions" }
+        assertNotNull("ActiveWheelPositionCache must maintain cachedActiveWheelPositions map", cachedActiveField)
+
+        val cachedScopedField = cacheClass.declaredFields.firstOrNull { it.name == "cachedScopedWheelPositions" }
+        assertNotNull("ActiveWheelPositionCache must maintain cachedScopedWheelPositions map", cachedScopedField)
 
         val methods = repoClass.declaredMethods.map { it.name }.toSet()
         assertTrue("Repository must provide refreshWheelPositionsCache method", "refreshWheelPositionsCache" in methods)

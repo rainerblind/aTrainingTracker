@@ -41,7 +41,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  * 3. Tripwires detect unallow-listed UI database references or domain UI imports (REQ-PRO-050.3).
  * 4. docs/architecture.md defines explicit resource and timing budgets (SWE.2.BP4, REQ-PRO-052, REQ-PRO-130).
  */
-// Linked test specs: TST-PRO-050, TST-PRO-052, TST-PRO-129, TST-PRO-130, TST-STR-001, TST-DAT-055
+// Linked test specs: TST-PRO-050, TST-PRO-052, TST-PRO-129, TST-PRO-130, TST-STR-001, TST-DAT-055, TST-ARC-011
 class ArchitectureConformanceContractTest {
 
     companion object {
@@ -77,8 +77,8 @@ class ArchitectureConformanceContractTest {
 
         /**
          * Ratcheted baseline of remaining external files outside `/database/` calling `.getDatabase()`
-         * or `.database` directly (REQ-DAT-055.2, REQ-DAT-057.3, ATT-10139, ATT-10157).
-         * Non-repository exporters/importers and `WorkoutRepository` have been encapsulated (ceiling = 13).
+         * or `.database` directly (REQ-DAT-055.2, REQ-DAT-057.3, REQ-ARC-011.2, ATT-10139, ATT-10157, ATT-10145).
+         * Non-repository exporters/importers, `WorkoutRepository`, and `RoutesRepository` have been encapsulated (ceiling = 12).
          */
         val BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS: Set<String> = setOf(
             "com/atrainingtracker/trainingtracker/migration/ImportEngine.kt",
@@ -86,7 +86,6 @@ class ArchitectureConformanceContractTest {
             "com/atrainingtracker/trainingtracker/repositories/MultisportLapSamplesRepositoryHelper.kt",
             "com/atrainingtracker/trainingtracker/repositories/NonCausalAutoPauseSampleStore.kt",
             "com/atrainingtracker/trainingtracker/repositories/RaceResultsStore.kt",
-            "com/atrainingtracker/trainingtracker/repositories/RoutesRepository.kt",
             "com/atrainingtracker/trainingtracker/repositories/SportingJourneyDataPorts.kt",
             "com/atrainingtracker/trainingtracker/repositories/SportingJourneyRepository.kt",
             "com/atrainingtracker/trainingtracker/repositories/WorkoutClusterRepository.kt",
@@ -578,7 +577,7 @@ class ArchitectureConformanceContractTest {
             auditName = "ArchitectureConformanceContractTest(External->getDatabase)",
             detected = detectedExternalCallers,
             baseline = BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS,
-            ceiling = 13,
+            ceiling = 12,
             baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS",
             requirementRef = "REQ-DAT-055.2"
         )
@@ -1256,5 +1255,108 @@ class ArchitectureConformanceContractTest {
             "WorkoutPostProcessingCoordinator must own enqueueFromEndWorkout()",
             postProcClass.declaredMethods.any { it.name == "enqueueFromEndWorkout" }
         )
+    }
+
+    /**
+     * Enforces `repositories/` Slice 1 architectural decoupling, zero `CoroutineScope` inheritance,
+     * `RoutesRepository` §2.5 closure, and `< 1,000 LoC` monolith decomposition ceilings
+     * (`REQ-ARC-011.1`–`.3`, `TST-ARC-011.1`–`.3`, `ATT-10145`).
+     */
+    @Test
+    @Tst("TST-ARC-011.1", "TST-ARC-011.2", "TST-ARC-011.3")
+    fun testRepositoriesSlice1_zeroUpwardUiInversionsNoCoroutineScopeAndMonolithCeilings() {
+        val mainDir = findMainSourceDir()
+        val uiRefPattern = Regex("""\bcom\.atrainingtracker\.(?:trainingtracker|banalservice)\.ui\b""")
+        val decoupledRepoFiles = listOf(
+            "com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt",
+            "com/atrainingtracker/trainingtracker/repositories/LiveSparklineRegistry.kt",
+            "com/atrainingtracker/trainingtracker/repositories/LiveTrackRehydrationCoordinator.kt",
+            "com/atrainingtracker/trainingtracker/repositories/ActiveWheelPositionCache.kt",
+            "com/atrainingtracker/trainingtracker/repositories/BanalServiceBroadcastBridge.kt",
+            "com/atrainingtracker/trainingtracker/repositories/BANALServiceModels.kt",
+            "com/atrainingtracker/trainingtracker/repositories/BanalServiceLifecycleCoordinator.kt",
+            "com/atrainingtracker/trainingtracker/repositories/StoppingWorkoutStateCoordinator.kt",
+            "com/atrainingtracker/trainingtracker/repositories/ItpmsSessionCoordinator.kt",
+            "com/atrainingtracker/trainingtracker/repositories/PowerMeterControlRepository.kt",
+            "com/atrainingtracker/trainingtracker/repositories/RoutesRepository.kt",
+            "com/atrainingtracker/trainingtracker/repositories/RaceResultsStore.kt",
+            "com/atrainingtracker/trainingtracker/repositories/WorkoutSensorMergeRepository.kt",
+            "com/atrainingtracker/trainingtracker/repositories/WorkoutSensorMergeSummaryRecomputer.kt",
+            "com/atrainingtracker/trainingtracker/repositories/RepositoryDomainContracts.kt",
+            "com/atrainingtracker/trainingtracker/repositories/LiveSparklineBuffer.kt",
+            "com/atrainingtracker/trainingtracker/repositories/RaceResultModels.kt"
+        )
+        val uiViolations = mutableListOf<String>()
+        for (rel in decoupledRepoFiles) {
+            val file = File(mainDir, rel)
+            assertTrue("Decoupled repository file must exist: $rel", file.isFile)
+            val stripped = stripComments(file.readText())
+            if (uiRefPattern.containsMatchIn(stripped)) {
+                uiViolations.add(rel)
+            }
+        }
+        assertTrue(
+            "Decoupled repositories/ files must have 0 upward .ui.* references (REQ-ARC-011.1): $uiViolations",
+            uiViolations.isEmpty()
+        )
+        // WorkoutDeletionCoordinator decoupled from WorkoutData, toClusterWorkoutSnapshot & ExportStatusRepository;
+        // only sealed-class WorkoutMutationEvent remains until post-ATT-10157 Slice 2 (KT-34281 typealias restriction).
+        val deletionCoordBody = stripComments(
+            File(mainDir, "com/atrainingtracker/trainingtracker/repositories/WorkoutDeletionCoordinator.kt").readText()
+        )
+        val deletionUiRefs = Regex("""\bcom\.atrainingtracker\.(?:trainingtracker|banalservice)\.ui\.[A-Za-z0-9_.]+""")
+            .findAll(deletionCoordBody)
+            .map { it.value }
+            .filterNot { it == "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent" }
+            .toList()
+        assertTrue(
+            "WorkoutDeletionCoordinator.kt must not reference any ui.* type other than sealed WorkoutMutationEvent (REQ-ARC-011.1): $deletionUiRefs",
+            deletionUiRefs.isEmpty()
+        )
+
+        val itpmsBody = stripComments(
+            File(mainDir, "com/atrainingtracker/trainingtracker/repositories/ItpmsSessionCoordinator.kt").readText()
+        )
+        assertFalse("ItpmsSessionCoordinator must not reference R.string (REQ-ARC-011.1)", itpmsBody.contains("R.string."))
+        assertFalse("ItpmsSessionCoordinator must not hardcode Locale.US (REQ-ARC-011.1)", itpmsBody.contains("Locale.US"))
+
+        val reposDir = File(mainDir, "com/atrainingtracker/trainingtracker/repositories")
+        val scopeSubclasses = mutableListOf<String>()
+        val scopeInterface = kotlinx.coroutines.CoroutineScope::class.java
+        reposDir.walkTopDown().forEach { file ->
+            if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
+                val fqcn = normalizePath(file, mainDir).removeSuffix(".kt").removeSuffix(".java").replace('/', '.')
+                val loaded = runCatching { Class.forName(fqcn, false, javaClass.classLoader) }.getOrNull()
+                if (loaded != null && scopeInterface.isAssignableFrom(loaded)) {
+                    scopeSubclasses.add(fqcn)
+                }
+            }
+        }
+        // WorkoutRepository was relocated from ui/aftermath/ in ATT-10157 and is tracked for Slice 2 (ATT-11040).
+        val grandfatheredCoroutineScopeRepos = setOf(
+            "com.atrainingtracker.trainingtracker.repositories.WorkoutRepository"
+        )
+        val unexpectedScopeSubclasses = scopeSubclasses.filterNot { it in grandfatheredCoroutineScopeRepos }
+        assertTrue(
+            "No non-grandfathered classes in repositories/ may directly implement CoroutineScope (REQ-ARC-011.2): $unexpectedScopeSubclasses",
+            unexpectedScopeSubclasses.isEmpty()
+        )
+
+        val routesRepoBody = stripComments(
+            File(mainDir, "com/atrainingtracker/trainingtracker/repositories/RoutesRepository.kt").readText()
+        )
+        assertFalse(
+            "RoutesRepository.kt must not call .getDatabase() directly (REQ-ARC-011.2)",
+            routesRepoBody.contains(".getDatabase()")
+        )
+        assertFalse(
+            "RoutesRepository.kt must be removed from BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS",
+            "com/atrainingtracker/trainingtracker/repositories/RoutesRepository.kt" in BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS
+        )
+
+        val banalLoc = File(mainDir, "com/atrainingtracker/trainingtracker/repositories/BANALServiceRepository.kt").readLines().size
+        val mergeLoc = File(mainDir, "com/atrainingtracker/trainingtracker/repositories/WorkoutSensorMergeRepository.kt").readLines().size
+        assertTrue("BANALServiceRepository.kt must stay <= 950 LoC (< 1,000 LoC), was $banalLoc (REQ-ARC-011.3)", banalLoc <= 950)
+        assertTrue("WorkoutSensorMergeRepository.kt must stay <= 800 LoC (< 1,000 LoC), was $mergeLoc (REQ-ARC-011.3)", mergeLoc <= 800)
     }
 }

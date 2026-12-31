@@ -27,7 +27,7 @@ import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquip
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -320,26 +320,28 @@ class EquipmentRepositorySyncTest {
 
     @Test
     @Tst("TST-STB-043.4")
-    fun resetForTesting_cancelsPreviousSupervisorJobOnlyWhenDifferentAndResetsSyncing() {
+    fun resetForTesting_doesNotInheritCoroutineScopeAndResetsSyncing() {
         val repo1 = EquipmentRepository.getInstance(mockApplication)
-        val job1 = repo1.coroutineContext[Job]!!
-        assertTrue(job1.isActive)
+        assertFalse(
+            "EquipmentRepository must not inherit CoroutineScope (REQ-ARC-011.2)",
+            CoroutineScope::class.java.isAssignableFrom(repo1.javaClass)
+        )
 
         EquipmentRepository.setSyncing(true)
         assertTrue(EquipmentRepository.isSyncing.value)
 
-        // Passing the same instance must NOT cancel its SupervisorJob, but still resets _isSyncing
+        // Passing the same instance retains it and still resets _isSyncing
         EquipmentRepository.resetForTesting(repo1)
-        assertTrue("resetForTesting(sameInstance) must not cancel active job", job1.isActive)
+        assertSame(repo1, EquipmentRepository.getInstance(mockApplication))
         assertFalse("resetForTesting must reset _isSyncing to false", EquipmentRepository.isSyncing.value)
 
-        // Passing null (or a different instance) must cancel the previous instance's SupervisorJob
+        // Passing null clears the singleton and resets _isSyncing
         EquipmentRepository.setSyncing(true)
         EquipmentRepository.resetForTesting(null)
-        assertFalse("resetForTesting(null) must cancel previous SupervisorJob", job1.isActive)
+        assertNotSame(repo1, EquipmentRepository.getInstance(mockApplication))
         assertFalse("resetForTesting(null) must reset _isSyncing to false", EquipmentRepository.isSyncing.value)
 
-        // MockK-injected instances with uninitialized null job field must not NPE on teardown
+        // MockK-injected instances must not NPE on teardown
         val mockRepo = mockk<EquipmentRepository>(relaxed = true)
         EquipmentRepository.resetForTesting(mockRepo)
         EquipmentRepository.resetForTesting(null)

@@ -28,7 +28,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 
 /**
  * Coordinates idle `BANALService` teardown across app foreground/background state, active
@@ -47,7 +46,7 @@ class BanalServiceLifecycleCoordinator @VisibleForTesting internal constructor(
 
     private val stateLock = Any()
     private var isAppInForeground: Boolean = true
-    private var currentRoute: String? = NavRoutes.START_TRACKING
+    private var currentRoute: String? = AppRouteKeys.START_TRACKING
     private var isObserverRegistered: Boolean = false
 
     @Volatile
@@ -140,12 +139,12 @@ class BanalServiceLifecycleCoordinator @VisibleForTesting internal constructor(
         private const val TAG = "BanalServiceLifecycle"
 
         private val LIVE_SENSOR_ROUTES: Set<String> = setOf(
-            NavRoutes.START_TRACKING,
-            NavRoutes.SENSORS,
-            NavRoutes.MORNING_HRV,
-            NavRoutes.HRV_TEST,
-            NavRoutes.MAP,
-            NavRoutes.START_LOCATIONS
+            AppRouteKeys.START_TRACKING,
+            AppRouteKeys.SENSORS,
+            AppRouteKeys.MORNING_HRV,
+            AppRouteKeys.HRV_TEST,
+            AppRouteKeys.MAP,
+            AppRouteKeys.START_LOCATIONS
         )
 
         @JvmStatic

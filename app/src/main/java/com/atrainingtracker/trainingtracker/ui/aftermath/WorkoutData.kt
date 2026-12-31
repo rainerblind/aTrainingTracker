@@ -21,11 +21,13 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 import androidx.compose.runtime.Immutable
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
+import com.atrainingtracker.trainingtracker.database.ClusterWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.database.CorridorWorkoutInput
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.database.WorkoutSummaryUpdate
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
 import com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad
+import com.atrainingtracker.trainingtracker.repositories.DeletableWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvProtocolType
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusGroupData
 import com.atrainingtracker.trainingtracker.ui.components.workoutdescription.DescriptionData
@@ -70,8 +72,8 @@ data class WorkoutDataWithTrack(
 data class WorkoutData(
     // --- 1. Raw Data (The "Source of Truth") ---
     override val id: Long,
-    val finished: Boolean,
-    val fileBaseName: String?,
+    override val finished: Boolean,
+    override val fileBaseName: String?,
     override val workoutName: String,
     override val sportId: Long,
     val sportName: String,
@@ -169,7 +171,27 @@ data class WorkoutData(
 
     // Per-workout transient Health Connect sync flag (REQ-REV-014.1 / ATT-7669)
     val syncToHealthConnect: Boolean? = null
-) : WorkoutSummaryUpdate, CorridorWorkoutInput {
+) : WorkoutSummaryUpdate, CorridorWorkoutInput, DeletableWorkoutSnapshot {
+
+    override fun toClusterWorkoutSnapshot(): ClusterWorkoutSnapshot = ClusterWorkoutSnapshot(
+        id = id,
+        finished = finished,
+        clusterId = clusterId,
+        sportId = sportId,
+        workoutName = workoutName,
+        totalDistance = totalDistance,
+        startTimeS = startTimeS,
+        mapPolyline = mapPolyline,
+        startLatLng = startLatLng,
+        endLatLng = endLatLng,
+        maxDisplacementLatLng = maxDisplacementLatLng,
+        minLat = minLat,
+        minLng = minLng,
+        maxLat = maxLat,
+        maxLng = maxLng,
+        minAltitudeLatLng = minAltitudeLatLng,
+        maxAltitudeLatLng = maxAltitudeLatLng
+    )
 
     // --- 3. Computed Component Properties ---
     // These replace the previous nested constructor objects.

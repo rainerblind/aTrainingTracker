@@ -47,6 +47,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -95,14 +97,22 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     routesDatabaseManager: RoutesDatabaseManager? = null
 ) {
-    @VisibleForTesting
-    internal val ownedDbDispatcher: ExecutorCoroutineDispatcher? = if (dbDispatcher == null) {
+    @Volatile
+    private var ownedDbThread: Thread? = null
+
+    private val ownedDbExecutor: ExecutorService? = if (dbDispatcher == null) {
         Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "KnownLocationsDB-Thread").apply { isDaemon = true }
-        }.asCoroutineDispatcher()
+            Thread(runnable, "KnownLocationsDB-Thread").apply {
+                isDaemon = true
+                ownedDbThread = this
+            }
+        }
     } else {
         null
     }
+
+    @VisibleForTesting
+    internal val ownedDbDispatcher: ExecutorCoroutineDispatcher? = ownedDbExecutor?.asCoroutineDispatcher()
 
     private val ownedDispatcherClosed = AtomicBoolean(false)
 
@@ -196,21 +206,7 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
      * Reads all locations from the database on [effectiveDbDispatcher] and updates [locationsFlow].
      */
     open suspend fun loadLocations(): List<KnownLocationItem> = withContext(effectiveDbDispatcher) {
-        val rawLocations = databaseManager.allLocations
-        val effectiveHomeId = HomeLocationResolver.resolveHomeLocationId(rawLocations)
-        val items = rawLocations.map { loc ->
-            KnownLocationItem(
-                id = loc.id,
-                name = loc.name ?: LocationNameResolver.formatFallback(context, loc.latLng.latitude, loc.latLng.longitude),
-                altitude = loc.altitude,
-                radius = loc.radius,
-                latLng = loc.latLng,
-                hitCount = loc.hitCount,
-                isLocked = loc.isLocked,
-                source = loc.source,
-                isHome = (loc.id == effectiveHomeId)
-            )
-        }
+        val items = mapAllLocationItemsLocked()
         _locations.value = items
         items
     }
@@ -276,15 +272,8 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
         }
         reconcileHitCountsInternal(pruneOrphans = false)
         val items = loadLocations()
-        items.firstOrNull { it.id == created.id } ?: KnownLocationItem(
-            id = created.id,
+        items.firstOrNull { it.id == created.id } ?: toKnownLocationItem(created).copy(
             name = created.name ?: name,
-            altitude = created.altitude,
-            radius = created.radius,
-            latLng = created.latLng,
-            hitCount = created.hitCount,
-            isLocked = created.isLocked,
-            source = created.source,
             isHome = isHome
         )
     }
@@ -423,33 +412,94 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
         runCatching { if (ownedDispatcherClosed.compareAndSet(false, true)) ownedDbDispatcher?.close() }
     }
 
+    private fun toKnownLocationItem(
+        loc: KnownLocationsDatabaseManager.MyLocation,
+        effectiveHomeId: Long? = null
+    ): KnownLocationItem = KnownLocationItem(
+        id = loc.id,
+        name = loc.name ?: LocationNameResolver.formatFallback(context, loc.latLng.latitude, loc.latLng.longitude),
+        altitude = loc.altitude,
+        radius = loc.radius,
+        latLng = loc.latLng,
+        hitCount = loc.hitCount,
+        isLocked = loc.isLocked,
+        source = loc.source,
+        isHome = if (effectiveHomeId != null) (loc.id == effectiveHomeId) else loc.isHome
+    )
+
+    private fun <T> runConfinedOnDbThread(block: () -> T): T {
+        val executor = ownedDbExecutor
+        if (executor == null || ownedDispatcherClosed.get() || Thread.currentThread() === ownedDbThread) {
+            return block()
+        }
+        return try {
+            executor.submit<T> { block() }.get()
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
+    /** Thread-confined domain lookup for a known location matching [latLng] (`REQ-ARC-011.2`). */
+    open suspend fun getLocationByCoordinate(latLng: LatLng?): KnownLocationItem? =
+        if (latLng == null) null else withContext(effectiveDbDispatcher) {
+            databaseManager.getMyLocation(latLng)?.let { toKnownLocationItem(it) }
+        }
+
+    /** Thread-confined domain lookup for the designated home location (`REQ-ARC-011.2`). */
+    open suspend fun getHomeLocation(): KnownLocationItem? = withContext(effectiveDbDispatcher) {
+        databaseManager.homeLocation?.let { toKnownLocationItem(it) }
+    }
+
+    /** Thread-confined domain lookup for all known locations (`REQ-ARC-011.2`). */
+    open suspend fun getAllLocationItems(): List<KnownLocationItem> = withContext(effectiveDbDispatcher) {
+        mapAllLocationItemsLocked()
+    }
+
+    /** Thread-confined domain recording of a workout start coordinate (`REQ-ARC-011.2`). */
+    open suspend fun recordWorkoutStartSuspended(latLng: LatLng?, altitude: Double? = null) =
+        withContext(effectiveDbDispatcher) { databaseManager.recordWorkoutStart(latLng, altitude) }
+
+    /** Synchronous thread-confined domain lookup for the designated home location (`REQ-ARC-011.2`). */
+    open fun getHomeLocationItemBlocking(): KnownLocationItem? = runConfinedOnDbThread {
+        databaseManager.homeLocation?.let { toKnownLocationItem(it) }
+    }
+
+    /** Synchronous thread-confined domain lookup for all known locations (`REQ-ARC-011.2`). */
+    open fun getAllLocationItemsBlocking(): List<KnownLocationItem> = runConfinedOnDbThread {
+        mapAllLocationItemsLocked()
+    }
+
+    private fun mapAllLocationItemsLocked(): List<KnownLocationItem> {
+        val rawLocations = databaseManager.allLocations
+        val effectiveHomeId = HomeLocationResolver.resolveHomeLocationId(rawLocations)
+        return rawLocations.map { toKnownLocationItem(it, effectiveHomeId) }
+    }
+
+    @Deprecated("Use suspend getLocationByCoordinate(latLng)", ReplaceWith("getLocationByCoordinate(latLng)"))
     open fun getMyLocation(latLng: LatLng?): KnownLocationsDatabaseManager.MyLocation? =
-        if (latLng != null) databaseManager.getMyLocation(latLng) else null
+        if (latLng != null) runConfinedOnDbThread { databaseManager.getMyLocation(latLng) } else null
 
+    @Deprecated("Use suspend getHomeLocation() or getHomeLocationItemBlocking()", ReplaceWith("getHomeLocation()"))
     open val homeLocation: KnownLocationsDatabaseManager.MyLocation?
-        get() = databaseManager.homeLocation
+        get() = runConfinedOnDbThread { databaseManager.homeLocation }
 
+    @Deprecated("Use suspend getAllLocationItems()", ReplaceWith("getAllLocationItems()"))
     open val allLocations: List<KnownLocationsDatabaseManager.MyLocation>
-        get() = databaseManager.allLocations
+        get() = runConfinedOnDbThread { databaseManager.allLocations }
 
     open suspend fun upsertLocationByGeofence(
-        latLng: LatLng,
-        altitude: Double,
-        name: String,
-        extremaType: ExtremaType,
-        source: ElevationSource,
-        isLocked: Boolean
+        latLng: LatLng, altitude: Double, name: String,
+        extremaType: ExtremaType, source: ElevationSource, isLocked: Boolean
     ): KnownLocationsDatabaseManager.MyLocation? = withContext(effectiveDbDispatcher) {
         val res = databaseManager.upsertLocationByGeofence(latLng, altitude, name, extremaType, source, isLocked)
-        if (res != null && source == ElevationSource.MANUAL_USER) {
-            reconcileHitCountsInternal(pruneOrphans = false)
-        }
+        if (res != null && source == ElevationSource.MANUAL_USER) reconcileHitCountsInternal(pruneOrphans = false)
         loadLocations()
         if (res != null) databaseManager.getMyLocation(res.id) ?: res else null
     }
 
+    @Deprecated("Use suspend recordWorkoutStartSuspended", ReplaceWith("recordWorkoutStartSuspended(latLng, altitude)"))
     open fun recordWorkoutStart(latLng: LatLng?, altitude: Double? = null) {
-        databaseManager.recordWorkoutStart(latLng, altitude)
+        runConfinedOnDbThread { databaseManager.recordWorkoutStart(latLng, altitude) }
     }
 
     companion object {
@@ -488,7 +538,9 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
             if (repository != null) {
                 ClusterPersistencePorts.registerKnownLocationsPortProvider {
                     object : ClusterKnownLocationsPort {
+                        @Suppress("DEPRECATION")
                         override fun getMyLocation(latLng: LatLng) = repository.getMyLocation(latLng)
+                        @Suppress("DEPRECATION")
                         override fun recordWorkoutStart(latLng: LatLng, altitude: Double?) =
                             repository.recordWorkoutStart(latLng, altitude)
                     }
@@ -502,3 +554,7 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
         }
     }
 }
+
+internal fun KnownLocationItem.toLegacyMyLocation() = KnownLocationsDatabaseManager.MyLocation(
+    id, latLng.latitude, latLng.longitude, name, altitude, radius, hitCount, isLocked, source, isHome
+)

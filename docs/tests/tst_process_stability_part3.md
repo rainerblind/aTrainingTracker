@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.2  
+**Version**: 1.0.4  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 2
+**Total Tests**: 3
 
 ---
 
@@ -52,6 +52,26 @@
 
 ---
 
+### TST-ARC-011: **`repositories/` Upward `ui.*` Decoupling, `§2.5`/Thread-Confinement & `CoroutineScope` Closure, Monolith Decomposition & Hygiene Verification Suite (`ATT-10145`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-ARC-011` (`REQ-ARC-011.1`, `REQ-ARC-011.2`, `REQ-ARC-011.3`, `REQ-ARC-011.4`)
+- **Component**: `ArchitectureConformanceContractTest.kt`, `RepositoriesArchitectureHardeningTest.kt`, `BANALServiceRepositoryItpmsWiringTest.kt`, `ItpmsSessionCoordinatorResilienceTest.kt`, `KnownLocationsRepositoryTest.kt`, `RoutesRepositorySyncTest.kt`, `WorkoutSensorMergeRepositoryTest.kt`, `MultisportLapCoordinatorTest.kt`
+- **Jira**: `ATT-10145`
+- **Test Description**:
+  1. *Upward `ui.*` Layer Decoupling & Domain TPMS Alert Bridging Verification (`TST-ARC-011.1`, `ArchitectureConformanceContractTest.kt`, `RepositoriesArchitectureHardeningTest.kt`)*:
+     • Verify via `ArchitectureConformanceContractTest` that none of the target `repositories/` files import `com.atrainingtracker.*.ui.*` (with `WorkoutDeletionCoordinator.kt` explicitly bounded to the single `WorkoutMutationEvent` sealed-class import pending Slice 2 `ATT-11040` / `KT-34281`) and `ItpmsSessionCoordinator.kt` contains zero `R.string` / `Locale.US` UI alert formatting; verify via JVM unit tests in `RepositoriesArchitectureHardeningTest` that emitting `TpmsAlertEvent` on `TpmsAlertEventBus` bridges cleanly to `WorkoutNavigationEvents.tpmsAlert` using `Locale.getDefault()` formatting and clears symmetrically on `consumeTpmsAlert()`, while legacy `ui/` `typealias` shims and `DeletableWorkoutSnapshot` remain binary/source compatible. Tag `@Tst("TST-ARC-011.1")`.
+  2. *Thread Confinement, `§2.5` DB Encapsulation & `CoroutineScope` Removal Verification (`TST-ARC-011.2`, `ArchitectureConformanceContractTest.kt`, `RepositoriesArchitectureHardeningTest.kt`, `RoutesRepositorySyncTest.kt`)*:
+     • Verify via reflection/contract assertions that `EquipmentRepository` and `SportTypesRepository` do not implement `CoroutineScope`, `RoutesRepository.kt` has zero `.getDatabase()` calls and is removed from `BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS` (`13 -> 12`), `RoutesRepository.runInTransaction` delegates to `RoutesDatabaseManager.runInTransaction` with rollback on exception, Strava sync timestamps match deterministic `yyyy-MM-dd HH:mm` (`Locale.ROOT`), and `KnownLocationsRepository` `suspend` `KnownLocationItem` APIs + compatibility bridges execute confined on `effectiveDbDispatcher`/`KnownLocationsDB-Thread` without test-dispatcher deadlock. Tag `@Tst("TST-ARC-011.2")`.
+  3. *Monolith Decomposition & Collaborator Parity Verification (`TST-ARC-011.3`, `ArchitectureConformanceContractTest.kt`, `RepositoriesArchitectureHardeningTest.kt`, `BANALServiceRepository*Test.kt`, `WorkoutSensorMerge*Test.kt`)*:
+     • Verify `BANALServiceRepository.kt` (`943 <= 950 LoC`, `0` semicolon-packed lines) and `WorkoutSensorMergeRepository.kt` (`789 <= 800 LoC`) stay strictly `< 1,000 LoC`; verify `LiveSparklineRegistry`, `LiveTrackRehydrationCoordinator`, `ActiveWheelPositionCache`, `BanalServiceBroadcastBridge`, and `WorkoutSensorMergeSummaryRecomputer` preserve registration/backfill, retroactive altitude drift, generation-guarded wheel-position caching, broadcast bridging, and post-merge summary/extrema/export invalidation behavior across all existing and new unit suites. Tag `@Tst("TST-ARC-011.3")`.
+  4. *Production Hygiene, SQL Identifier Quoting & Detekt Baseline Ratchet Verification (`TST-ARC-011.4`, `RepositoriesArchitectureHardeningTest.kt`, `MultisportLapCoordinatorTest.kt`, `:app:detekt`, `check_static_analysis_baselines.py`)*:
+     • Verify `EquipmentRepository.equipmentList` returns `List<EquipmentDbHelper.EquipmentData>` with zero unchecked cast warnings; verify `MultisportLapSamplesRepositoryHelper` propagates `CancellationException` and `Error` out of `queryLastFiniteAltitude` (returning `Double.NaN` only on `Exception`) and executes idempotently quoted SQLite table identifiers across `ALTER TABLE` / `UPDATE` transitions (including hyphenated/special table names and pre-quoted `getTableName` outputs in Robolectric SQLite); verify `:app:detekt` passes (`0` unbaselined issues) with strictly reduced `app/detekt-baseline.xml` (`5,050 -> 5,028`, `-22` pruned) and `check_static_analysis_baselines.py --require-pmd` exit `0`. Tag `@Tst("TST-ARC-011.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -59,3 +79,5 @@
 | `1.0.0` | 2026-12-30 | Lane 3 Author (`ATT-11028`, `--as agent1`) | `ATT-11028` | Created `tst_process_stability_part3.md` (since `tst_process_stability_part2.md` reached `3,999 / 4,000` lines) and added `[Verified]` `TST-PRO-193` (`TST-PRO-193.1`–`.3`, symmetric with `REQ-PRO-193` `v1.0.172`, `@tst`-linked in `tools/test_jira_util.py` & `tools/test_auto_gate.py`) after `215/215` targeted Python tests PASS (`0` failed, `0` skipped), `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle`. |
 | `1.0.1` | 2026-12-30 | Lane 3 Author (`ATT-10975`, `--as agent1`) | `ATT-10975` | Added `[Planned]` `TST-STB-066` (`.1`–`.4`, Gate 3 `ATT-11065` Rev 1 hardened, symmetric with `REQ-STB-066` `v1.0.173`, preserving `REQ-PRO-120.2` net-new header without `Last-Approved-Baseline`/`Working-Tip-State`). |
 | `1.0.2` | 2026-12-30 | Lane 3 Author (`ATT-10975`, `--as agent1`) | `ATT-10975` | Promoted `TST-STB-066` (`.1`–`.4`, symmetric with `REQ-STB-066` `v1.0.174`, target `V5.0.1`) to `[Verified]` after `365/365` Tier-1 targeted/contract unit tests PASS across `73` suites (`DatabaseClusterAtomicityGeocoderAndCorruptionHardeningTest` `11/11` `@Tst("TST-STB-066.1"`–`.4")`), live `emulator-5554` smoke (`0` crashes), and `auto_gate.py --write-bundle`. |
+| `1.0.3` | 2026-12-30 | Lane 1 Author (`ATT-10145`, `--as agent1`) | `ATT-10145` | Added `[Planned]` `TST-ARC-011` (`TST-ARC-011.1`–`.4`, symmetric with `REQ-ARC-011` in `req_process_stability_part3.md` `v1.0.175`) verifying `repositories/` upward `ui.*` decoupling, `KnownLocationsRepository` confinement & `RoutesRepository` `§2.5` closure, `EquipmentRepository`/`SportTypesRepository` `CoroutineScope` removal, `BANALServiceRepository`/`WorkoutSensorMergeRepository` `< 1,000 LoC` decomposition, and `MultisportLapSamplesRepositoryHelper` / Detekt baseline hygiene. |
+| `1.0.4` | 2026-12-31 | Lane 1 Author (`ATT-10145`, `--as agent1`) | `ATT-10145` | Promoted `TST-ARC-011` (`TST-ARC-011.1`–`.4`, symmetric with `REQ-ARC-011` `v1.0.176`) to `[Verified]` after Stage 6 Bounce 1/5 heal (dynamic `CrankLengthPersistencePort` resolution & atomic `TpmsAlertEventBus` tests added in `RepositoriesArchitectureHardeningTest`, `13 -> 12` baseline spec parity), `:app:detekt` `0` unbaselined issues (`app/detekt-baseline.xml` `5,050 -> 5,028`, `-22` pruned), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10145/`. |
