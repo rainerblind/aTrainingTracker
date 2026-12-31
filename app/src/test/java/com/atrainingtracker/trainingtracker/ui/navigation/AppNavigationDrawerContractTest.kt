@@ -21,9 +21,16 @@ package com.atrainingtracker.trainingtracker.ui.navigation
 import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -31,9 +38,18 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.AmoledDarkColorScheme
+import com.atrainingtracker.trainingtracker.ui.theme.AmoledSurface
+import com.atrainingtracker.trainingtracker.ui.theme.DarkColorScheme
+import com.atrainingtracker.trainingtracker.ui.theme.DarkOnSurface
+import com.atrainingtracker.trainingtracker.ui.theme.DarkSurface
+import com.atrainingtracker.trainingtracker.ui.theme.LightColorScheme
+import com.atrainingtracker.trainingtracker.ui.theme.LightSurface
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -131,5 +147,126 @@ class AppNavigationDrawerContractTest {
         composeTestRule.onNodeWithText(context.getString(R.string.TrainingTracker)).assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.tab_workouts)).assertIsDisplayed().performClick()
         assertEquals(R.id.drawer_workouts, selectedId)
+    }
+
+    @Test
+    @Tst("TST-UI-2820.1")
+    fun drawerUnselectedItemColor_restoresNavyInLightAndPreservesHighContrastInDarkAndAmoled() {
+        val lightUnselected = resolveDrawerUnselectedColor(LightColorScheme)
+        val darkUnselected = resolveDrawerUnselectedColor(DarkColorScheme)
+        val amoledUnselected = resolveDrawerUnselectedColor(AmoledDarkColorScheme)
+
+        assertEquals(
+            "Light mode drawer unselected color must restore canonical navy #000080 (ATT-11042)",
+            Color(0xFF000080),
+            lightUnselected
+        )
+        assertEquals(TTColor.NavigationDrawerUnselectedLight, lightUnselected)
+        assertEquals(
+            "Dark mode drawer unselected color must preserve DarkOnSurface (#E3E2E6)",
+            DarkOnSurface,
+            darkUnselected
+        )
+        assertEquals(
+            "AMOLED mode drawer unselected color must preserve pure white (#FFFFFF)",
+            Color.White,
+            amoledUnselected
+        )
+        assertTrue(
+            "Light navy unselected color must meet WCAG AAA (>= 7.0:1) on LightSurface",
+            TTColor.calculateContrastRatio(lightUnselected, LightSurface) >= 7.0
+        )
+        assertTrue(
+            "Dark unselected color must meet WCAG AAA (>= 7.0:1) on DarkSurface",
+            TTColor.calculateContrastRatio(darkUnselected, DarkSurface) >= 7.0
+        )
+        assertTrue(
+            "AMOLED unselected color must meet WCAG AAA (>= 7.0:1) on AmoledSurface",
+            TTColor.calculateContrastRatio(amoledUnselected, AmoledSurface) >= 7.0
+        )
+
+        val item = DrawerItemConfig(
+            id = R.id.drawer_workouts,
+            iconRes = R.drawable.ic_save_to_disc,
+            titleRes = R.string.tab_workouts,
+            tintIcon = true
+        )
+
+        composeTestRule.setContent {
+            Column {
+                ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                    Surface(modifier = Modifier.testTag("drawer_item_light_unselected")) {
+                        DrawerItemView(item = item, isSelected = false, onClick = {})
+                    }
+                    Surface(modifier = Modifier.testTag("drawer_item_light_selected")) {
+                        DrawerItemView(item = item, isSelected = true, onClick = {})
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = false, setWindowColors = false) {
+                    Surface(modifier = Modifier.testTag("drawer_item_dark_unselected")) {
+                        DrawerItemView(item = item, isSelected = false, onClick = {})
+                    }
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = true, setWindowColors = false) {
+                    Surface(modifier = Modifier.testTag("drawer_item_amoled_unselected")) {
+                        DrawerItemView(item = item, isSelected = false, onClick = {})
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        fun countPixels(tag: String, predicate: (Int, Int, Int) -> Boolean): Int {
+            val bmp = composeTestRule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+            var hits = 0
+            for (y in 0 until bmp.height) {
+                for (x in 0 until bmp.width) {
+                    val px = bmp.getPixel(x, y)
+                    val r = (px shr 16) and 0xFF
+                    val g = (px shr 8) and 0xFF
+                    val b = px and 0xFF
+                    if (predicate(r, g, b)) hits++
+                }
+            }
+            return hits
+        }
+
+        val lightNavyPixels = countPixels("drawer_item_light_unselected") { r, g, b ->
+            b in 90..155 && r < 40 && g < 40 && (b - r) >= 60
+        }
+        val lightNeutralBlackPixels = countPixels("drawer_item_light_unselected") { r, g, b ->
+            r < 50 && g < 50 && b < 50
+        }
+        val lightSelectedPrimaryPixels = countPixels("drawer_item_light_selected") { r, g, b ->
+            b > 190 && g in 65..145 && r < 60
+        }
+        val darkLightTextPixels = countPixels("drawer_item_dark_unselected") { r, g, b ->
+            r > 180 && g > 180 && b > 180
+        }
+        val amoledWhiteTextPixels = countPixels("drawer_item_amoled_unselected") { r, g, b ->
+            r > 210 && g > 210 && b > 210
+        }
+
+        assertTrue(
+            "Light unselected DrawerItemView must render navy dark blue (#000080) pixels (hits=$lightNavyPixels)",
+            lightNavyPixels > 100
+        )
+        assertEquals(
+            "Light unselected DrawerItemView must not render neutral near-black (#1B1B1F) pixels",
+            0,
+            lightNeutralBlackPixels
+        )
+        assertTrue(
+            "Light selected DrawerItemView must keep vibrant primary blue (#1464F4) pixels (hits=$lightSelectedPrimaryPixels)",
+            lightSelectedPrimaryPixels > 100
+        )
+        assertTrue(
+            "Dark unselected DrawerItemView must render crisp light text/icon pixels (hits=$darkLightTextPixels)",
+            darkLightTextPixels > 100
+        )
+        assertTrue(
+            "AMOLED unselected DrawerItemView must render crisp white text/icon pixels (hits=$amoledWhiteTextPixels)",
+            amoledWhiteTextPixels > 100
+        )
     }
 }
