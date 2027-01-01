@@ -37,6 +37,7 @@ import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.util.TextWrapAudit
 import org.junit.Assert.assertTrue
 import java.io.File
 import java.io.FileOutputStream
@@ -183,27 +184,20 @@ internal object ComposeLayoutAuditHelper {
         violations: MutableList<LayoutViolation>
     ) {
         if (layout.lineCount < 2) return
-        for (lineIdx in 0 until layout.lineCount - 1) {
-            val lineEnd = layout.getLineEnd(lineIdx, visibleEnd = true)
-            val nextStart = layout.getLineStart(lineIdx + 1)
-            if (lineEnd == nextStart && lineEnd > 0 && lineEnd < text.length) {
-                val prevChar = text[lineEnd - 1]
-                val nextChar = text[lineEnd]
-                if (prevChar.isLetter() && nextChar.isLetter()) {
-                    val prevLine = text.substring(layout.getLineStart(lineIdx), lineEnd)
-                    val nextLineEnd = layout.getLineEnd(lineIdx + 1, visibleEnd = true).coerceAtMost(text.length)
-                    val nextLine = text.substring(nextStart, nextLineEnd)
-                    violations.add(
-                        LayoutViolation(
-                            kind = "MID_WORD_WRAP",
-                            screenLabel = screenLabel,
-                            detail = "Mid-word/orphan break in '${text.take(60)}': '$prevLine' / '$nextLine'"
-                        )
-                    )
-                    return
-                }
-            }
+        val lines = (0 until layout.lineCount).map { lineIdx ->
+            TextWrapAudit.LineSpan(
+                start = layout.getLineStart(lineIdx),
+                visibleEnd = layout.getLineEnd(lineIdx, visibleEnd = true)
+            )
         }
+        val midWordBreak = TextWrapAudit.findFirstMidWordWrap(text, lines) ?: return
+        violations.add(
+            LayoutViolation(
+                kind = "MID_WORD_WRAP",
+                screenLabel = screenLabel,
+                detail = "Mid-word/orphan break in '${text.take(60)}': '${midWordBreak.prevLine}' / '${midWordBreak.nextLine}'"
+            )
+        )
     }
 
     /**
