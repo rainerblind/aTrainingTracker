@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.20  
+**Version**: 1.0.22  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 11
+**Total Tests**: 12
 
 ---
 
@@ -218,6 +218,24 @@
 
 ---
 
+### TST-PRO-198: **Explicit `--base-ref` Precedence, `--week <YYYY-KWww>` Selector & Monday Prior-Week Lookback Verification Suite (`ATT-11005`, `G52-01`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-198` (`REQ-PRO-198.1`, `REQ-PRO-198.2`, `REQ-PRO-198.3`)
+- **Component**: `tools/_governance/cli.py`, `tools/_governance/diff_archaeology.py`, `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-11005`
+- **Test Description**:
+  1. *Explicit `--base-ref` Precedence Alongside `--weekly` & `--week` (`TST-PRO-198.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in isolated synthetic temp git repos (`TestATT11005WeeklyBaseRefAndWeekSelector`, `Rule 8.10.3`) that `governance_cli_main(["--repo-root", tmp, "--weekly", "--base-ref", prior_sha, "--check-retro-allowlist"])` (and with `--week` also passed) honors `prior_sha` without overwriting it, catches prior-week violations, prints the `=== Weekly Governance Summary ===` table, emits an `INFO:` precedence message (suppressed under `--coverage-json`), and still fails fast if `--week` has invalid syntax. Tag `@tst("TST-PRO-198.1")`.
+  2. *Strict `--week <YYYY-KWww>` ISO-Week Base Resolution & Validation (`TST-PRO-198.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in synthetic multi-week temp git repos that `parse_iso_week()` / `resolve_weekly_base_ref(repo_root=tmp, week="2026-KW52")` and `governance_cli_main(["--repo-root", tmp, "--weekly", "--week", "2026-KW52", ...])` resolve the latest commit strictly before `2026-12-21 00:00:00` without Monday lookback, that standalone `--week 2026-KW52 --check-req-quality` remains diff-scoped (not repo-wide `--all`), and that malformed or invalid ISO weeks (`2026-W52`, `2026-KW00`, `2026-KW54`, `2025-KW53`, `bogus`) raise `ValueError` / exit `2`. Tag `@tst("TST-PRO-198.2")`.
+  3. *Monday 24-Hour Prior-Week Lookback, UTC/Local Boundary, ISO Year Rollover & Live KW52 Re-Verification (`TST-PRO-198.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in synthetic temp git repos across `2026-KW52`/`KW53` and `2026-KW53`/`2027-KW01` (naive local and tz-aware UTC `now` plus exact `00:00:00` boundary commits) that `resolve_weekly_base_ref()` shifts back 7 days to the completed prior ISO week on Monday `00:00:00`, Monday `14:00:00`, and Monday `23:59:59`, resolves the current ISO week starting Tuesday `00:00:00`, preserves `TST-PRO-154.2` mid-week & fallback behavior, and re-verifies `python3 tools/verify_requirement_governance.py --weekly --base-ref 4d948cba --offline` in Stage 5 with documented outcome. Tag `@tst("TST-PRO-198.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -243,3 +261,5 @@
 | `1.0.18` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Promoted `TST-PRO-196` (`TST-PRO-196.1`–`.3`, symmetric with `REQ-PRO-196` `v1.0.189`) to `[Verified]` after `ReleaseCiAndLintConfigContractTest` (`42/42` PASS), live `:app:koverXmlReportDebug` (`140` `<package>` nodes / `11/11` `CRITICAL_SUBSYSTEMS` `matched=True`), `tools/test_generate_test_evidence.py` (`35/35` PASS), and `tools/test_*.py` (`1,064/1,064` PASS). |
 | `1.0.19` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Added `[Planned]` `TST-PRO-197` (`TST-PRO-197.1`–`.3`, symmetric with `REQ-PRO-197` in `req_process_stability_part3.md` `v1.0.191`) covering synthetic-fixture post-`ATT-10664` lightweight `Schicht` cache capture & `completeDate` backfill, 21-`Schicht` weekly scorecard completeness, and composite `baseline_manager.py weekly-closeout` orchestration. |
 | `1.0.20` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Promoted `TST-PRO-197` (`TST-PRO-197.1`–`.3`, symmetric with `REQ-PRO-197` `v1.0.192`) to `[Verified]` after full `tools/test_*.py` PASS, live `2026-KW52` `21/21` backfill (`--check-metrics` PASS), `verify_skills.py` (`13/13` PASS), and `auto_gate.py --write-bundle`. |
+| `1.0.21` | 2027-01-01 | Lane 2 Author (`ATT-11005`, `--as agent1`) | `ATT-11005` | Added `[Planned]` `TST-PRO-198` (`TST-PRO-198.1`–`.3`, symmetric with `REQ-PRO-198` in `req_process_stability_part3.md` `v1.0.193`, `Rule 8.10.3` synthetic tempdirs) covering explicit `--base-ref` precedence over `--weekly`/`--week`, strict `--week <YYYY-KWww>` parsing & resolution, and Monday `< 24h` prior-week lookback with UTC/local & ISO year-rollover boundary verification. |
+| `1.0.22` | 2027-01-01 | Lane 2 Author (`ATT-11005`, `--as agent1`) | `ATT-11005` | Promoted `TST-PRO-198` (`TST-PRO-198.1`–`.3`, symmetric with `REQ-PRO-198` `v1.0.194`) to `[Verified]` after `201/201` `tools/test_verify_requirement_governance.py` PASS (`@tst("TST-PRO-198.1"`–`.3")`, G1–G5 verified), live KW52 re-verification over `4d948cba..HEAD`, and `auto_gate.py --write-bundle`. |

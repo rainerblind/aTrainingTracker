@@ -38,6 +38,7 @@ from tools.verify_requirement_governance import (
     verify_dangling_references,
     find_duplicate_heading_ids,
     parse_diff_requirements,
+    parse_iso_week,
     parse_work_product_header,
     recalculate_master_index_tables,
     resolve_weekly_base_ref,
@@ -7258,7 +7259,7 @@ class TestAtt10123GovernanceHardening(unittest.TestCase):
 
             resolved, desc = resolve_weekly_base_ref(
                 repo_root=tmpdir,
-                now=datetime.datetime(2026, 12, 7, 15, 0, 0),
+                now=datetime.datetime(2026, 12, 8, 15, 0, 0),
             )
             self.assertEqual(resolved, c_prev_week)
             self.assertIn("2026-KW50", desc)
@@ -10709,6 +10710,147 @@ class TestAtt10282GovernanceModularization(unittest.TestCase):
         ok_chore, _ = psl._validate_merge_commit_hygiene(["device_testing/agent_emulator.py"], "chore: bump", "ATT-10407")
         self.assertFalse(ok_chore)
         self.assertIn("device_testing/", bm._BETA_INTERNAL_ONLY_PREFIXES)
+
+
+class TestATT11005WeeklyBaseRefAndWeekSelector(unittest.TestCase):
+    """ATT-11005 (G52-01 / REQ-PRO-198 / TST-PRO-198): Explicit --base-ref precedence, --week, and Monday lookback."""
+
+    @staticmethod
+    def _git_env(ts):
+        env = os.environ.copy()
+        env.update({"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@e", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@e", "GIT_AUTHOR_DATE": ts, "GIT_COMMITTER_DATE": ts})
+        return env
+
+    @classmethod
+    def _commit(cls, repo, rel_path, content, msg, ts):
+        fp = os.path.join(repo, rel_path)
+        os.makedirs(os.path.dirname(fp), exist_ok=True)
+        with open(fp, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        env = cls._git_env(ts)
+        subprocess.run(["git", "add", "."], cwd=repo, env=env, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "commit", "-m", msg], cwd=repo, env=env, check=True, stdout=subprocess.DEVNULL)
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+
+    @classmethod
+    def _run_cli(cls, argv):
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                governance_cli_main(argv)
+            return 0, out.getvalue(), err.getvalue()
+        except SystemExit as exc:
+            return exc.code, out.getvalue(), err.getvalue()
+
+    @tst("TST-PRO-198.1")
+    def test_tst_pro_198_1_explicit_base_ref_precedence_over_weekly_and_week(self):
+        """TST-PRO-198.1: Explicit --base-ref is honored alongside --weekly/--week; INFO suppressed under --coverage-json."""
+        with tempfile.TemporaryDirectory() as tmp:
+            cur_y, cur_w, _ = datetime.datetime.now().isocalendar()
+            cur_mon = datetime.datetime.fromisocalendar(cur_y, cur_w, 1)
+            t_base = (cur_mon - datetime.timedelta(days=10)).strftime("%Y-%m-%dT10:00:00+00:00")
+            t_bad = (cur_mon - datetime.timedelta(days=8)).strftime("%Y-%m-%dT12:00:00+00:00")
+            t_clean = (cur_mon + datetime.timedelta(days=2)).strftime("%Y-%m-%dT12:00:00+00:00")
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, env=self._git_env(t_base), check=True, stdout=subprocess.DEVNULL)
+            c_base = self._commit(tmp, "a.txt", "base\n", "ATT-11005: base", t_base)
+            self._commit(tmp, "illegal.py", "x = 1\n", "chore(ceremony2): violation", t_bad)
+            self._commit(tmp, "docs/engineering/retros/Sprint_Review_and_Retro_ATT-1.md", "# ok\n", "chore(ceremony2): ok", t_clean)
+
+            rc, out, err = self._run_cli(["--repo-root", tmp, "--weekly", "--base-ref", c_base, "--check-retro-allowlist"])
+            self.assertEqual(rc, 1)
+            self.assertIn(f"INFO: --weekly honoring explicit --base-ref '{c_base}'.", out)
+            self.assertIn("=== Weekly Governance Summary ===", out)
+            self.assertIn("illegal.py", err)
+
+            rc2, out2, _ = self._run_cli(["--repo-root", tmp, "--weekly", "--base-ref", c_base, "--week", "2026-KW53", "--check-retro-allowlist"])
+            self.assertEqual(rc2, 1)
+            self.assertIn(f"Explicit --base-ref '{c_base}' takes precedence over --week '2026-KW53'.", out2)
+
+            rc_j, out_j, _ = self._run_cli(["--repo-root", tmp, "--weekly", "--base-ref", c_base, "--week", "2026-KW53", "--coverage-json"])
+            self.assertEqual(rc_j, 0)
+            self.assertNotIn("INFO:", out_j)
+            self.assertIsInstance(json.loads(out_j), dict)
+
+            rc_bad, _, _ = self._run_cli(["--repo-root", tmp, "--weekly", "--base-ref", c_base, "--week", "2026-W52", "--check-retro-allowlist"])
+            self.assertEqual(rc_bad, 2)
+
+    @tst("TST-PRO-198.2")
+    def test_tst_pro_198_2_week_selector_validation_and_diff_scoped_quality(self):
+        """TST-PRO-198.2: --week resolves exact ISO week (no lookback), rejects invalid weeks, keeps --check-req-quality diff-scoped."""
+        for wk, exp in (("2026-KW52", (2026, 52)), ("2026-KW53", (2026, 53)), ("2027-KW01", (2027, 1))):
+            self.assertEqual(parse_iso_week(wk), exp)
+        for bad in ("2026-W52", "2026-KW00", "2026-KW54", "2025-KW53", "2026-KW52\n", "2026-kw52", "", None, 202652):
+            with self.assertRaises(ValueError, msg=f"Expected ValueError for {bad!r}"):
+                parse_iso_week(bad)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, env=self._git_env("2026-12-20T22:00:00+00:00"), check=True, stdout=subprocess.DEVNULL)
+            bad_kw51 = (
+                "# Living Requirements\n\n### REQ-PRO-901: Old Broken [Planned]\n"
+                "- **Tests**: `TST-PRO-901`\n- **Priority**: High\n- **Type**: Non-Functional\n"
+                "- **Verification Method**: Unit\n- **Description**: System SHALL a AND SHALL b.\n"
+            )
+            c_kw51 = self._commit(tmp, "docs/requirements/req_process_stability_part1.md", bad_kw51, "ATT-11005: kw51", "2026-12-20T22:00:00+00:00")
+            bad_kw52 = bad_kw51 + (
+                "\n### REQ-PRO-902: KW52 Broken [Planned]\n- **Tests**: `TST-PRO-902`\n"
+                "- **Priority**: High\n- **Type**: Non-Functional\n- **Verification Method**: Unit\n"
+                "- **Description**: System SHALL x AND SHALL y.\n"
+            )
+            self._commit(tmp, "docs/requirements/req_process_stability_part1.md", bad_kw52, "ATT-11005: kw52 req", "2026-12-23T12:00:00+00:00")
+            c_kw52 = self._commit(tmp, "bad_kw52.py", "bad = 1\n", "chore(ceremony2): kw52 bad", "2026-12-24T12:00:00+00:00")
+            self._commit(tmp, "docs/engineering/retros/Sprint_Review_and_Retro_ATT-2.md", "# kw53\n", "chore(ceremony2): kw53 ok", "2026-12-28T09:00:00+00:00")
+
+            mon_kw53 = datetime.datetime(2026, 12, 28, 10, 0, 0, tzinfo=datetime.timezone.utc)
+            r52, d52 = resolve_weekly_base_ref(repo_root=tmp, now=mon_kw53, week="2026-KW52")
+            self.assertEqual(r52, c_kw51)
+            self.assertIn("2026-KW52", d52)
+            self.assertNotIn("Monday lookback", d52)
+            r53, d53 = resolve_weekly_base_ref(repo_root=tmp, now=mon_kw53, week="2026-KW53")
+            self.assertEqual(r53, c_kw52)
+            self.assertIn("2026-KW53", d53)
+
+            rc52, _, err52 = self._run_cli(["--repo-root", tmp, "--weekly", "--week", "2026-KW52", "--check-retro-allowlist"])
+            self.assertEqual(rc52, 1)
+            self.assertIn("bad_kw52.py", err52)
+            self.assertEqual(self._run_cli(["--repo-root", tmp, "--weekly", "--week", "2026-KW53", "--check-retro-allowlist"])[0], 0)
+            # Standalone --week --check-req-quality stays diff-scoped (G4)
+            self.assertEqual(self._run_cli(["--repo-root", tmp, "--week", "2026-KW53", "--check-req-quality"])[0], 0)
+            rc_q52, _, err_q52 = self._run_cli(["--repo-root", tmp, "--week", "2026-KW52", "--check-req-quality"])
+            self.assertEqual(rc_q52, 1)
+            self.assertIn("REQ-PRO-902", err_q52)
+            self.assertNotIn("REQ-PRO-901", err_q52)
+            self.assertEqual(self._run_cli(["--repo-root", tmp, "--week", "2025-KW53", "--check-retro-allowlist"])[0], 2)
+
+    @tst("TST-PRO-198.3")
+    def test_tst_pro_198_3_monday_lookback_utc_exact_midnight_and_year_rollover(self):
+        """TST-PRO-198.3: Monday <24h prior-week lookback, Tuesday boundary, strict <00:00:00, UTC tz & 53-week year rollover."""
+        utc = datetime.timezone.utc
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, env=self._git_env("2026-12-20T23:59:59+00:00"), check=True, stdout=subprocess.DEVNULL)
+            c_kw51 = self._commit(tmp, "f.txt", "kw51\n", "ATT-11005: kw51", "2026-12-20T23:59:59+00:00")
+            self._commit(tmp, "f.txt", "kw52_00\n", "ATT-11005: exact midnight", "2026-12-21T00:00:00+00:00")
+            c_kw52 = self._commit(tmp, "f.txt", "kw52\n", "ATT-11005: kw52", "2026-12-27T22:00:00+00:00")
+            c_kw53 = self._commit(tmp, "f.txt", "kw53\n", "ATT-11005: kw53", "2027-01-03T20:00:00+00:00")
+            self._commit(tmp, "f.txt", "2027w01\n", "ATT-11005: 2027 kw01", "2027-01-04T09:00:00+00:00")
+
+            self.assertEqual(resolve_weekly_base_ref(repo_root=tmp, now=datetime.datetime(2026, 12, 22, 10, 0, tzinfo=utc))[0], c_kw51)
+            for mon_dt in (datetime.datetime(2026, 12, 28, 0, 0, 0, tzinfo=utc), datetime.datetime(2026, 12, 28, 14, 0, 0, tzinfo=utc), datetime.datetime(2026, 12, 28, 23, 59, 59, tzinfo=utc), datetime.datetime(2026, 12, 28, 14, 0, 0)):
+                r_mon, d_mon = resolve_weekly_base_ref(repo_root=tmp, now=mon_dt)
+                self.assertEqual(r_mon, c_kw51, d_mon)
+                self.assertIn("2026-KW52", d_mon)
+                self.assertIn("Monday lookback", d_mon)
+            r_tue, d_tue = resolve_weekly_base_ref(repo_root=tmp, now=datetime.datetime(2026, 12, 29, 0, 0, 0, tzinfo=utc))
+            self.assertEqual(r_tue, c_kw52)
+            self.assertIn("2026-KW53", d_tue)
+            self.assertNotIn("Monday lookback", d_tue)
+            r_roll, d_roll = resolve_weekly_base_ref(repo_root=tmp, now=datetime.datetime(2027, 1, 4, 8, 0, 0, tzinfo=utc))
+            self.assertEqual(r_roll, c_kw52)
+            self.assertIn("2026-KW53", d_roll)
+            self.assertIn("Monday lookback", d_roll)
+            r_tue27, d_tue27 = resolve_weekly_base_ref(repo_root=tmp, now=datetime.datetime(2027, 1, 5, 0, 0, 0, tzinfo=utc))
+            self.assertEqual(r_tue27, c_kw53)
+            self.assertIn("2027-KW01", d_tue27)
+            self.assertNotIn("Monday lookback", d_tue27)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.192  
+**Version**: 1.0.194  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 91
+**Total Requirements**: 92
 **Total Requirements**: 54
 
 ---
@@ -2465,6 +2465,32 @@
 
 ---
 
+### REQ-PRO-198: Explicit `--base-ref` Precedence, `--week <YYYY-KWww>` Selector & Monday Prior-Week Lookback for `verify_requirement_governance.py --weekly` (`ATT-11005`, `G52-01`) [Verified]
+- **Target Release**: `V5.0.1`
+- **Tests**: `TST-PRO-198`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `tools/_governance/cli.py`, `tools/_governance/diff_archaeology.py`, `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`
+- **Localization Parity**: `N/A - Python governance tooling & tests only`
+- **Rationale**: During the 2026-KW52 Dual-Vendor ASPICE 4.0 Cross-Audit (`ATT-10933`, Finding `G52-01` independently confirmed by Claude `M405` in §3.3), `tools/_governance/cli.py:508-510` unconditionally overwrote explicit `--base-ref` inside `if args.weekly:`, and `resolve_weekly_base_ref()` resolved Monday `2026-12-28` to newly started `2026-KW53` (`2c02bba5`), auditing only `11/254` commits (`4.3%`) and silently skipping `95.7%` of completed `2026-KW52` (`ATT-11005`).
+- **Description**: Restore reliable weekly governance audit coverage by honoring explicit `--base-ref`, adding explicit `--week <YYYY-KWww>` selection, and defaulting Monday invocations within the first 24 hours of a new ISO week to the completed prior ISO week.
+  1. *Explicit `--base-ref` Precedence Over `--weekly` & `--week` (`REQ-PRO-198.1`, `tools/_governance/cli.py`)*: When `--base-ref <REF>` is explicitly provided alongside `--weekly` and/or `--week <YYYY-KWww>`, `verify_requirement_governance.py` SHALL honor the explicit `--base-ref` without overwriting it while preserving all `--weekly` multi-commit semantics (`weekly=True`, grouped summary table, archaeology skip, post-codification `Q1`–`Q5` scoping, pending-baseline tolerance), emitting an `INFO:` diagnostic (unless `--coverage-json`), and still validating `--week` syntax when passed.
+  2. *Strict `--week <YYYY-KWww>` ISO-Week Base Resolution (`REQ-PRO-198.2`, `tools/_governance/cli.py`, `tools/_governance/diff_archaeology.py`, `tools/verify_requirement_governance.py`)*: `verify_requirement_governance.py` SHALL expose a `--week <YYYY-KWww>` CLI option and `parse_iso_week()` / `resolve_weekly_base_ref(..., week=...)` API resolving `--base-ref` to the latest commit on `HEAD` strictly before Monday `00:00:00` of the requested ISO week without Monday lookback (keeping `--check-req-quality` diff-scoped when `--week` is supplied without `--all`), while failing fast with a non-zero exit / `ValueError` on malformed or non-existent ISO week strings.
+  3. *Monday 24-Hour Prior-Week Lookback & Timezone/Rollover Safety (`REQ-PRO-198.3`, `tools/_governance/diff_archaeology.py`)*: When `--weekly` resolves automatically without explicit `--base-ref` or `--week` within the first 24 hours of a new ISO week (Monday `00:00:00` through `23:59:59.999999`), `resolve_weekly_base_ref()` SHALL shift the target ISO week back by 7 days via ISO-calendar arithmetic (handling 52/53-week ISO year rollovers and preserving naive local vs tz-aware UTC/offset cutoffs with strict `< Monday 00:00:00` `-1s` precision), whereas invocations at Tuesday `00:00:00` (`>= 24h`) or later resolve the current ISO week.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-198` (`.1`–`.3`) refining `[Verified]` `REQ-PRO-154.2` (`ATT-10123`) in `tools/_governance/cli.py`, `tools/_governance/diff_archaeology.py`, and `tools/verify_requirement_governance.py`.
+  2. *Historical Origin & Commit Trace*: `357ff807` (`ATT-10123`, `2026-12-07`, `REQ-PRO-154.2`) introduced `--weekly`; `f6904a7b` (`ATT-10447`) added `base_ref_explicit` for `--check-req-quality`; `cd0936c7` (`ATT-10282`) modularized `cli.py` and `diff_archaeology.py`.
+  3. *Root Reason for Existing Formulation*: `ATT-10123` assumed `--weekly` always targeted the current ISO week and would never combine with `--base-ref`; `ATT-10447` added `base_ref_explicit` only for `verify_requirement_quality()`.
+  4. *Preservation of Core Invariants*: Preserves `REQ-PRO-154.2` fallback chain (pre-week commit -> root commit -> `develop` -> `HEAD`), `REQ-PRO-164` `--weekly` summary table & multi-commit semantics, `REQ-PRO-171.2` pending-baseline tolerance, `REQ-PRO-161.5` default repo-wide `--check-req-quality`, stdlib-only imports, and `Rule 8.10.2`/`8.10.3` caps (`0` new `tools/*.py` scripts, synthetic tempdirs only).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* explicit `--base-ref <REF>` passed with `--weekly` (with or without `--week`), *When* `verify_requirement_governance.py` runs, *Then* `<REF>` is honored verbatim with `weekly=True` semantics preserved and an `INFO:` diagnostic printed.
+  • *Given* `--week <YYYY-KWww>` (valid or invalid), *When* `resolve_weekly_base_ref(..., week=...)` or CLI executes without `--base-ref`, *Then* valid weeks resolve the latest commit strictly before Monday `00:00:00` of that ISO week (no lookback) and invalid weeks fail fast with `ValueError` / exit `2`.
+  • *Given* automatic `--weekly` invocation on Monday (`< 24h` into a new ISO week, including `2027-KW01 -> 2026-KW53` and tz-aware UTC `now`) vs Tuesday `00:00:00` (`>= 24h`), *When* `resolve_weekly_base_ref()` executes, *Then* Monday resolves the completed prior ISO week and Tuesday resolves the current ISO week.
+- **Invariants**: Zero `app/src/**` or `strings*.xml` edits; stdlib-only imports; zero net-new `tools/*.py` scripts (`Rule 8.10.2`); synthetic tempdir fixtures only (`Rule 8.10.3`); `Localization Parity: N/A - Python governance tooling & tests only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -2675,3 +2701,5 @@
 | `1.0.186` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Added `[Planned]` `REQ-PRO-195` (`REQ-PRO-195.1`–`.2`, Epic `ATT-10406` Wave 2.5, symmetric with `TST-PRO-195` in `tst_process_stability_part3.md` `v1.0.14`) codifying the Lean Android Testing Pyramid & Anti-Fragmentation Policy across `.agents/rules/aspice_governance.md` (`<= 15,360 B`), `docs/coding_standards.md` (`§5.4`/`§5.4a`), and `.agents/skills/stage{2,3,4,5,6}*/SKILL.md` (pure-JVM first, max 1 Robolectric UI suite/screen, delete signature-only reflection stubs, Stage 6 micro-file bounce trigger). |
 | `1.0.187` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Promoted `REQ-PRO-195` (`REQ-PRO-195.1`–`.2`, symmetric with `TST-PRO-195` `v1.0.15`) to `[Verified]` after Gate 3 (`ATT-11095`) PASS, `.agents/rules/aspice_governance.md` (`v1.0.65`, `15,243 B <= 15,360 B`), `docs/coding_standards.md` (`v1.0.7`, `§5.4`/`§5.4a`), Stage 2–6 skills aligned, `677/677` governance-reader Python tests PASS across `11` suites (`@tst("TST-PRO-195.1"`–`.2")`), `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11088/`). |
 | `1.0.188` | 2027-01-01 | Lane 1 Author (`ATT-10197`, `--as agent1`) | `ATT-10197` | Added and promoted `[Verified]` `REQ-ARC-015` (`REQ-ARC-015.1`–`.4`, symmetric with `TST-ARC-015` in `tst_process_stability_part3.md` `v1.0.16`, target `V5.0.1`) for `exporter/`, `cloud/` & `onlinecommunities/` upward `ui.*` decoupling, `§2.5` file-writer/packager/manager `WorkoutRepository` routing, dead Strava/`BaseExporter` island excision, `10`-entry slice PMD baseline clearance (`47 -> 37`), `MetricItem` label-wrap regression fix (`RadarTrafficSummaryCardTest`), and live `emulator-5554` smoke. |
+| `1.0.193` | 2027-01-01 | Lane 2 Author (`ATT-11005`, `--as agent1`) | `ATT-11005` | Added `[Planned]` `REQ-PRO-198` (`REQ-PRO-198.1`–`.3`, symmetric with `TST-PRO-198` in `tst_process_stability_part3.md` `v1.0.21`, `G52-01`) for honoring explicit `--base-ref` alongside `--weekly`/`--week`, adding strict `--week <YYYY-KWww>` ISO-week base resolution, and adding Monday `< 24h` prior-week lookback with UTC/local and ISO year-rollover safety in `verify_requirement_governance.py`. |
+| `1.0.194` | 2027-01-01 | Lane 2 Author (`ATT-11005`, `--as agent1`) | `ATT-11005` | Promoted `REQ-PRO-198` (`REQ-PRO-198.1`–`.3`, symmetric with `TST-PRO-198` in `tst_process_stability_part3.md` `v1.0.22`) to `[Verified]` after Gate 3 (`ATT-11116`) PASS + all 5 guardrails (G1–G5), `201/201` `tools/test_verify_requirement_governance.py` PASS (`@tst("TST-PRO-198.1"`–`.3")`, `+142 <= +165` LoC, synthetic tempdirs only), live `--weekly --base-ref 4d948cba --offline` & `--weekly --week 2026-KW52` re-verification, `INSTALL_REQUIRED=false`, and `auto_gate.py --write-bundle`. |
