@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 1 of 2)
 
 **Document ID**: `DOC-TST-PRO-P1`  
-**Version**: 1.0.13  
+**Version**: 1.0.14  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -2243,8 +2243,8 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-050`
-- **Component**: `app/src/test/java/com/atrainingtracker/trainingtracker/build/ArchitectureConformanceContractTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/SourceTextReadingAuditContractTest.kt`, `docs/architecture.md`
-- **Jira**: `ATT-6182`, `ATT-6734`
+- **Component**: `app/src/test/java/com/atrainingtracker/trainingtracker/build/ArchitectureConformanceContractTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/SourceTextReadingAuditContractTest.kt`, `docs/architecture.md`, `docs/coding_standards.md`
+- **Jira**: `ATT-6182`, `ATT-6734`, `ATT-11106`
 - **Test Description**:
   1. *UI Layer DatabaseManager Isolation & Downward Ratchet Test (`TST-PRO-050.1`, `ArchitectureConformanceContractTest.kt`)*:
   • Recursively scan all `.java` and `.kt` source files in both `trainingtracker/ui/` and `banalservice/ui/` after stripping block and line comments.
@@ -2260,6 +2260,10 @@
   5. *Database Layer Upward Import Prohibition Test (`TST-PRO-050.5`, `ArchitectureConformanceContractTest.kt`)*:
   • Recursively scan all `.java` and `.kt` files in `database/` packages (`trainingtracker/database`, `banalservice/database`, `database`).
   • Assert that zero persistence classes import `androidx.compose.*` or presentation UI screens/composables.
+  6. *Pure Domain & Scientific Platform-Import Downward Ratchet & Tripwire Test (`TST-PRO-050.6`, `ArchitectureConformanceContractTest.kt`)*:
+  • Recursively scan all `.kt`/`.java` files across the `11` audited pure packages (`trainingtracker/domain`, `trainingtracker/physiology`, `trainingtracker/routes`, `banalservice/filters`, `banalservice/odometry`, `banalservice/sensor/formater`, `trainingtracker/geo`, `trainingtracker/zones`, `trainingtracker/tcx`, `trainingtracker/climbs`, `trainingtracker/tracker/model`) after line-preserving comment stripping.
+  • Assert zero unallowlisted `android.*` (excl. `androidx.annotation.*`), `com.atrainingtracker.R`, or `com.google.android.gms.*` imports outside `BASELINE_ALLOWED_DOMAIN_PLATFORM_IMPORTS` (`46` entries), and fail monotonically if any baselined entry becomes clean/stale.
+  • Execute pure-JVM synthetic tripwires proving detection of `android.content.Context`, `android.util.Log`, `com.atrainingtracker.R`, and `com.google.android.gms.maps.model.LatLng`, exclusion of `androidx.annotation.*`, actionable failure text (`ADR-008` / `docs/coding_standards.md`), stale-entry failure, and `//` / `/* ... */` comment safety. Tag `@Tst("TST-PRO-050.6")`.
 
 ### TST-PRO-051: **Android Instrumented Test Infrastructure & Emulator CI Contract Test Suite** [Verified]
 - **Priority**: High
@@ -2555,3 +2559,4 @@
 | `1.0.11` | 2026-12-16 | Lane 3 Author (`ATT-5484`, `--as agent1`) | `ATT-5484` | Expanded `[Verified]` `TST-PRO-033` (`.1`–`.5`) to enforce 9-locale parity (`de, en, es, fr, it, ja, nl, pl, pt` = 90 files), shared `../img/` assets, 2-column `width="240"` layout, 9-language switchers, and 1:1 anchor parity via `TestOnlineUserGuideContract` in `tools/test_doc_and_system_contracts.py`. |
 | `1.0.12` | 2026-12-21 | Lane 3 Author (`ATT-10819`, `--as agent1`) | `ATT-10819` | Added and verified `TST-BLD-004` (`.1`–`.4`, `[Verified]`, strictly symmetric with `REQ-BLD-004`) with verbatim passing Play (`276/276`), Opensource (`151/151`, incl. `OpensourceFlavorIsolationTest` `3/3`), R8 `:app:assembleOpensourceRelease`, classpath/merged-manifest `BILLING` isolation, Detekt, and Python governance/auto_gate unit tests. |
 | `1.0.13` | 2026-12-31 | Interactive PO Session (`ATT-10555`, Rainer Blind & Coordinator) | `ATT-10555` | Updated `[Verified]` `TST-PRO-033` (`.3`–`.5`, symmetric with `REQ-PRO-033` `v1.0.12`) to verify Option B localized EN (`docs/guide/img/*.png`) and DE (`docs/guide/img/de/*.png`) 1:1 `< 1 MB` screenshot parity (58 visually inspected V5.0.0 PNGs), `OnlineUserGuideScreenshotTest` (`10/10` PASS across `en` & `de`), and `TestOnlineUserGuideContract` (`4/4` PASS). |
+| `1.0.14` | 2027-01-01 | Lane 2 Author (`ATT-11106`, `--as agent1`) | `ATT-11106` | Added and verified `TST-PRO-050.6` (`[Verified]`, `ArchitectureConformanceContractTest` `26/26 PASS`) enforcing monotonic downward ratchet `BASELINE_ALLOWED_DOMAIN_PLATFORM_IMPORTS` (`46` legacy files across `11` pure packages) and pure-JVM tripwires for `android.*`, `com.atrainingtracker.R`, `com.google.android.gms.*`, and comment-stripping safety (`ADR-008`). |

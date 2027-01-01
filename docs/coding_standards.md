@@ -1,7 +1,7 @@
 # aTrainingTracker: Technical Architecture & Coding Standards
 
 **Document ID**: `DOC-STD-CODING`  
-**Version**: 1.0.8  
+**Version**: 1.0.9  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -121,8 +121,9 @@ This document serves as the authoritative living source of truth for software en
 * **Explicit Carve-Outs (No Speculative Wrappers or Legacy Churn)**:
   * **Platform Adapter Packages**: Android SDK, GMS, Bluetooth/ANT+, SQLite, and OS service APIs remain explicitly permitted inside Android Platform Adapter packages — `banalservice/devices/**` (`MyBTLEDevice`, `MyANTDevice`, `PolarOnlineStreamingBridge`, `AttFusedDevice`), `TrackerService`, `BANALService`, `WorkoutPostProcessingService`, `database/` SQLite/Cursor implementations (`*DatabaseManager`, `*DbHelper`, `*RepositoryDao`), map renderer widget wrappers (`ATrainingTrackerMap.kt`, `GoogleMapsAvailabilityGuard`, `MapsforgeOfflineTileProvider`), `cloud/healthconnect/`, `app/src/{play,opensource}/` adapters, and Android `WorkManager` workers, `Service`s, and `Activity` hosts.
   * **Untouched Legacy Code & `ADR-001` `Keep` Classes**: Developers and AI agents **MUST NOT** speculatively wrap or rewrite untouched legacy Java/Android files (including `ADR-001` `Keep` core services/RF drivers or existing `PathPoint` `LatLng` references) outside a ticket's explicit scope.
-* **Stage 3 / Stage 4 / Stage 6 Review Awareness**:
+* **Stage 3 / Stage 4 / Stage 6 Review & CI Enforcement**:
   * Stage 3 Implementation Plans should note whether newly introduced components belong to the Shared Core or Platform Adapter Shell; Stage 4 construction and Stage 6 Cold Reviews check Rules 1–4 above on new/touched shared files while honoring the platform-adapter and untouched-legacy carve-outs.
+  * `ArchitectureConformanceContractTest#testDomainAndScientificPackages_platformImportDownwardRatchet` (`REQ-PRO-050.6`) automatically fails on any net-new `android.*` (excluding `androidx.annotation.*`), `com.atrainingtracker.R`, or `com.google.android.gms.*` imports across the `11` audited pure domain, physiology, route, filter, odometry, formatter, geo, zone, TCX, climb, and tracker-model packages outside `BASELINE_ALLOWED_DOMAIN_PLATFORM_IMPORTS` and ratchets down monotonically whenever grandfathered files are cleaned up.
 
 ---
 
@@ -393,3 +394,4 @@ This document serves as the authoritative living source of truth for software en
 | `1.0.6` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added §5.1a mandating real platform state-machine tests (e.g. Robolectric `ShadowAudioTrack` / `ShadowBluetoothGatt` / `ShadowSensorManager` or authentic AOSP transition sequences) or explicit on-device smoke verification for `AudioTrack`, `BluetoothGatt`, and `Sensor`/`SensorManager` validators (`Q51-01`), and reset `Status: Reviewed` (`Pending PO Sign-Off`) per §5.13. |
 | `1.0.7` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Clarified §5.4 and added §5.4a codifying the Lean Android Testing Pyramid & Anti-Fragmentation Policy (`REQ-PRO-195` / `Rule 8.10.4`: pure-JVM first with `createComposeRule()`/SQLite/`§5.1a` carve-outs, max 1 consolidated Robolectric UI suite per screen / extend canonical `*Test.kt`, delete signature-only `*Kt` reflection stubs without 1-for-1 Robolectric inflation), and updated `Working-Tip-State: Reviewed (delta since 5c891d1c)` per §5.13. |
 | `1.0.8` | 2027-01-01 | Lane 1 Author (`ATT-11105`, `--as agent1`) | `ATT-11105` | Added §1.13 codifying Zero-Regret Multiplatform Portability Rules for new and touched shared code (`ADR-008`: zero `android.*`/`R.string.*`/`gms.maps.model.LatLng` in shared logic, Kotlin stdlib/Coroutines over new JVM executors/`Handler`/`ThreadLocal`, pure-Kotlin port interfaces for new OS/hardware/cloud/health integrations) with explicit platform-adapter and untouched-legacy (`ADR-001` `Keep`) carve-outs. |
+| `1.0.9` | 2027-01-01 | Lane 2 Author (`ATT-11106`, `--as agent1`) | `ATT-11106` | Cross-referenced `ArchitectureConformanceContractTest#testDomainAndScientificPackages_platformImportDownwardRatchet` (`BASELINE_ALLOWED_DOMAIN_PLATFORM_IMPORTS`, `REQ-PRO-050.6`) in §1.13. |
