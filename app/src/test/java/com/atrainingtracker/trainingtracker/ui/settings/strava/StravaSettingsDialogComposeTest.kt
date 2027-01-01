@@ -22,11 +22,15 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -56,6 +60,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -267,5 +272,52 @@ class StravaSettingsDialogComposeTest {
         assertTrue("RoutesRepository must hydrate asynchronously", routesHydrated.await(5, TimeUnit.SECONDS))
         assertTrue("SegmentsRepository.getInstance must run off Main Thread", segmentsOffMain.get())
         assertTrue("RoutesRepository.getInstance must run off Main Thread", routesOffMain.get())
+    }
+
+    @Tst("TST-EXP-050.1")
+    @Test
+    fun stravaConnectionHeader_rendersStatesAndActions_andDialogOmitsCloseAndShowsSyncCards() {
+        var showDialog by mutableStateOf(false)
+        var isConnecting by mutableStateOf(true)
+        var isConnected by mutableStateOf(false)
+        var connectClicks = 0
+        var disconnectClicks = 0
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                if (!showDialog) {
+                    StravaConnectionHeader(
+                        isConnected = isConnected,
+                        onConnectClick = { connectClicks++ },
+                        onDisconnectClick = { disconnectClicks++ },
+                        isConnecting = isConnecting
+                    )
+                } else {
+                    StravaSettingsDialog(onDismiss = {})
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText(context.getString(R.string.please_wait)).assertIsDisplayed()
+
+        isConnecting = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.strava_disconnected_status)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.connect_with_strava)).performClick()
+        assertEquals(1, connectClicks)
+
+        isConnected = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.strava_connected_status)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.strava_disconnect)).performClick()
+        assertEquals(1, disconnectClicks)
+
+        showDialog = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(context.getString(R.string.close)).assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.updateStravaEquipment)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.updateStravaRoutes)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.updateStravaSegments)).performScrollTo().assertIsDisplayed()
     }
 }

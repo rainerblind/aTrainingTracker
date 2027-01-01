@@ -15,7 +15,12 @@ import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
@@ -27,7 +32,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -57,7 +64,10 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabPreset
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabsConfigTestTags
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSectionType
 import com.atrainingtracker.trainingtracker.ui.components.core.FactoryResetConfirmationDialog
+import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.MorningCheckSection
+import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.PhysiologyModelsSection
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.SensorSearchPreferences
+import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.SensorsGpsFilterSection
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -405,5 +415,199 @@ class AdvancedTuningScreenBehaviorTest {
             )
             assertTrue("Expected PNG to exist: ${outFile.absolutePath}", outFile.exists() && outFile.length() > 1_000L)
         }
+    }
+
+    @Test
+    @Tst("TST-WKO-036.1", "TST-TRK-061.4", "TST-SET-115.1")
+    fun physiologySensorsAndMorningCheckSections_renderRelocatedControlsAndRpeToggle() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var rpeFeelChecked by androidx.compose.runtime.mutableStateOf(false)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    PhysiologyModelsSection(
+                        enableCogganPowerMetrics = true,
+                        onEnableCogganPowerMetricsChange = {},
+                        enablePmcModel = false,
+                        onEnablePmcModelChange = {},
+                        enableAerobicEfficiencyModel = false,
+                        onEnableAerobicEfficiencyModelChange = {},
+                        enableCriticalPowerModel = false,
+                        onEnableCriticalPowerModelChange = {},
+                        showRpeAndFeel = rpeFeelChecked,
+                        onShowRpeAndFeelChange = { rpeFeelChecked = it }
+                    )
+                    SensorsGpsFilterSection(
+                        gpsAccuracy = 50f,
+                        onGpsAccuracyChange = {},
+                        altitudeWindowSec = 21,
+                        onAltitudeWindowChange = {},
+                        slopeMinSpeed = 0.5f,
+                        onSlopeMinSpeedChange = {}
+                    )
+                    MorningCheckSection(
+                        enableMorningSleepAndWellness = true,
+                        showMorningCheckOnStartScreen = true,
+                        morningCheckCutoffHour = 9
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // PhysiologyModelsSection hosts RPE & Feel toggle and omits relocated HRV sliders/link
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_workout_card_rpe_feel))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertTrue("Tapping RPE & Feel toggle must invoke callback", rpeFeelChecked)
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_dfa_a1_t1_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_dfa_a1_t2_title)).assertDoesNotExist()
+
+        // SensorsGpsFilterSection hosts HRV artifact gate; MorningCheckSection hosts all 7 Morning Check controls
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_hrv_artifact_gate_title))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_morning_sleep_wellness_title))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_morning_sleep_duration_quality_title))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_morning_sleep_input_mode_title))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_morning_energy_title))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_morning_muscle_soreness_title))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_morning_context_tags_title))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_show_morning_check_on_start_screen_title))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_morning_check_cutoff_hour_title))
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Test
+    @Tst("TST-UI-388.3")
+    fun subordinateTuningToggleItem_rendersCheckedUncheckedAndDisabledGating_with48dpMinTarget() {
+        var enabledChecked by mutableStateOf(false)
+        var disabledClicks = 0
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                androidx.compose.foundation.layout.Column {
+                    SubordinateTuningToggleItem(
+                        title = "Show in Summary (Enabled)",
+                        isChecked = enabledChecked,
+                        onCheckedChange = { enabledChecked = it },
+                        enabled = true
+                    )
+                    SubordinateTuningToggleItem(
+                        title = "Show in Summary (Disabled)",
+                        isChecked = true,
+                        onCheckedChange = { disabledClicks++ },
+                        enabled = false
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val enabledNode = composeTestRule.onNodeWithText("Show in Summary (Enabled)")
+        assertTrue(
+            "SubordinateTuningToggleItem must meet 48.dp minimum height",
+            enabledNode.getUnclippedBoundsInRoot().height >= 48.dp
+        )
+        enabledNode.performClick()
+        composeTestRule.waitForIdle()
+        assertTrue("Enabled SubordinateTuningToggleItem must toggle state on click", enabledChecked)
+
+        composeTestRule.onNodeWithText("Show in Summary (Disabled)").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Disabled SubordinateTuningToggleItem must inhibit clicks", 0, disabledClicks)
+    }
+
+    @Test
+    @Tst("TST-SET-157.1", "TST-SET-077")
+    fun advancedTuningScreen_initiallyCollapsedWithoutSupporterDebug_andTuningControlsGateDisabled() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val mockTuningStore = mockk<TuningPreferencesDataStore>(relaxed = true) {
+            every { tuningConfigFlow } returns MutableStateFlow(TuningConfig())
+        }
+        val mockPrefMgr = mockk<MyPreferenceManager>(relaxed = true) {
+            every { workoutCardPreferencesFlow } returns MutableStateFlow(WorkoutCardSectionPreferences())
+            every { workoutDetailPreferencesFlow } returns MutableStateFlow(WorkoutDetailPreferences())
+            every { workoutSectionsOrderFlow } returns MutableStateFlow(WorkoutSectionType.DEFAULT_ORDER)
+            every { workoutDetailTabsOrderFlow } returns MutableStateFlow(WorkoutDetailTabConfig.DEFAULT_TABS)
+        }
+        var showScreen by mutableStateOf(true)
+        var disabledToggleClicks = 0
+        var enabledToggleClicks = 0
+        var segmentedSelection = "A"
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                if (showScreen) {
+                    AdvancedTuningScreen(
+                        onNavigateBack = {},
+                        tuningDataStoreOverride = mockTuningStore,
+                        preferenceManagerOverride = mockPrefMgr,
+                        ioDispatcher = Dispatchers.Unconfined,
+                        swimActivatedLoader = { false },
+                        sensorSearchLoader = { SensorSearchPreferences() },
+                        stravaRadarSummaryLoader = { false }
+                    )
+                } else {
+                    androidx.compose.foundation.layout.Column {
+                        TuningToggleItem(
+                            title = "Disabled Toggle",
+                            isChecked = false,
+                            onCheckedChange = { disabledToggleClicks++ },
+                            enabled = false
+                        )
+                        TuningToggleItem(
+                            title = "Enabled Toggle",
+                            isChecked = false,
+                            onCheckedChange = { enabledToggleClicks++ },
+                            enabled = true
+                        )
+                        TuningSegmentedButtonRow(
+                            title = "Mode",
+                            options = listOf("A", "B"),
+                            selectedOption = segmentedSelection,
+                            onOptionSelected = { segmentedSelection = it },
+                            labelProvider = { "Opt $it" }
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Screen starts collapsed and excludes SupporterDebugSection
+        composeTestRule.onNodeWithText(context.getString(R.string.advanced_tuning_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_physiology_coggan_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.debug_garage_preview_diamond)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.advanced_tuning_warning_title)).assertIsDisplayed()
+
+        // Switch to form controls to test disabled callback gating and segmented selection
+        showScreen = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Disabled Toggle").performClick()
+        assertEquals(0, disabledToggleClicks)
+        composeTestRule.onNodeWithText("Enabled Toggle").performClick()
+        assertEquals(1, enabledToggleClicks)
+        composeTestRule.onNodeWithText("Opt B").performClick()
+        assertEquals("B", segmentedSelection)
     }
 }

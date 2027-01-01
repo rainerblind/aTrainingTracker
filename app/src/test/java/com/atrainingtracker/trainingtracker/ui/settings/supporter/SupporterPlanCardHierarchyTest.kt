@@ -169,22 +169,6 @@ class SupporterPlanCardHierarchyTest {
     }
 
     @Test
-    fun testSupporterScreenEffectiveTierPropagationAudit() {
-        val screenClass = Class.forName("com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterScreenKt")
-        assertNotNull("SupporterScreenKt must exist", screenClass)
-        val screenMethod = screenClass.declaredMethods.find { it.name.startsWith("SupporterScreen") }
-        assertNotNull("SupporterScreen composable must exist", screenMethod)
-    }
-
-    @Test
-    fun testSupporterPlanCardButtonPaddingAndTitleOverflowContracts() {
-        val compClass = Class.forName("com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterComponentsKt")
-        assertNotNull("SupporterComponentsKt must exist", compClass)
-        val planCardMethod = compClass.declaredMethods.find { it.name.startsWith("SupporterPlanCard") }
-        assertNotNull("SupporterPlanCard composable must exist", planCardMethod)
-    }
-
-    @Test
     @Tst("TST-SET-086", "TST-SET-117")
     fun testSupporterBasePlanSkusAndPersonaSubtitlesPreserved() {
         // TST-SET-117.4, TST-SET-086 (Silver-first fair anchoring order, ATT-9637, ATT-6291)

@@ -620,6 +620,8 @@ class SettingsDesignGuidelinesUiTest {
         val alwaysDarkBounds = composeTestRule.onNodeWithText(context.getString(R.string.cockpit_theme_always_dark))
             .performScrollTo().getUnclippedBoundsInRoot()
         assertTrue("Always Dark segment must stay single-line (height=${alwaysDarkBounds.height})", alwaysDarkBounds.height <= 40.dp)
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_workout_card_extrema)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_workout_card_laps)).assertDoesNotExist()
     }
 
     @Test

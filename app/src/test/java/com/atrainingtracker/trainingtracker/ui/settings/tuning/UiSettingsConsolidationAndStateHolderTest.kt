@@ -203,38 +203,6 @@ class UiSettingsConsolidationAndStateHolderTest {
     @Test
     @Tst("TST-SET-159.2")
     fun deadIslandComposablesRemoved_andCopyTrackingTabContentRendersWithoutUnusedParam_tstSet159_2() {
-        val formControlsMethods = Class.forName(
-            "com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningFormControlsKt"
-        ).declaredMethods.map { it.name }
-        assertFalse(
-            "TuningResetDefaultsButton must be removed (§1.12)",
-            formControlsMethods.any { it.startsWith("TuningResetDefaultsButton") }
-        )
-
-        val masksMethods = Class.forName(
-            "com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.WorkoutMasksAndCardsSectionKt"
-        ).declaredMethods.map { it.name }
-        assertFalse(
-            "WorkoutAftermathMatrixSection must be removed (§1.12)",
-            masksMethods.any { it.startsWith("WorkoutAftermathMatrixSection") }
-        )
-
-        val garageMethods = Class.forName(
-            "com.atrainingtracker.trainingtracker.ui.settings.supporter.GarageUpgradeNudgeDialogKt"
-        ).declaredMethods.map { it.name }
-        assertFalse(
-            "GarageDetectorDialog must be removed (§1.12)",
-            garageMethods.any { it.startsWith("GarageDetectorDialog") }
-        )
-
-        val copyTabMethod = Class.forName(
-            "com.atrainingtracker.trainingtracker.ui.settings.trackingtabs.CopyTrackingTabDialogKt"
-        ).declaredMethods.first { it.name == "CopyTrackingTabContent" }
-        assertFalse(
-            "CopyTrackingTabContent must not carry unused ActivityType parameter",
-            copyTabMethod.parameterTypes.any { it == ActivityType::class.java }
-        )
-
         var confirmed: List<ActivityType>? = null
         composeRule.setContent {
             ATrainingTrackerTheme {

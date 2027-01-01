@@ -16,11 +16,16 @@
 package com.atrainingtracker.trainingtracker.ui.settings.tuning
 
 import android.content.Context
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
@@ -187,5 +192,76 @@ class WorkoutMasksAndCardsBehaviorTest {
 
         assertTrue("Expected staged onResetDetailTabs callback to fire", resetInvoked)
         assertEquals(WorkoutDetailTabConfig.DEFAULT_TABS, stagedTabs)
+    }
+
+    @Test
+    @Tst("TST-UI-377", "TST-UI-453", "TST-UI-499", "TST-UI-183")
+    fun workoutMasksAndCards_collapsibleReorderTableDetailsGradePhotosAndLapMode() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var prefs by mutableStateOf(
+            WorkoutCardSectionPreferences(
+                showLaps = true,
+                showZoneAnalysis = true,
+                showPhotos = true,
+                lapDisplayMode = com.atrainingtracker.trainingtracker.ui.components.workoutlaps.LapDisplayMode.VISUALIZER_ONLY
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    WorkoutMasksAndCardsSection(
+                        workoutCardPrefs = prefs,
+                        onWorkoutCardPrefsChange = { prefs = it },
+                        detailTabs = WorkoutDetailTabConfig.DEFAULT_TABS,
+                        onDetailTabsChange = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Initially collapsed: matrix column header is not displayed
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_matrix_col_list)).assertDoesNotExist()
+
+        // Expanding reveals single-column matrix including DETAILS and GRADE_DISTRIBUTION
+        val activeCount = TuningSubtitleFormatter.countActiveWorkoutCardSections(prefs)
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_card_reorder_toggle, activeCount))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_matrix_col_list))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_matrix_col_details))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.workout_detail_section_details))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_workout_card_grade_distribution))
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Lap display mode segmented button switches VISUALIZER_ONLY -> TABLE_ONLY
+        composeTestRule.onNodeWithText(context.getString(R.string.settings_lap_display_mode_table))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(
+            com.atrainingtracker.trainingtracker.ui.components.workoutlaps.LapDisplayMode.TABLE_ONLY,
+            prefs.lapDisplayMode
+        )
+
+        // Photo sub-settings remain visible in both Summary and Detail blocks
+        composeTestRule.onAllNodesWithText(context.getString(R.string.settings_workout_photos_show_add_button))
+            .onFirst().performScrollTo().assertIsDisplayed()
+        composeTestRule.onAllNodesWithText(context.getString(R.string.settings_workout_photos_show_add_button))
+            .onLast().performScrollTo().assertIsDisplayed()
+        composeTestRule.onAllNodesWithText(context.getString(R.string.settings_workout_photos_thumbnail_size))
+            .onFirst().performScrollTo().assertIsDisplayed()
+        composeTestRule.onAllNodesWithText(context.getString(R.string.settings_workout_photos_thumbnail_size))
+            .onLast().performScrollTo().assertIsDisplayed()
     }
 }

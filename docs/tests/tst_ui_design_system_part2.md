@@ -1,11 +1,11 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.22  
-**Status**: Approved  
+**Version**: 1.0.23  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 **Domain**: `ui_design_system_part2`  
 **Prefixes**: `UI`, `UNT`  
@@ -2370,27 +2370,19 @@
   • Initialize `WorkoutDetailSectionAvailability` with `hasMap = true` and `hasElevation = true`, alongside `WorkoutDetailPreferences` with `showMap = false` and `showElevationProfile = false`.
   • Evaluate `availability.isSectionActive(WorkoutDetailSectionType.MAP, detailPrefs)` and `availability.isSectionActive(WorkoutDetailSectionType.ELEVATION, detailPrefs)`.
   • Assert both return `true`, confirming section activation is governed by data availability and tab configuration, rather than legacy boolean flags.
-  2. *Single-Column Checkbox & Layout Structure Contract Test (`TST-UI-377.2`, `WorkoutMasksAndCardsLayoutTest.kt`)*:
-  • Verify `WorkoutMasksAndCardsSection.kt` table header references `tuning_matrix_col_list` (50dp width) and does NOT contain `tuning_matrix_col_details`.
-  • Verify feature rows contain a single checkbox for `feature.listChecked` and no second checkbox for details.
-  3. *Collapsible Summary Reorder List Contract Test (`TST-UI-377.3`, `WorkoutMasksAndCardsLayoutTest.kt`)*:
-  • Verify collapsible toggle state initialized to `false` (collapsed by default).
-  • Verify references to `Icons.Default.KeyboardArrowDown` and `Icons.Default.KeyboardArrowUp` for expand/collapse visual feedback.
-  • Verify reference to `R.string.workout_card_reorder_toggle` format string.
-  4. *Scoped Zone Display Mode & Detail Tabs Action Contract Test (`TST-UI-377.4`, `WorkoutMasksAndCardsLayoutTest.kt`)*:
-  • Verify `ZoneDisplayModeSelector` for Summary is placed in the Trainingsliste block (`workoutCardPrefs.zoneCardDisplayMode`).
-  • Verify `ZoneDisplayModeSelector` for Details is placed in the Trainings-Details block (`workoutDetailPrefs.zoneCardDisplayMode`) alongside `WorkoutDetailTabsConfigSheet` launch button.
-  5. *Modularity & 400-Line Limit Test (`TST-UI-377.5`, `WorkoutMasksAndCardsLayoutTest.kt`)*:
-  • Count total lines of `WorkoutMasksAndCardsSection.kt`.
-  • Assert line count is strictly < 400 lines.
+  2. *Single-Column Checkbox & Layout Structure Contract Test (`TST-UI-377.2`, `WorkoutMasksAndCardsBehaviorTest.kt`, `AftermathTuningSettingsTest.kt`)*:
+  • Verify `WorkoutMasksAndCardsSection` renders `tuning_matrix_col_list` and omits `tuning_matrix_col_details` (`assertDoesNotExist()`) when the summary reorder list is expanded, alongside `WorkoutDetailSectionType`/`WorkoutSectionType.DETAILS` & `GRADE_DISTRIBUTION` keys (`AftermathTuningSettingsTest.kt`).
+  3. *Collapsible Summary Reorder List Contract Test (`TST-UI-377.3`, `WorkoutMasksAndCardsBehaviorTest.kt`)*:
+  • Verify summary reorder list starts collapsed (`tuning_matrix_col_list` absent initially) and expands on tapping `R.string.workout_card_reorder_toggle`.
+  4. *Scoped Zone Display Mode & Detail Tabs Action Contract Test (`TST-UI-377.4`, `WorkoutMasksAndCardsBehaviorTest.kt`)*:
+  • Verify `ZoneDisplayModeSelector` visibility follows `showZoneAnalysis` and `WorkoutDetailTabConfig` (`ZONES`/`GRADE_DISTRIBUTION`) while `WorkoutDetailTabsConfigSheet` opens on tapping `workout_detail_tabs_config_title`.
+  5. *State Mutation, Reorder & Section Defaults Verification (`TST-UI-377.5`, `AftermathTuningSettingsTest.kt`)*:
+  • Verify `WorkoutCardSectionPreferences` / `EditWorkoutFieldPreferences` defaults & factory reset, `LapDisplayMode` mutation + 9-locale parity, `WorkoutDetailTabConfig.moveSectionInTab`, `ReorderDragState`, and elevation smoothing bounds (`TuningPreferencesDefaults`).
   6. *9-Language Localization Parity Audit (`TST-UI-377.6`, `TranslationParityTest.kt`)*:
   • Inspect all 9 supported locale directories (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
   • Verify `workout_card_reorder_toggle` and `settings_workout_details_title` exist in all 9 files with `%1$d` specifier match and no entity issues.
-  7. *Workout Photos Settings, Responsive Viewport Sizing & Layout Contract Test (`TST-UI-377.7` / `ATT-5474`, `ATT-5655`, `WorkoutMasksAndCardsLayoutTest.kt`, `PhotoThumbnailSizeTest.kt`)*:
-  • Verify `WorkoutSectionType.PHOTOS` and `WorkoutDetailSectionType.PHOTOS` inclusion, `DEFAULT_ORDER`, and bidirectional mapping.
-  • Verify `WorkoutPhotoPreferencesComponents.kt` modularity maintains `WorkoutMasksAndCardsSection.kt` strictly < 400 lines.
-  • Verify `PhotoThumbnailSize` enum values (`SMALL`, `MEDIUM`, `LARGE`), DataStore persistence in `WorkoutCardSectionPreferences` and `WorkoutDetailPreferences`, and responsive viewport-relative card dimensions in `WorkoutPhotoStrip.kt`.
-  • Verify 9-language translation parity across all `settings_workout_photos_*` keys via `TranslationParityTest`.
+  7. *Workout Photos Settings, Responsive Viewport Sizing & Layout Contract Test (`TST-UI-377.7` / `ATT-5474`, `ATT-5655`, `WorkoutMasksAndCardsBehaviorTest.kt`, `AftermathTuningSettingsTest.kt`, `PhotoThumbnailSizeTest.kt`)*:
+  • Verify `WorkoutMasksAndCardsSection` renders photo sub-settings (`settings_workout_photos_show_add_button`, `settings_workout_photos_thumbnail_size`) in both Summary and Detail blocks (`WorkoutMasksAndCardsBehaviorTest.kt`) alongside photo string keys (`AftermathTuningSettingsTest.kt`).
   8. *Clean-Room Full Suite Regression Execution (`TST-UI-377.8`)*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
@@ -2693,14 +2685,13 @@
   • *When* only `showAerobicEfficiencyInWorkoutSummary = true`, verify `AerobicEfficiencyRow` is rendered with exactly one preceding divider.
   • *When* only `showCriticalPowerInWorkoutSummary = true`, verify `AnaerobicBatteryRow` is rendered with exactly one preceding divider.
   • Verify `WorkoutDetails.kt` line count is strictly `< 500` lines.
-  3. *TuningConfig & DataStore Persistence Contract Test (`TST-UI-388.3`, `PhysiologyModelsVisibilityContractTest.kt`, `TuningFormControlsTest.kt`)*:
+  3. *TuningConfig & DataStore Persistence Contract Test (`TST-UI-388.3`, `PhysiologyModelsVisibilityContractTest.kt`, `AdvancedTuningScreenBehaviorTest.kt`, `SettingsDesignGuidelinesUiTest.kt`)*:
   • *Given* `TuningConfig()` defaults,
   • *Then* verify: exactly 4 models exist; `showCogganPowerInWorkoutSummary = true`, `showAerobicEfficiencyInWorkoutSummary = true`, `showCriticalPowerInWorkoutSummary = true`.
   • Verify `TuningPreferencesDefaults` contains zero basic power constants (`DEFAULT_ENABLE_BASIC_POWER_METRICS` and `DEFAULT_SHOW_BASIC_POWER_IN_WORKOUT_SUMMARY` removed).
-  • Verify `TuningPreferencesDataStore.ALL_KEYS` contains exactly 3 summary preference keys.
-  • Verify `PhysiologyModelsSection.kt` renders subordinate "Show in Workout Summary" toggles via `SubordinateTuningToggleItem` (Rule 59) when master switches are enabled.
-  • Verify `SubordinateTuningToggleItem` downscales `Switch` to `Modifier.scale(0.6f)`, enforces compact `Modifier.height(24.dp)`, and applies lighter subordinate checked track color `MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)` and thumb `MaterialTheme.colorScheme.primary` via `SwitchDefaults.colors()` (`TuningFormControlsTest.kt`, `PhysiologyModelsVisibilityContractTest.kt`, `ATT-4513`).
-  • Verify every `.kt` file under `ui/settings/tuning/` (`PhysiologyModelsSection.kt`, `AdvancedTuningScreen.kt`, `AdvancedTuningDialog.kt`, `TuningFormControls.kt`) has strictly `< 400` lines (`AdvancedTuningModularityTest.kt`).
+  • Verify `TuningPreferencesDataStore.ALL_KEYS` contains the 3 summary preference keys and omits legacy basic power keys.
+  • Verify `LightPrimary.luminance() > LightSecondary.luminance()` and `LightSurface.luminance() > LightPrimary.luminance()` directly on production `Color.kt` tokens (`PhysiologyModelsVisibilityContractTest.kt`).
+  • Verify `SubordinateTuningToggleItem` renders checked/unchecked toggle callbacks, inhibits clicks when `enabled = false`, and meets `>= 48.dp` minimum row touch target (`AdvancedTuningScreenBehaviorTest.kt`, `SettingsDesignGuidelinesUiTest.kt`).
   4. *Live Cockpit & Background Persistence Invariant Contract Test (`TST-UI-388.4`, `PhysiologyModelsVisibilityContractTest.kt`)*:
   • *Given* `EditSensorFieldViewModel.shouldIncludeSensorType` and `SensorGridScreen` field visibility,
   • *When* evaluated,
@@ -3207,3 +3198,4 @@
 | `1.0.20` | 2026-12-21 | Lane 2 Author (`ATT-10754`, `--as agent1`) | `ATT-10754` | Updated & verified `TST-UI-316` (`[Verified]`) with behavioral Robolectric Compose UI suite (`WorkoutSummariesLowBatteryAlertUiTest.kt`, `8/8` PASS) covering modal-deferred post-workout low-battery snackbar presentation (`> 15 s`), Save/Cancel close, cancellation-safe non-consumption, CRITICAL preemption, tab switch resilience, and `Rule 8.5` DE screenshot verification (`docs/engineering/test_evidence/tickets/ATT-10754/screenshots/ATT-10754_post_modal_low_battery_snackbar_de.png`). |
 | `1.0.21` | 2026-12-21 | Lane 2 Author (`ATT-10831`, `--as agent1`) | `ATT-10831` | Updated & promoted `TST-UI-379` (`.1`, `.3`, `[Verified]`, symmetric with `REQ-UI-416` `v1.0.14`) verifying canonical `TTColor.Zone1..Zone5` (`TelemetryZoneMath.ZONE_COLORS`) parity across Light/Dark/AMOLED via `TTColor.resolveCanonicalZoneColor` (`WPrimeBatteryMathTest 7/7`, `WPrimeBatteryGaugeBarLayoutTest 6/6`, `ZonesSettingsWPrimeDisplayTest 6/6`, `ThemeColorCentralizationAuditTest 7/7` within `77/77` Tier-1 PASS; Light/Dark/AMOLED `Rule 8.5` PNGs inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10831/`). |
 | `1.0.22` | 2026-12-24 | Lane 2 Author (`ATT-10893`, `--as agent1`) | `ATT-10893` | Updated & promoted `TST-UI-436` (`.1`–`.5`, `[Verified]`, symmetric with `REQ-UI-436` `v1.0.50`) covering monotonic Value+Bar & Bar-Only `ViewSize` scaling across all 4 cockpit bars, proportional live marker geometry & Light/Dark/AMOLED core/halo polarity, live-vs-stale height invariance, compact 2/3-column `130%` font-scale layout safety, and `Rule 8.5` PNG screenshots (`78/78` Tier-1 PASS across 12 suites; `ATT-10893_gauge_bars_viewsize_light_dark_amoled.png` & `ATT-10893_compact_tiles_130pct_light_dark_amoled.png` inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10893/`). |
+| `1.0.23` | 2027-01-01 | Lane 2 Author (`ATT-11039`, `--as agent1`) | `ATT-11039` | Updated `TST-UI-377` and `TST-UI-388` references from deleted `ui/settings/` reflection/grep tests to consolidated behavioral/pure-JVM suites (`WorkoutMasksAndCardsBehaviorTest`, `AftermathTuningSettingsTest`, `PhysiologyModelsVisibilityContractTest`, `AdvancedTuningScreenBehaviorTest`) per `Rule 8.10.4` (`REQ-PRO-195`). |

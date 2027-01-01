@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsOff
@@ -251,5 +253,81 @@ class ClusterTuningUiBehaviorTest {
         composeTestRule.onNodeWithText(context.getString(R.string.filter_min_starts_chip_format, 1))
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Tst("TST-SET-077")
+    @Test
+    fun clusterTuningSection_altitudeToggleGatesAltitudeSliderAndMasterPropagation() {
+        var altitudeUpdates = 0
+        var lastMasterValue = 0f
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                var endTol by remember { mutableFloatStateOf(200f) }
+                var apexTol by remember { mutableFloatStateOf(300f) }
+                var distTol by remember { mutableFloatStateOf(0.10f) }
+                var altTol by remember { mutableFloatStateOf(400f) }
+                var useAlt by remember { mutableStateOf(true) }
+                var score by remember { mutableFloatStateOf(1.2f) }
+
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ClusterTuningSection(
+                        endpointTolerance = endTol,
+                        onEndpointToleranceChange = { endTol = it; lastMasterValue = it },
+                        apexTolerance = apexTol,
+                        onApexToleranceChange = { apexTol = it },
+                        distanceTolerance = distTol,
+                        onDistanceToleranceChange = { distTol = it },
+                        altitudePositionTolerance = altTol,
+                        onAltitudePositionToleranceChange = {
+                            altTol = it
+                            altitudeUpdates++
+                        },
+                        useSportTypeForClustering = true,
+                        onUseSportTypeChange = {},
+                        useAltitudePosForClustering = useAlt,
+                        onUseAltitudePosChange = { useAlt = it },
+                        clusterScoreThreshold = score,
+                        onClusterScoreThresholdChange = { score = it }
+                    )
+                }
+            }
+        }
+
+        // Open Details and confirm altitude slider is initially enabled
+        composeTestRule.onNode(
+            isToggleable() and hasAnyAncestor(hasTestTag("cluster_tuning_show_details_toggle"))
+        ).performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        val altitudeSliderMatcher = hasProgressBarRangeInfo(ProgressBarRangeInfo(400f, 10f..500f))
+        composeTestRule.onNode(altitudeSliderMatcher).performScrollTo().assertIsEnabled()
+
+        // Toggle altitude awareness OFF -> altitude slider becomes disabled & master drag skips altitude updates
+        composeTestRule.onNodeWithText(context.getString(R.string.cluster_tuning_use_altitude_label))
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(altitudeSliderMatcher).performScrollTo().assertIsNotEnabled()
+
+        val updatesBeforeMaster = altitudeUpdates
+        val expectedMaster = com.atrainingtracker.trainingtracker.ui.clusters.computeClusterMasterSensitivity(
+            endpointTolerance = 200f,
+            apexTolerance = 300f,
+            distanceTolerance = 0.10f,
+            altitudePositionTolerance = 400f,
+            clusterScoreThreshold = 1.2f,
+            useAltitudePosForClustering = false
+        )
+        composeTestRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(expectedMaster, 0f..1f)))
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.75f) }
+        composeTestRule.waitForIdle()
+
+        assertTrue("Master slider must still update endpoint tolerance", lastMasterValue > 200f)
+        org.junit.Assert.assertEquals(
+            "Disabled altitude awareness must prevent master slider from mutating altitudePositionTolerance",
+            updatesBeforeMaster,
+            altitudeUpdates
+        )
     }
 }

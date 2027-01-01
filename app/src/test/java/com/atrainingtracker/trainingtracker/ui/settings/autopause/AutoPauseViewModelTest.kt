@@ -22,8 +22,10 @@ import android.app.Application
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.testing.LocalizationTestCache
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -37,6 +39,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -174,5 +179,35 @@ class AutoPauseViewModelTest {
         viewModel.updateStartInAutoPauseEnabled(false)
         testScheduler.advanceUntilIdle()
         coVerify(exactly = 1) { mockDataStore.updateStartInAutoPauseEnabled(false) }
+    }
+
+    @Test
+    @Tst("TST-SET-080.4")
+    fun testAutoPauseStrings_activeKeysPresentAndSupersededKeysRemovedAcross9Locales() {
+        val enStrings = LocalizationTestCache.getStrings("values", "strings.xml")
+        listOf(
+            "tuning_auto_pause_start_in_auto_pause_title",
+            "tuning_auto_pause_start_in_auto_pause_desc",
+            "tuning_auto_pause_enable_title",
+            "tuning_auto_pause_speed_threshold_title",
+            "tuning_auto_pause_speed_threshold_desc",
+            "tuning_auto_pause_debounce_title",
+            "tuning_auto_pause_resume_debounce_title"
+        ).forEach { key ->
+            val valStr = enStrings[key]
+            assertNotNull("$key must exist in strings.xml", valStr)
+            assertTrue("$key must not be empty", valStr!!.isNotEmpty())
+        }
+
+        val locales = listOf(
+            "values", "values-de", "values-es", "values-fr",
+            "values-it", "values-ja", "values-nl", "values-pl", "values-pt"
+        )
+        for (locale in locales) {
+            val strings = LocalizationTestCache.getStrings(locale, "strings.xml")
+            assertNull("$locale must not retain tuning_auto_pause_custom_thresholds_title", strings["tuning_auto_pause_custom_thresholds_title"])
+            assertNull("$locale must not retain tuning_auto_pause_subtitle_format", strings["tuning_auto_pause_subtitle_format"])
+            assertNull("$locale must not retain tuning_auto_pause_desc", strings["tuning_auto_pause_desc"])
+        }
     }
 }

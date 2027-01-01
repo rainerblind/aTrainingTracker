@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.178  
+**Version**: 1.0.179  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -1502,19 +1502,18 @@
 
 ### TST-SET-115: **Expert Settings HRV Artifact Gate Relocation, Morning Checks Section & DFA α1 Info-Card Removal Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-113` (`REQ-SET-113.1`..`REQ-SET-113.4`)
-- **Component**: `AdvancedTuningAccordionTest.kt`, `AdvancedTuningModularityTest.kt`, `AdvancedTuningScreenTest.kt`, `AdvancedTuningVisualContractTest.kt`, `PhysiologyModelsVisibilityContractTest.kt`, `TuningDesignGuidelinesContractTest.kt`, `TranslationParityTest.kt`, `AdvancedTuningSectionsScreenshotTest.kt`
-- **Jira**: `ATT-8117`, `ATT-8468`
+- **Component**: `AdvancedTuningAccordionTest.kt`, `AdvancedTuningScreenBehaviorTest.kt`, `PhysiologyModelsVisibilityContractTest.kt`, `TranslationParityTest.kt`, `AdvancedTuningSectionsScreenshotTest.kt`
+- **Jira**: `ATT-8117`, `ATT-8468`, `ATT-11039`
 - **Status**: Verified
 - **Test Description**:
-  1. *HRV Artifact Gate Relocation, DataStore Key Invariance & DFA α1 Info-Card Removal (`TST-SET-115.1`, [Verified] ATT-8468, `PhysiologyModelsVisibilityContractTest.kt`)*:
+  1. *HRV Artifact Gate Relocation, DataStore Key Invariance & DFA α1 Info-Card Removal (`TST-SET-115.1`, [Verified] ATT-8468, `AdvancedTuningScreenBehaviorTest.kt`)*:
   • Verify `PhysiologyModelsSection.kt` omits `tuning_hrv_artifact_gate_title` and all 7 Morning Check controls, and omits the static DFA α1 info-card (`R.string.tuning_physiology_hrv_zones_link`), redundant trailing divider, and unused `Card`/`CardDefaults` imports, while retaining `showRpeAndFeel`.
-  • Verify `SensorsGpsFilterSection.kt` hosts `tuning_hrv_artifact_gate_title` (`3.0%..5.0%`) and both `AdvancedTuningScreen.kt` and `AdvancedTuningDialog.kt` wire `hrvArtifactGateThresholdPercent` without altering `TuningPreferencesDataStore` keys.
-  • Verify `PhysiologyModelsVisibilityContractTest.kt` asserts `assertFalse` on `tuning_physiology_hrv_zones_link` in `PhysiologyModelsSection.kt`.
-  2. *`TuningSection.MORNING_CHECK` & `MorningCheckSection` Wiring (`TST-SET-115.2`, `AdvancedTuningAccordionTest.kt`, `AdvancedTuningModularityTest.kt`, `AdvancedTuningScreenTest.kt`, `AdvancedTuningVisualContractTest.kt`)*:
+  • Verify `SensorsGpsFilterSection.kt` hosts `tuning_hrv_artifact_gate_title` (`3.0%..5.0%`) and `AdvancedTuningScreenBehaviorTest.kt` verifies rendered controls cleanly.
+  2. *`TuningSection.MORNING_CHECK` & `MorningCheckSection` Wiring (`TST-SET-115.2`, `AdvancedTuningAccordionTest.kt`, `AdvancedTuningScreenBehaviorTest.kt`)*:
   • Verify `TuningSection.values()` contains all 12 canonical entries including `MORNING_CHECK`.
-  • Verify `TuningSubtitleFormatter.formatMorningCheckSubtitle(...)` produces deterministic live summaries and `MorningCheckSection` exists as a public composable mounted in both `AdvancedTuningScreen` and `AdvancedTuningDialog` with all 7 Morning Check controls.
-  3. *Design Guidelines Contract Verification (`TST-SET-115.3`, `TuningDesignGuidelinesContractTest.kt`)*:
-  • Verify `SensorsGpsFilterSection.kt`, `PhysiologyModelsSection.kt`, and `MorningCheckSection.kt` strictly use `TuningToggleItem`, `SubordinateTuningToggleItem`, `TuningSliderItem`, and `HorizontalDivider` with zero `FilterChip`, raw `Switch(`, or nested `ElevatedCard(`.
+  • Verify `TuningSubtitleFormatter.formatMorningCheckSubtitle(...)` produces deterministic live summaries and `MorningCheckSection` renders in `AdvancedTuningScreenBehaviorTest.kt` with all 7 Morning Check controls (`tuning_morning_sleep_wellness_title`, `tuning_morning_sleep_duration_quality_title`, `tuning_morning_sleep_input_mode_title`, `tuning_morning_energy_title`, `tuning_morning_muscle_soreness_title`, `tuning_morning_context_tags_title`, `tuning_show_morning_check_on_start_screen_title`, and `tuning_morning_check_cutoff_hour_title`).
+  3. *Design Guidelines Contract Verification (`TST-SET-115.3`, `AdvancedTuningScreenBehaviorTest.kt`, `SettingsDesignGuidelinesUiTest.kt`)*:
+  • Verify `SensorsGpsFilterSection` and `PhysiologyModelsSection` (`SettingsDesignGuidelinesUiTest.kt` + `AdvancedTuningScreenBehaviorTest.kt`) and `MorningCheckSection` (`AdvancedTuningScreenBehaviorTest.kt`) render M3 tuning toggles and sliders with clean localized labels and `>= 48.dp` touch targets (`SubordinateTuningToggleItem`, `PhysiologyModelsSection` info icon).
   4. *9-Language Localization Parity (`TST-SET-115.4`, `TranslationParityTest.kt`)*:
   • Verify 100% translation parity, matching format specifiers, and zero emojis across all 9 locales (`EN, DE, ES, FR, IT, JA, NL, PL, PT`) after symmetric removal of `tuning_physiology_hrv_zones_link`.
   5. *Visual Compose Screenshot Verification (`TST-SET-115.5`, [Verified] ATT-8468, `AdvancedTuningSectionsScreenshotTest.kt`, Rule 8.5)*:
@@ -2572,3 +2571,4 @@
 | `1.0.176` | 2026-12-31 | Lane 3 Author (`ATT-11052`, `--as agent1`) | `ATT-11052` | Promoted `TST-SET-085` (`TST-SET-085.9`) to `[Verified]` with verbatim passing `TestClass#method` citations (`112/112 PASS` across 10 targeted JVM/Robolectric/contract suites + `2/2 PASS` `emulator-5554` `G52-04` `PioneerSourceEntitlementAndroidTest`, `:app:detekt` `0` violations, `CRASH_LOGCAT_COUNT=0`, `N/A - 0 UI string changes`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-11052/`). |
 | `1.0.177` | 2027-01-01 | Lane 3 Author (`ATT-11026`, `--as agent1`) | `ATT-11026` | Updated `TST-SET-153` (`TST-SET-153.6`) to `[Planned]` symmetrically with `REQ-SET-153` (`v1.0.6`), adding own-package `SleepSessionRecord` import exclusion and waking Morning Check coexistence verification when an imported `OVERNIGHT_WEARABLE` row exists for today (`N/A - 0 UI string changes`). |
 | `1.0.178` | 2027-01-01 | Lane 3 Author (`ATT-11026`, `--as agent1`) | `ATT-11026` | Promoted `TST-SET-153` (`TST-SET-153.6`, symmetric with `REQ-SET-153` `v1.0.7`) to `[Verified]` with verbatim passing `HealthConnectHrvImporterTest`, `HealthConnectMorningCheckExporterTest`, and `MorningHrvSleepViewModelTest` citations (`218/218 PASS` across `20` targeted suites, live `emulator-5554` `CRASH_OUTPUT=[]`, `3` `Rule 8.5` PNGs visually verified via `read_file`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11026/`). |
+| `1.0.179` | 2027-01-01 | Lane 2 Author (`ATT-11039`, `--as agent1`) | `ATT-11039` | Updated `TST-SET-115` references from deleted `ui/settings/` reflection/grep tests to consolidated behavioral/pure-JVM suites (`AdvancedTuningScreenBehaviorTest`, `PhysiologyModelsVisibilityContractTest`, `SettingsDesignGuidelinesUiTest`) per `Rule 8.10.4` (`REQ-PRO-195`). |

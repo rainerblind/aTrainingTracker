@@ -338,7 +338,7 @@ class SupporterScreenLayoutUiTest {
     }
 
     @Test
-    @Tst("TST-SET-086", "TST-SET-086.10")
+    @Tst("TST-SET-086", "TST-SET-086.10", "TST-UI-504")
     @Config(sdk = [34], qualifiers = "pl-w360dp-h1850dp-xhdpi")
     fun supporterScreenBody_plLight130Pct_optionANoCrampingOrWrap_TST_SET_086_10() {
         composeTestRule.setContent {
@@ -1137,5 +1137,48 @@ class SupporterScreenLayoutUiTest {
             ProFeatureManager.setInstanceForTesting(null)
             SettingsDataStore.setInstanceForTesting(null)
         }
+    }
+
+    @Test
+    @Tst("TST-SET-088.7")
+    fun garageUpgradeNudgeDialog_rendersStatsAndDispatchesUpgradeAndDismiss_tstSet088_7() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var upgradedPlanId: String? = null
+        var dismissed = false
+        val event = com.atrainingtracker.trainingtracker.monetization.GarageNudgeEvent(
+            league = GarageLeague.GOLD,
+            stats = com.atrainingtracker.trainingtracker.monetization.GarageStats(
+                bikeCount = 3,
+                shoeCount = 2,
+                sensorCount = 5,
+                powerMeterCount = 2,
+                isStravaSubscriber = false
+            ),
+            recommendedPlanId = "gold-yearly",
+            currentTier = SupporterTier.SILVER
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                GarageUpgradeNudgeDialog(
+                    event = event,
+                    onUpgrade = { upgradedPlanId = it },
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(context.getString(R.string.garage_detector_dialog_title_gold))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.garage_detector_action_upgrade_gold))
+            .performClick()
+        composeTestRule.waitForIdle()
+        org.junit.Assert.assertEquals("gold-yearly", upgradedPlanId)
+
+        composeTestRule.onNodeWithText(context.getString(R.string.garage_detector_action_dismiss))
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(dismissed)
     }
 }

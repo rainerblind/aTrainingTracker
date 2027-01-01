@@ -30,6 +30,9 @@ import io.mockk.every
 import io.mockk.mockk
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.Locale
@@ -805,5 +808,97 @@ class AdvancedTuningAccordionTest {
                 com.atrainingtracker.trainingtracker.settings.PoolLengthUnit.METERS
             )
         )
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-472")
+    fun testDisplayAndExpertSettings_localizationParityAndSubtitleKeysAcross9Locales() {
+        val locales = listOf(
+            "values", "values-de", "values-es", "values-fr",
+            "values-it", "values-ja", "values-nl", "values-pl", "values-pt"
+        )
+        val requiredSubtitleKeys = listOf(
+            "tuning_battery_saver_flat_short",
+            "tuning_battery_saver_steep_short",
+            "tuning_sensors_alt_short",
+            "tuning_sensors_speed_short",
+            "tuning_cluster_end_short",
+            "tuning_cluster_apex_short",
+            "tuning_cluster_dist_short",
+            "tuning_cluster_alt_short",
+            "tuning_pace_ceiling_title",
+            "tuning_pace_ceiling_desc",
+            "cluster_tuning_score_threshold_label",
+            "cluster_tuning_score_threshold_helper"
+        )
+
+        for (locale in locales) {
+            val strings = com.atrainingtracker.testing.LocalizationTestCache.getStrings(locale, "strings.xml")
+            val themeDesc = strings["cockpit_theme_description"]
+            assertNotNull("cockpit_theme_description missing in $locale", themeDesc)
+            assertFalse(
+                "cockpit_theme_description in $locale must not contain 'Control Tracking'",
+                themeDesc!!.contains("Control Tracking")
+            )
+            val warningTitle = strings["advanced_tuning_warning_title"]
+            val screenTitle = strings["advanced_tuning_title"]
+            assertNotNull("advanced_tuning_warning_title missing in $locale", warningTitle)
+            assertNotNull("advanced_tuning_title missing in $locale", screenTitle)
+            assertFalse(
+                "advanced_tuning_warning_title in $locale must not match advanced_tuning_title",
+                warningTitle!!.equals(screenTitle, ignoreCase = true)
+            )
+            for (key in requiredSubtitleKeys) {
+                val value = strings[key]
+                assertTrue("Missing key $key in $locale", value != null && value.isNotEmpty())
+            }
+        }
+
+        val deStrings = com.atrainingtracker.testing.LocalizationTestCache.getStrings("values-de", "strings.xml")
+        assertEquals("Nachbereitung &amp; Profil-Analytik", deStrings["tuning_cat_aftermath"])
+        assertEquals("Hinweis", deStrings["advanced_tuning_warning_title"])
+        assertEquals("Aktive", deStrings["tuning_sensor_search_active"])
+
+        val enFilterStrings = com.atrainingtracker.testing.LocalizationTestCache.getStrings("values", "strings_filters.xml")
+        assertNotNull(enFilterStrings["tuning_known_locations_min_starts_label"])
+        assertNotNull(enFilterStrings["tuning_known_locations_min_starts_helper"])
+        val enStrings = com.atrainingtracker.testing.LocalizationTestCache.getStrings("values", "strings.xml")
+        assertTrue(enStrings["filter_locations_show_frequent"]!!.contains("%1\$d"))
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-077")
+    fun testClusterSubtitleOmitsAltitudeWhenDisabled_andDisabledAlphaToken() {
+        val mockContext = mockk<Context>()
+        every { mockContext.getString(R.string.units_distance_basic) } returns "m"
+        every { mockContext.getString(R.string.tuning_cluster_end_short) } returns "End"
+        every { mockContext.getString(R.string.tuning_cluster_apex_short) } returns "Apex"
+        every { mockContext.getString(R.string.tuning_cluster_dist_short) } returns "Dist"
+        every { mockContext.getString(R.string.tuning_cluster_alt_short) } returns "Alt"
+
+        val withAltitude = TuningSubtitleFormatter.formatClusterTuningSubtitle(
+            endpointTolerance = 200f,
+            apexTolerance = 400f,
+            distanceTolerance = 0.20f,
+            altitudePositionTolerance = 350f,
+            useSportTypeForClustering = true,
+            useAltitudePosForClustering = true,
+            isImperial = false,
+            context = mockContext
+        )
+        assertTrue("Enabled altitude awareness must include Alt in '$withAltitude'", withAltitude.contains("Alt: 350 m"))
+
+        val withoutAltitude = TuningSubtitleFormatter.formatClusterTuningSubtitle(
+            endpointTolerance = 200f,
+            apexTolerance = 400f,
+            distanceTolerance = 0.20f,
+            altitudePositionTolerance = 350f,
+            useSportTypeForClustering = true,
+            useAltitudePosForClustering = false,
+            isImperial = false,
+            context = mockContext
+        )
+        assertFalse("Disabled altitude awareness must omit Alt in '$withoutAltitude'", withoutAltitude.contains("Alt:"))
+        assertEquals(0.38f, com.atrainingtracker.trainingtracker.ui.theme.TTAlpha.Disabled, 0.001f)
     }
 }

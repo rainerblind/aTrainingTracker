@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.127  
+**Version**: 1.0.128  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -231,7 +231,7 @@
 
 ### TST-UI-453: **Aftermath Workout Details: Grade / Slope Distribution Card & 1% Telemetry Histogram Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-453`
-- **Component**: `GradeZoneDistributionCard.kt`, `ZoneDistributionCalculator.kt`, `ZoneDistributionColumnChart.kt`, `ZoneDistributionStackedBar.kt`, `ZoneDistributionModels.kt`, `WorkoutMasksAndCardsSection.kt`, `WorkoutDetailPreferences.kt`, `WorkoutCardSectionPreferences.kt`, `WorkoutSectionType.kt`, `WorkoutDetailTabConfig.kt`, `GradeZoneDistributionCardTest.kt`, `GradeZoneDistributionCalculatorTest.kt`, `WorkoutDetailPreferencesTest.kt`, `WorkoutMasksAndCardsLayoutTest.kt`, `TrackOnMapScreen.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutSummary.kt`, `TranslationParityTest.kt`
+- **Component**: `GradeZoneDistributionCard.kt`, `ZoneDistributionCalculator.kt`, `ZoneDistributionColumnChart.kt`, `ZoneDistributionStackedBar.kt`, `ZoneDistributionModels.kt`, `WorkoutMasksAndCardsSection.kt`, `WorkoutDetailPreferences.kt`, `WorkoutCardSectionPreferences.kt`, `WorkoutSectionType.kt`, `WorkoutDetailTabConfig.kt`, `GradeZoneDistributionCardTest.kt`, `GradeZoneDistributionCalculatorTest.kt`, `WorkoutDetailPreferencesTest.kt`, `WorkoutMasksAndCardsBehaviorTest.kt`, `AftermathTuningSettingsTest.kt`, `TrackOnMapScreen.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutSummary.kt`, `TranslationParityTest.kt`
 - **Jira**: `ATT-5487`, `ATT-5563`, `ATT-5654`
 - **Test Description**:
   1. *Grade Zone Calculation & Canonical Thresholds Unit Test (`TST-UI-453.1`, `GradeZoneDistributionCalculatorTest.kt`)*:
@@ -248,7 +248,7 @@
   • Verify 3-way toggle renders Balken (`STACKED_BAR`), Säulen (`COLUMNS`), and Histogramm (`HISTOGRAM`).
   • Verify Column Chart and Stacked Bar render mathematical threshold labels `<2%`, `≥2%`, `≥5%`, `≥10%`, `≥15%`, `≥20%`, `≥25%` for slope distribution, while HR/Power strictly retain `Z1`..`Z7`.
   • Verify view switching renders `ZoneDistributionStackedBar`, `ZoneDistributionColumnChart`, and `TelemetryHistogramChart` respectively.
-  4. *Independent Section Entry, Reordering & Subordinate Switch Removal Test (`TST-UI-453.4`, `WorkoutDetailPreferencesTest.kt`, `WorkoutMasksAndCardsLayoutTest.kt`, `WorkoutDetailTabsTest.kt`, `WorkoutSummarySectionsTest.kt`)*:
+  4. *Independent Section Entry, Reordering & Subordinate Switch Removal Test (`TST-UI-453.4`, `WorkoutDetailPreferencesTest.kt`, `WorkoutMasksAndCardsBehaviorTest.kt`, `AftermathTuningSettingsTest.kt`, `WorkoutDetailTabsTest.kt`, `WorkoutSummarySectionsTest.kt`)*:
   • Verify `WorkoutSectionType.GRADE_DISTRIBUTION` is present in `WorkoutSectionType.DEFAULT_ORDER` and serialized cleanly.
   • Verify `WorkoutDetailSectionType.GRADE_DISTRIBUTION` is present in `DEFAULT_TABS[2]` (`tab_zones`) following `ZONES`.
   • Verify `WorkoutDetailTabConfig.deserializeTabs` auto-migrates missing `GRADE_DISTRIBUTION` into `tab_zones`.
@@ -994,12 +994,11 @@
 ### TST-UI-504: **SupporterPlanCard Compact Button Padding & Title Truncation Verification Suite** [Verified]
 - **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-UI-504`
-- **Component**: `SupporterComponents.kt`, `SupporterPlanCardHierarchyTest.kt`
-- **Jira**: `ATT-6323`
+- **Component**: `SupporterComponents.kt`, `SupporterPlanCardHierarchyTest.kt`, `SupporterScreenLayoutUiTest.kt`
+- **Jira**: `ATT-6323`, `ATT-11039`
 - **Test Description**:
-  1. *Button Content Padding & Single-Line Title Contract Test (`TST-UI-504.1`)*:
-  • Verify in `SupporterPlanCardHierarchyTest.kt` that `SupporterComponents.kt` defines `contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)` across `OutlinedButton` and `Button` instances in `SupporterPlanCard`.
-  • Verify that the card tier title `Text` composable declares `maxLines = 1` and `overflow = TextOverflow.Ellipsis`.
+  1. *Button Layout Geometry & Single-Line Title Contract Test (`TST-UI-504.1`)*:
+  • Verify in `SupporterScreenLayoutUiTest.kt` (`assertAllFivePlanCardsOptionAGeometry` across `de`/`pl` `360dp` @ `130%` font scale) that `SupporterPlanCard` aligns icon, title, details, and CTA button cleanly with single-line CTA bounds (`height <= 72.dp` at 130% scale; `<= 52.dp` at 100%) and zero cramping or mid-word wrapping.
   2. *Tier Hierarchy & Action Button Integrity Test (`TST-UI-504.2`)*:
   • Execute existing hierarchy tests verifying `PlanCardHierarchyState` resolution, recommendation badge suppression, and button label mappings across all supported tiers.
   3. *Tier 1 Targeted Unit Test Regression (`TST-UI-504.3`)*:
@@ -2424,3 +2423,4 @@
 | `1.0.125` | 2026-12-31 | Lane 2 Author (`ATT-10158`, `--as agent1`) | `ATT-10158` | Added `[Planned]` `TST-UI-2829` (`.1`–`.4`, symmetric with `REQ-UI-2829` `v1.0.100`) covering behavioral `v2.createComposeRule()` remediation of `EditWorkoutClassificationLayoutContractTest` and 18 `ui/aftermath/` reflection-only UI stubs, deterministic latch sync in `EditWorkoutHealthConnectSyncTest`, `@Tst` coverage on `WorkoutRepositoryDeferredExportTest`, and baseline ratchets (`source-reading-baseline.txt`, `ui-reflection-baseline.txt`, `tst-annotation-baseline.txt`). |
 | `1.0.126` | 2026-12-31 | Lane 2 Author (`ATT-10158`, `--as agent1`) | `ATT-10158` | Promoted `TST-UI-2829` (`.1`–`.4`, symmetric with `REQ-UI-2829` `v1.0.101`) to `[Verified]`: `94/94` targeted PlayDebug unit/Compose/audit tests PASS across `23` suites (`80/80` across all `21` remediated `ui/aftermath/` suites + `UiReflectionOnlyTestAuditContractTest` `7/7` + `StaticTestHygieneContractTest` `7/7`; `0` fail/err/skip), `0` Kotlin compiler warnings across all `21` touched files, `source-reading-baseline.txt` `30 -> 29` (`-1`), `ui-reflection-baseline.txt` `102 -> 84` (`-18`), and `tst-annotation-baseline.txt` `851 -> 831` (`-20`). |
 | `1.0.127` | 2026-12-31 | Lane 3 Author (`ATT-11042`, `--as agent1`) | `ATT-11042` | Refined and verified `TST-UI-2820.1` (symmetric with `REQ-UI-2820.1` `v1.0.102`): added `AppNavigationDrawerContractTest#drawerUnselectedItemColor_restoresNavyInLightAndPreservesHighContrastInDarkAndAmoled` (`124/124` targeted tests PASS across `22` suites incl. `ThemeColorCentralizationAuditTest` `7/7`, `UiComponentsDesignGuidelineComplianceUiTest` `8/8`, `DarkThemeVisualContractTest` `2/2`, `AmoledThemeTest` `2/2`; `:app:detekt` `0` issues), and visually audited live `emulator-5554` Light & Dark Navigation Drawer PNGs (`ATT-11042_drawer_light.png`, `ATT-11042_drawer_dark.png`, `720x1600`, `202–214 KB`, `0` crashes) via `read_file`. |
+| `1.0.128` | 2027-01-01 | Lane 2 Author (`ATT-11039`, `--as agent1`) | `ATT-11039` | Updated `TST-UI-453` and `TST-UI-504` references from deleted `ui/settings/` reflection/grep tests to consolidated behavioral/pure-JVM suites (`WorkoutMasksAndCardsBehaviorTest`, `AftermathTuningSettingsTest`, `SupporterScreenLayoutUiTest`, `SupporterPlanCardHierarchyTest`) per `Rule 8.10.4` (`REQ-PRO-195`). |

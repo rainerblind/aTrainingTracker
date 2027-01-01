@@ -221,4 +221,27 @@ class SensorsGpsFilterSectionTest {
             TuningPreferencesDataStore.setInstanceForTesting(null)
         }
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-EXP-045.5", "TST-SET-080.3")
+    fun sensorsGpsFilterSection_omitsRetiredAutoPauseControls() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    SensorsGpsFilterSection(
+                        gpsAccuracy = 50f,
+                        onGpsAccuracyChange = {},
+                        altitudeWindowSec = 21,
+                        onAltitudeWindowChange = {},
+                        slopeMinSpeed = 0.5f,
+                        onSlopeMinSpeedChange = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_auto_pause_enable_title)).assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_auto_pause_speed_threshold_title)).assertDoesNotExist()
+    }
 }
