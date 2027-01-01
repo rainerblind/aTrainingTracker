@@ -1108,4 +1108,55 @@ class HrvReadinessTrendMathTest {
         )
         assertTrue(singleWed.isEmpty())
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-039.4")
+    fun testNullZeroAndNonFiniteOvernightRowsOmittedFromTrend_andMultiPackageProvenanceBadge_tstPer039_4() {
+        val entries = listOf(
+            createEntry(id = 1L, dateIso = "2026-12-01", posture = HrvPosture.SUPINE, rmssdMs = 60.0, lnRmssd = 4.09),
+            HrvReadinessEntry(
+                id = 2L,
+                timestampMs = 1_764_650_000_000L,
+                dateIso = "2026-12-01",
+                timezoneId = "UTC",
+                restingHrBpm = 50,
+                rmssdMs = null,
+                lnRmssd = null,
+                posture = HrvPosture.OVERNIGHT_WEARABLE,
+                isPrimaryForDay = true,
+                notes = "HealthConnect:fi.polar.polarflow",
+                sleepDurationMin = 450
+            ),
+            HrvReadinessEntry(
+                id = 3L,
+                timestampMs = 1_764_736_400_000L,
+                dateIso = "2026-12-02",
+                timezoneId = "UTC",
+                restingHrBpm = 51,
+                rmssdMs = 0.0,
+                lnRmssd = Double.NaN,
+                posture = HrvPosture.OVERNIGHT_WEARABLE,
+                isPrimaryForDay = true,
+                notes = "HealthConnect:fi.polar.polarflow"
+            )
+        )
+
+        val (defaultPosture, availablePostures) = HrvReadinessTrendMath.resolveAvailablePostures(entries)
+        assertEquals(HrvPosture.SUPINE, defaultPosture)
+        assertEquals(listOf(HrvPosture.SUPINE), availablePostures)
+
+        val overnightOnlySeries = HrvReadinessTrendMath.calculateTrendSeries(
+            entries = entries.filter { it.posture == HrvPosture.OVERNIGHT_WEARABLE },
+            selectedPosture = HrvPosture.OVERNIGHT_WEARABLE,
+            metricMode = HrvTrendMetricMode.RMSSD
+        )
+        assertTrue("Null/zero/NaN OVERNIGHT_WEARABLE rows must not plot synthetic 0.0 ms points", overnightOnlySeries.points.isEmpty())
+        assertTrue(overnightOnlySeries.availablePostures.isEmpty())
+
+        assertEquals("Health Connect (Polar)", parseProvenanceBadge("HealthConnect:fi.polar.polarflow"))
+        assertEquals(
+            "Health Connect (Oura / Polar)",
+            parseProvenanceBadge("HealthConnect:com.ouraring.oura,fi.polar.polarflow")
+        )
+    }
 }

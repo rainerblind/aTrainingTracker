@@ -135,9 +135,11 @@ class HealthConnectHrvImporterTest {
         assertEquals(0, resultUnavailable.getOrNull())
         assertEquals(0, repository.getAllEntries().size)
 
-        // Case C: SDK available, but permissions missing
+        // Case C: SDK available, but 0/3 recovery permissions granted -> 0 writes & 0 readRecords calls
         HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
         coEvery { mockPermissionController.getGrantedPermissions() } returns emptySet()
+        coEvery { mockClient.readRecords(any<ReadRecordsRequest<*>>()) } throws
+            AssertionError("0/3 recovery permissions must not invoke readRecords")
         val resultNoPerms = HealthConnectHrvImporter.importRecentHrv(context, daysBack = 7, repository = repository)
         assertTrue(resultNoPerms.isSuccess)
         assertEquals(0, resultNoPerms.getOrNull())
@@ -350,7 +352,7 @@ class HealthConnectHrvImporterTest {
         val entry = repository.getPrimaryEntryForDate("2026-11-10", HrvPosture.OVERNIGHT_WEARABLE)
         assertNotNull(entry)
         assertEquals(42.0, entry!!.rmssdMs!!, 1e-3)
-        assertEquals(0, entry.restingHrBpm)
+        assertNull("Absent RHR permission must persist null restingHrBpm, never 0", entry.restingHrBpm)
     }
 
     /**
@@ -468,7 +470,7 @@ class HealthConnectHrvImporterTest {
         val start = LocalDateTime.of(2026, 11, 9, 18, 0).toInstant(offset)
         val end = LocalDateTime.of(2026, 11, 10, 12, 0).toInstant(offset)
 
-        // Mid-sleep import: inserts initial row with restingHrBpm = 0
+        // Mid-sleep import: inserts initial row with restingHrBpm = null
         val r1 = HealthConnectHrvImporter.importHrvRange(
             context,
             start,
@@ -479,7 +481,7 @@ class HealthConnectHrvImporterTest {
         assertEquals(1, r1.getOrNull())
         val initialEntry = repository.getPrimaryEntryForDate("2026-11-10", HrvPosture.OVERNIGHT_WEARABLE)
         assertNotNull(initialEntry)
-        assertEquals(0, initialEntry!!.restingHrBpm)
+        assertNull("Missing RHR must persist null rather than 0", initialEntry!!.restingHrBpm)
         assertEquals(30.0, initialEntry.rmssdMs!!, 1e-3)
 
         // Morning sync arrives: full night records + RHR = 50
@@ -716,12 +718,13 @@ class HealthConnectHrvImporterTest {
     }
 
     /**
-     * TST-PER-039.1 (`ATT-11027`): Partial recovery grant (Sleep + Resting HR granted, HRV denied)
-     * keeps recovery import active without crashing HRV backfill while enabling Sleep prefill.
+     * TST-PER-039.1 (`ATT-11027`, refined `ATT-11026`): Partial recovery grant (Sleep + Resting HR
+     * granted, HRV denied) imports granted Sleep + RHR into OVERNIGHT_WEARABLE without attempting
+     * unauthorized HRV reads, while enabling Morning Check Sleep prefill.
      */
     @Tst("TST-PER-039.1")
     @Test
-    fun testPartialRecoveryGrantWithoutHrv_sleepAndRhrOnly_importerReturnsZeroWithoutCrashAndSleepPrefillWorks_tstPer039_1() =
+    fun testPartialRecoveryGrantWithoutHrv_sleepAndRhrOnly_importsGrantedSignalsWithoutCrashAndSleepPrefillWorks_tstPer039_1() =
         runBlocking {
             TrainingApplication.setHealthConnectHrvImportEnabled(true)
             HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
@@ -742,7 +745,7 @@ class HealthConnectHrvImporterTest {
                 })
             } throws SecurityException("READ_HEART_RATE_VARIABILITY not granted")
 
-            val sleepEnd = Instant.now().minus(1, java.time.temporal.ChronoUnit.HOURS)
+            val sleepEnd = LocalDateTime.of(2026, 12, 22, 6, 45).toInstant(ZoneOffset.UTC)
             val sleepStart = sleepEnd.minus(450, java.time.temporal.ChronoUnit.MINUTES)
             val sleepRecord = SleepSessionRecord(
                 startTime = sleepStart,
@@ -750,6 +753,12 @@ class HealthConnectHrvImporterTest {
                 endTime = sleepEnd,
                 endZoneOffset = ZoneOffset.UTC,
                 metadata = createTestMetadata("polar-sleep-1", "fi.polar.polarflow")
+            )
+            val rhrRecord = RestingHeartRateRecord(
+                time = LocalDateTime.of(2026, 12, 22, 4, 30).toInstant(ZoneOffset.UTC),
+                zoneOffset = ZoneOffset.UTC,
+                beatsPerMinute = 51L,
+                metadata = createTestMetadata("polar-rhr-1", "fi.polar.polarflow")
             )
             val sleepResponse = mockk<ReadRecordsResponse<SleepSessionRecord>>(relaxed = true)
             coEvery { sleepResponse.records } returns listOf(sleepRecord)
@@ -760,20 +769,345 @@ class HealthConnectHrvImporterTest {
                 })
             } returns sleepResponse
 
+            val rhrResponse = mockk<ReadRecordsResponse<RestingHeartRateRecord>>(relaxed = true)
+            coEvery { rhrResponse.records } returns listOf(rhrRecord)
+            coEvery { rhrResponse.pageToken } returns null
+            coEvery {
+                mockClient.readRecords(match<ReadRecordsRequest<RestingHeartRateRecord>> {
+                    it.recordType == RestingHeartRateRecord::class
+                })
+            } returns rhrResponse
+
             val backfillResult = HealthConnectHrvImporter.importHrvRange(
                 context = context,
                 startTime = sleepStart.minus(1, java.time.temporal.ChronoUnit.DAYS),
-                endTime = Instant.now(),
+                endTime = sleepEnd.plus(2, java.time.temporal.ChronoUnit.HOURS),
                 repository = repository,
                 clientOverride = mockClient
             )
             assertTrue("Partial-grant backfill without HRV must succeed cleanly", backfillResult.isSuccess)
-            assertEquals(0, backfillResult.getOrNull())
-            assertTrue(repository.getAllEntries(HrvPosture.OVERNIGHT_WEARABLE).isEmpty())
+            assertEquals(1, backfillResult.getOrNull())
+            val imported = repository.getAllEntries(HrvPosture.OVERNIGHT_WEARABLE)
+            assertEquals(1, imported.size)
+            assertEquals("2026-12-22", imported[0].dateIso)
+            assertNull(imported[0].rmssdMs)
+            assertNull(imported[0].lnRmssd)
+            assertEquals(51, imported[0].restingHrBpm)
+            assertEquals(450, imported[0].sleepDurationMin)
+            assertEquals(23 * 60 + 15, imported[0].sleepBedtimeMin)
+            assertEquals(6 * 60 + 45, imported[0].sleepWakeMin)
+            assertEquals("HealthConnect:fi.polar.polarflow", imported[0].notes)
 
             val sleepSession = HealthConnectManager.getLastNightSleepSession(context, ZoneOffset.UTC)
             assertNotNull("Morning Check sleep prefill must succeed with READ_SLEEP granted", sleepSession)
             assertEquals(450, sleepSession!!.durationMinutes)
             assertEquals("fi.polar.polarflow", sleepSession.sourcePackageName)
         }
+
+    @Tst("TST-PER-039.1")
+    @Test
+    fun testPaginationCycleGuard_multiPageCycleTerminatesSafelyWithoutInfiniteLoop_tstPer039_1() = runBlocking {
+        TrainingApplication.setHealthConnectHrvImportEnabled(true)
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        coEvery { mockPermissionController.getGrantedPermissions() } returns setOf(
+            HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+        )
+
+        val offset = ZoneOffset.UTC
+        val rhrA = RestingHeartRateRecord(
+            time = LocalDateTime.of(2026, 12, 20, 4, 0).toInstant(offset),
+            zoneOffset = offset,
+            beatsPerMinute = 50L,
+            metadata = createTestMetadata("rhr-a", "fi.polar.polarflow")
+        )
+        val rhrB = RestingHeartRateRecord(
+            time = LocalDateTime.of(2026, 12, 20, 5, 0).toInstant(offset),
+            zoneOffset = offset,
+            beatsPerMinute = 54L,
+            metadata = createTestMetadata("rhr-b", "fi.polar.polarflow")
+        )
+
+        val page1 = mockk<ReadRecordsResponse<RestingHeartRateRecord>>(relaxed = true)
+        val page2 = mockk<ReadRecordsResponse<RestingHeartRateRecord>>(relaxed = true)
+        val page3 = mockk<ReadRecordsResponse<RestingHeartRateRecord>>(relaxed = true)
+        coEvery { page1.records } returns listOf(rhrA)
+        coEvery { page1.pageToken } returns "tok-A"
+        coEvery { page2.records } returns listOf(rhrB)
+        coEvery { page2.pageToken } returns "tok-B"
+        coEvery { page3.records } returns emptyList()
+        coEvery { page3.pageToken } returns "tok-A" // Cycle A -> B -> A
+
+        coEvery {
+            mockClient.readRecords(match<ReadRecordsRequest<RestingHeartRateRecord>> {
+                it.recordType == RestingHeartRateRecord::class && it.pageToken == null
+            })
+        } returns page1
+        coEvery {
+            mockClient.readRecords(match<ReadRecordsRequest<RestingHeartRateRecord>> {
+                it.recordType == RestingHeartRateRecord::class && it.pageToken == "tok-A"
+            })
+        } returns page2
+        coEvery {
+            mockClient.readRecords(match<ReadRecordsRequest<RestingHeartRateRecord>> {
+                it.recordType == RestingHeartRateRecord::class && it.pageToken == "tok-B"
+            })
+        } returns page3
+
+        val res = HealthConnectHrvImporter.importHrvRange(
+            context,
+            LocalDateTime.of(2026, 12, 19, 18, 0).toInstant(offset),
+            LocalDateTime.of(2026, 12, 20, 12, 0).toInstant(offset),
+            repository = repository,
+            clientOverride = mockClient
+        )
+        assertTrue(res.isSuccess)
+        assertEquals(1, res.getOrNull())
+        val entry = repository.getPrimaryEntryForDate("2026-12-20", HrvPosture.OVERNIGHT_WEARABLE)
+        assertEquals(52, entry?.restingHrBpm)
+    }
+
+    @Tst("TST-PER-039.2")
+    @Test
+    fun testPolarFlowSleepAndRhrWithoutHrv_unionOfDatesDstWrapAroundNapExclusionAndIdempotency_tstPer039_2() =
+        runBlocking {
+            TrainingApplication.setHealthConnectHrvImportEnabled(true)
+            HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+            coEvery { mockPermissionController.getGrantedPermissions() } returns HealthConnectManager.RECOVERY_READ_PERMISSIONS
+
+            val cet = ZoneOffset.ofHours(1)
+            val cest = ZoneOffset.ofHours(2)
+            // Day 1 (2026-03-29): DST spring-forward overnight sleep (23:00 CET -> 07:00 CEST = 420 min true elapsed!)
+            // plus a shorter earlier segment (180 min) and a daytime nap (14:00..15:00) that must be ignored.
+            val dstStart = LocalDateTime.of(2026, 3, 28, 23, 0).toInstant(cet)
+            val dstEnd = LocalDateTime.of(2026, 3, 29, 7, 0).toInstant(cest)
+            val dstMainSleep = SleepSessionRecord(
+                startTime = dstStart,
+                startZoneOffset = cet,
+                endTime = dstEnd,
+                endZoneOffset = cest,
+                metadata = createTestMetadata("polar-dst-main", "fi.polar.polarflow")
+            )
+            val shorterSegment = SleepSessionRecord(
+                startTime = LocalDateTime.of(2026, 3, 28, 20, 0).toInstant(cet),
+                startZoneOffset = cet,
+                endTime = LocalDateTime.of(2026, 3, 28, 22, 30).toInstant(cet),
+                endZoneOffset = cet,
+                metadata = createTestMetadata("polar-short", "fi.polar.polarflow")
+            )
+            val afternoonNap = SleepSessionRecord(
+                startTime = LocalDateTime.of(2026, 3, 29, 14, 0).toInstant(cest),
+                startZoneOffset = cest,
+                endTime = LocalDateTime.of(2026, 3, 29, 15, 0).toInstant(cest),
+                endZoneOffset = cest,
+                metadata = createTestMetadata("polar-nap", "fi.polar.polarflow")
+            )
+            // Day 2 (2026-03-30): RHR-only night (no Sleep, no HRV)
+            val rhrDay1 = RestingHeartRateRecord(
+                time = LocalDateTime.of(2026, 3, 29, 5, 0).toInstant(cest),
+                zoneOffset = cest,
+                beatsPerMinute = 49L,
+                metadata = createTestMetadata("polar-rhr-d1", "fi.polar.polarflow")
+            )
+            val rhrDay2 = RestingHeartRateRecord(
+                time = LocalDateTime.of(2026, 3, 30, 4, 0).toInstant(cest),
+                zoneOffset = cest,
+                beatsPerMinute = 53L,
+                metadata = createTestMetadata("polar-rhr-d2", "fi.polar.polarflow")
+            )
+            // Day 3 (2026-03-31): Sleep-only night (no RHR, no HRV)
+            val sleepDay3 = SleepSessionRecord(
+                startTime = LocalDateTime.of(2026, 3, 31, 0, 30).toInstant(cest),
+                startZoneOffset = cest,
+                endTime = LocalDateTime.of(2026, 3, 31, 7, 30).toInstant(cest),
+                endZoneOffset = cest,
+                metadata = createTestMetadata("polar-sleep-d3", "fi.polar.polarflow")
+            )
+
+            val emptyHrvResp = mockk<ReadRecordsResponse<HeartRateVariabilityRmssdRecord>>(relaxed = true)
+            coEvery { emptyHrvResp.records } returns emptyList()
+            coEvery { emptyHrvResp.pageToken } returns null
+            val rhrResp = mockk<ReadRecordsResponse<RestingHeartRateRecord>>(relaxed = true)
+            coEvery { rhrResp.records } returns listOf(rhrDay1, rhrDay2)
+            coEvery { rhrResp.pageToken } returns null
+            val sleepResp = mockk<ReadRecordsResponse<SleepSessionRecord>>(relaxed = true)
+            coEvery { sleepResp.records } returns listOf(shorterSegment, dstMainSleep, afternoonNap, sleepDay3)
+            coEvery { sleepResp.pageToken } returns null
+
+            coEvery {
+                mockClient.readRecords(match<ReadRecordsRequest<HeartRateVariabilityRmssdRecord>> {
+                    it.recordType == HeartRateVariabilityRmssdRecord::class
+                })
+            } returns emptyHrvResp
+            coEvery {
+                mockClient.readRecords(match<ReadRecordsRequest<RestingHeartRateRecord>> {
+                    it.recordType == RestingHeartRateRecord::class
+                })
+            } returns rhrResp
+            coEvery {
+                mockClient.readRecords(match<ReadRecordsRequest<SleepSessionRecord>> {
+                    it.recordType == SleepSessionRecord::class
+                })
+            } returns sleepResp
+
+            val start = LocalDateTime.of(2026, 3, 28, 18, 0).toInstant(cet)
+            val end = LocalDateTime.of(2026, 3, 31, 12, 0).toInstant(cest)
+
+            val r1 = HealthConnectHrvImporter.importHrvRange(context, start, end, repository, mockClient)
+            assertTrue(r1.isSuccess)
+            assertEquals(3, r1.getOrNull())
+
+            val all = repository.getAllEntries(HrvPosture.OVERNIGHT_WEARABLE).associateBy { it.dateIso }
+            assertEquals(setOf("2026-03-29", "2026-03-30", "2026-03-31"), all.keys)
+
+            // Day 1: DST 420 min elapsed, bedtime 23:00 (1380), wake 07:00 (420), RHR 49, null HRV
+            val d1 = all.getValue("2026-03-29")
+            assertEquals(420, d1.sleepDurationMin)
+            assertEquals(23 * 60, d1.sleepBedtimeMin)
+            assertEquals(7 * 60, d1.sleepWakeMin)
+            assertEquals(49, d1.restingHrBpm)
+            assertNull(d1.rmssdMs)
+            assertEquals("HealthConnect:fi.polar.polarflow", d1.notes)
+
+            // Day 2: RHR-only
+            val d2 = all.getValue("2026-03-30")
+            assertEquals(53, d2.restingHrBpm)
+            assertNull(d2.sleepDurationMin)
+            assertNull(d2.rmssdMs)
+
+            // Day 3: Sleep-only (same-day bedtime 00:30 -> 07:30)
+            val d3 = all.getValue("2026-03-31")
+            assertNull(d3.restingHrBpm)
+            assertEquals(420, d3.sleepDurationMin)
+            assertEquals(30, d3.sleepBedtimeMin)
+            assertEquals(7 * 60 + 30, d3.sleepWakeMin)
+            assertNull(d3.rmssdMs)
+
+            // Re-running import must be 100% idempotent (0 writes, 3 rows total)
+            val r2 = HealthConnectHrvImporter.importHrvRange(context, start, end, repository, mockClient)
+            assertEquals(0, r2.getOrNull())
+            assertEquals(3, repository.getAllEntries(HrvPosture.OVERNIGHT_WEARABLE).size)
+        }
+
+    @Tst("TST-PER-039.3")
+    @Test
+    fun testIncrementalEnrichmentAndPartialGrantMonotonicity_preservesExistingSignalsAndUnionsPackages_tstPer039_3() =
+        runBlocking {
+            TrainingApplication.setHealthConnectHrvImportEnabled(true)
+            HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+
+            val offset = ZoneOffset.UTC
+            val start = LocalDateTime.of(2026, 12, 9, 18, 0).toInstant(offset)
+            val end = LocalDateTime.of(2026, 12, 10, 12, 0).toInstant(offset)
+
+            // Phase 1: Sleep-only permission granted -> inserts Sleep-only row from Polar Flow
+            coEvery { mockPermissionController.getGrantedPermissions() } returns setOf(
+                HealthPermission.getReadPermission(SleepSessionRecord::class)
+            )
+            val sleepEnd = LocalDateTime.of(2026, 12, 10, 6, 30).toInstant(offset)
+            val sleepRec = SleepSessionRecord(
+                startTime = sleepEnd.minus(450, java.time.temporal.ChronoUnit.MINUTES),
+                startZoneOffset = offset,
+                endTime = sleepEnd,
+                endZoneOffset = offset,
+                metadata = createTestMetadata("sleep-1", "fi.polar.polarflow")
+            )
+            val sleepResp = mockk<ReadRecordsResponse<SleepSessionRecord>>(relaxed = true)
+            coEvery { sleepResp.records } returns listOf(sleepRec)
+            coEvery { sleepResp.pageToken } returns null
+            coEvery {
+                mockClient.readRecords(match<ReadRecordsRequest<SleepSessionRecord>> {
+                    it.recordType == SleepSessionRecord::class
+                })
+            } returns sleepResp
+
+            assertEquals(1, HealthConnectHrvImporter.importHrvRange(context, start, end, repository, mockClient).getOrNull())
+            val initial = repository.getEntriesForDate("2026-12-10", HrvPosture.OVERNIGHT_WEARABLE).single()
+            assertEquals(450, initial.sleepDurationMin)
+            assertNull(initial.restingHrBpm)
+            assertNull(initial.rmssdMs)
+
+            // Phase 2: RHR + HRV arrive from Oura while Sleep permission is temporarily revoked ->
+            // must update in-place, preserve existing Sleep & monotonic timestampMs, and union packages!
+            coEvery { mockPermissionController.getGrantedPermissions() } returns HealthConnectManager.HRV_READ_PERMISSIONS
+            val earlierRhrTs = LocalDateTime.of(2026, 12, 10, 4, 0).toInstant(offset)
+            val rhrRec = RestingHeartRateRecord(
+                time = earlierRhrTs,
+                zoneOffset = offset,
+                beatsPerMinute = 48L,
+                metadata = createTestMetadata("rhr-1", "com.ouraring.oura")
+            )
+            val hrvRec = HeartRateVariabilityRmssdRecord(
+                time = earlierRhrTs,
+                zoneOffset = offset,
+                heartRateVariabilityMillis = 62.0,
+                metadata = createTestMetadata("hrv-1", "com.ouraring.oura")
+            )
+            val rhrResp = mockk<ReadRecordsResponse<RestingHeartRateRecord>>(relaxed = true)
+            coEvery { rhrResp.records } returns listOf(rhrRec)
+            coEvery { rhrResp.pageToken } returns null
+            val hrvResp = mockk<ReadRecordsResponse<HeartRateVariabilityRmssdRecord>>(relaxed = true)
+            coEvery { hrvResp.records } returns listOf(hrvRec)
+            coEvery { hrvResp.pageToken } returns null
+
+            coEvery {
+                mockClient.readRecords(match<ReadRecordsRequest<RestingHeartRateRecord>> {
+                    it.recordType == RestingHeartRateRecord::class
+                })
+            } returns rhrResp
+            coEvery {
+                mockClient.readRecords(match<ReadRecordsRequest<HeartRateVariabilityRmssdRecord>> {
+                    it.recordType == HeartRateVariabilityRmssdRecord::class
+                })
+            } returns hrvResp
+
+            assertEquals(1, HealthConnectHrvImporter.importHrvRange(context, start, end, repository, mockClient).getOrNull())
+            val enriched = repository.getEntriesForDate("2026-12-10", HrvPosture.OVERNIGHT_WEARABLE).single()
+            assertEquals("Must update existing row in-place with zero duplicates", initial.id, enriched.id)
+            assertEquals("Existing Sleep must be preserved when Sleep permission revoked", 450, enriched.sleepDurationMin)
+            assertEquals(48, enriched.restingHrBpm)
+            assertEquals(62.0, enriched.rmssdMs!!, 1e-3)
+            assertEquals("timestampMs must remain monotonic (never regress)", sleepEnd.toEpochMilli(), enriched.timestampMs)
+            assertEquals("HealthConnect:com.ouraring.oura,fi.polar.polarflow", enriched.notes)
+        }
+
+    @Tst("TST-SET-153.6")
+    @Test
+    fun testImportHrvRange_excludesOwnPackageSleepSessionRecordsToPreventEchoLoop_tstSet153_6() = runBlocking {
+        TrainingApplication.setHealthConnectHrvImportEnabled(true)
+        HealthConnectManager.sdkStatusOverride = HealthConnectClient.SDK_AVAILABLE
+        coEvery { mockPermissionController.getGrantedPermissions() } returns setOf(
+            HealthPermission.getReadPermission(SleepSessionRecord::class)
+        )
+
+        val offset = ZoneOffset.UTC
+        val ownSleep = SleepSessionRecord(
+            startTime = LocalDateTime.of(2026, 12, 21, 22, 0).toInstant(offset),
+            startZoneOffset = offset,
+            endTime = LocalDateTime.of(2026, 12, 22, 7, 0).toInstant(offset),
+            endZoneOffset = offset,
+            metadata = createTestMetadata("own-sleep", context.packageName)
+        )
+        val sleepResp = mockk<ReadRecordsResponse<SleepSessionRecord>>(relaxed = true)
+        coEvery { sleepResp.records } returns listOf(ownSleep)
+        coEvery { sleepResp.pageToken } returns null
+        coEvery {
+            mockClient.readRecords(match<ReadRecordsRequest<SleepSessionRecord>> {
+                it.recordType == SleepSessionRecord::class
+            })
+        } returns sleepResp
+
+        val result = HealthConnectHrvImporter.importHrvRange(
+            context,
+            LocalDateTime.of(2026, 12, 21, 18, 0).toInstant(offset),
+            LocalDateTime.of(2026, 12, 22, 12, 0).toInstant(offset),
+            repository = repository,
+            clientOverride = mockClient
+        )
+        assertTrue(result.isSuccess)
+        assertEquals(0, result.getOrNull())
+        assertTrue(
+            "Own-package exported SleepSessionRecord must never be re-imported into OVERNIGHT_WEARABLE",
+            repository.getAllEntries(HrvPosture.OVERNIGHT_WEARABLE).isEmpty()
+        )
+    }
 }

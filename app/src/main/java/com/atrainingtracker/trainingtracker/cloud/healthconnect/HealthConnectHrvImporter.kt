@@ -22,9 +22,11 @@ import android.content.Context
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -45,21 +47,68 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.roundToInt
+import kotlin.reflect.KClass
 
 /**
- * Ingestion service for nocturnal resting HRV and resting heart rate data from Android Health Connect (`REQ-PER-031`).
+ * Attributed nocturnal sleep session extracted from Android Health Connect (`REQ-PER-031.2`).
+ */
+internal data class AttributedOvernightSleep(
+    val dateIso: String,
+    val durationMin: Int,
+    val bedtimeMin: Int,
+    val wakeMin: Int,
+    val endTimeMs: Long,
+    val endZoneOffsetId: String?,
+    val sourcePackageName: String
+)
+
+private data class SignalFetchResult<T : Record>(
+    val records: List<T>,
+    val error: Exception? = null
+)
+
+private data class NightRecoveryPayload(
+    val dateIso: String,
+    val timestampMs: Long,
+    val timezoneId: String,
+    val restingHrBpm: Int?,
+    val rmssdMs: Double?,
+    val lnRmssd: Double?,
+    val hrvScore100: Double?,
+    val durationSec: Int?,
+    val sleepDurationMin: Int?,
+    val sleepBedtimeMin: Int?,
+    val sleepWakeMin: Int?,
+    val sourcePackages: List<String>
+)
+
+/**
+ * Multi-signal ingestion service for nocturnal HRV, resting heart rate, and overnight sleep
+ * records from Android Health Connect (`REQ-PER-031`, `REQ-SET-153.6`).
  *
- * Persists aggregated multi-epoch nocturnal readings into [HrvReadinessRepository] under the isolated
- * [HrvPosture.OVERNIGHT_WEARABLE] cohort, enforcing log-normal mathematical aggregation, date attribution,
- * permission/opt-in gating, and idempotent deduplication.
+ * Inspects granted recovery read permissions individually, paginates only granted record types
+ * under bounded cycle-safe guards, excludes own-package exports across all three record types,
+ * and upserts aggregated daily rows into [HrvReadinessRepository] under the isolated
+ * [HrvPosture.OVERNIGHT_WEARABLE] cohort without requiring HRV records.
  */
 object HealthConnectHrvImporter {
 
     private const val TAG = "HealthConnectHrvImport"
     private const val DEFAULT_BACKFILL_DAYS = 60
+    private const val DEFAULT_RECENT_DAYS = 14
+    private const val MAX_PAGINATION_PAGES = 100
+    private const val NOCTURNAL_EVENING_START_HOUR = 18
+    private const val NOCTURNAL_MORNING_END_HOUR = 12
+    private const val MINUTES_PER_HOUR = 60
+    private const val MIN_HRV_DURATION_SEC = 60
+    private const val MS_PER_SECOND = 1_000L
+    private const val HRV_SCORE_SCALE = 20.0
+    private const val RMSSD_DIFF_EPSILON = 1e-6
+    private const val HEALTH_CONNECT_PREFIX = "HealthConnect"
 
     private val backfillExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Log.e(TAG, "Uncaught exception during Health Connect HRV backfill", throwable)
@@ -76,25 +125,19 @@ object HealthConnectHrvImporter {
     }
 
     /**
-     * Launches a recent Health Connect HRV backfill on an application-lifetime background scope
+     * Launches a recent Health Connect recovery backfill on an application-lifetime background scope
      * (`Dispatchers.IO`) so UI dialog dismissal never cancels an in-flight backfill (`REQ-SET-156.3`).
-     *
-     * @return The launched [Job] for deterministic testing or cancellation inspection.
      */
     @JvmStatic
     @JvmOverloads
     fun launchRecentHrvBackfill(context: Context, daysBack: Int = DEFAULT_BACKFILL_DAYS): Job? {
         val appContext = context.applicationContext ?: context
-        backfillAsyncDelegate?.let { delegate ->
-            return delegate.invoke(appContext, daysBack)
-        }
-        return backfillScope.launch {
-            importRecentHrv(appContext, daysBack = daysBack)
-        }
+        backfillAsyncDelegate?.let { return it.invoke(appContext, daysBack) }
+        return backfillScope.launch { importRecentHrv(appContext, daysBack = daysBack) }
     }
 
     /**
-     * Determines waking date attribution for nocturnal sleep records (`REQ-PER-031.2`).
+     * Determines waking date attribution for nocturnal HRV and Resting HR records (`REQ-PER-031.2`).
      *
      * - Records from 18:00 to 23:59 attribute to the following calendar day (waking date).
      * - Records from 00:00 to 11:59 attribute to the current calendar day (waking date).
@@ -106,20 +149,59 @@ object HealthConnectHrvImporter {
         val localDateTime = instant.atOffset(offset).toLocalDateTime()
         val hour = localDateTime.hour
         return when {
-            hour >= 18 -> localDateTime.toLocalDate().plusDays(1)
-            hour < 12 -> localDateTime.toLocalDate()
+            hour >= NOCTURNAL_EVENING_START_HOUR -> localDateTime.toLocalDate().plusDays(1L)
+            hour < NOCTURNAL_MORNING_END_HOUR -> localDateTime.toLocalDate()
             else -> null
         }
     }
 
     /**
+     * Attributes an overnight [SleepSessionRecord] to its waking `dateIso` while computing
+     * DST-safe elapsed duration (`Instant` delta) and local bedtime/wake minutes since midnight
+     * (`0..1439`), rejecting non-positive durations and daytime afternoon naps (`REQ-PER-031.2`).
+     */
+    @JvmStatic
+    @JvmOverloads
+    internal fun attributeSleepSession(
+        record: SleepSessionRecord,
+        defaultZone: ZoneId = ZoneId.systemDefault()
+    ): AttributedOvernightSleep? {
+        val durationMin = ChronoUnit.MINUTES.between(record.startTime, record.endTime).toInt()
+        if (durationMin <= 0) return null
+
+        val startOffset = record.startZoneOffset ?: defaultZone.rules.getOffset(record.startTime)
+        val endOffset = record.endZoneOffset ?: defaultZone.rules.getOffset(record.endTime)
+        val startLocal = record.startTime.atOffset(startOffset).toLocalDateTime()
+        val endLocal = record.endTime.atOffset(endOffset).toLocalDateTime()
+
+        val wakingDate = when {
+            endLocal.hour < NOCTURNAL_MORNING_END_HOUR -> endLocal.toLocalDate()
+            endLocal.hour >= NOCTURNAL_EVENING_START_HOUR -> endLocal.toLocalDate().plusDays(1L)
+            startLocal.toLocalDate().isBefore(endLocal.toLocalDate()) ||
+                startLocal.hour < NOCTURNAL_MORNING_END_HOUR -> endLocal.toLocalDate()
+            else -> null
+        }
+
+        return wakingDate?.let { date ->
+            AttributedOvernightSleep(
+                dateIso = date.format(DateTimeFormatter.ISO_LOCAL_DATE),
+                durationMin = durationMin,
+                bedtimeMin = startLocal.hour * MINUTES_PER_HOUR + startLocal.minute,
+                wakeMin = endLocal.hour * MINUTES_PER_HOUR + endLocal.minute,
+                endTimeMs = record.endTime.toEpochMilli(),
+                endZoneOffsetId = record.endZoneOffset?.id,
+                sourcePackageName = record.metadata.dataOrigin.packageName
+            )
+        }
+    }
+
+    /**
      * Computes log-normal mean of logs and geometric mean rMSSD for multi-epoch readings (`REQ-PER-031.2`):
-     * ln_rmssd = (1/M) * sum(ln(rmssd_i))
-     * rmssd_ms = exp(ln_rmssd)
+     * `ln_rmssd = (1/M) * sum(ln(rmssd_i))`, `rmssd_ms = exp(ln_rmssd)`.
      */
     @JvmStatic
     fun computeLogNormalRmssd(rmssdValues: List<Double>): Pair<Double, Double>? {
-        val validValues = rmssdValues.filter { it > 0.0 }
+        val validValues = rmssdValues.filter { it.isFinite() && it > 0.0 }
         if (validValues.isEmpty()) return null
         val lnSum = validValues.sumOf { ln(it) }
         val lnRmssd = lnSum / validValues.size
@@ -128,11 +210,11 @@ object HealthConnectHrvImporter {
     }
 
     /**
-     * Imports recent overnight resting HRV and resting heart rate records from Health Connect (`REQ-PER-031`).
+     * Imports recent overnight recovery records (HRV, Resting HR, and Sleep) from Health Connect (`REQ-PER-031`).
      */
     suspend fun importRecentHrv(
         context: Context,
-        daysBack: Int = 14,
+        daysBack: Int = DEFAULT_RECENT_DAYS,
         repository: HrvReadinessRepository = HrvReadinessRepository.getInstance(context),
         clientOverride: HealthConnectClient? = null
     ): Result<Int> {
@@ -142,8 +224,9 @@ object HealthConnectHrvImporter {
     }
 
     /**
-     * Synchronously imports records within [startTime] and [endTime] on [Dispatchers.IO].
+     * Synchronously imports granted recovery records within `[startTime, endTime]` on [Dispatchers.IO].
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun importHrvRange(
         context: Context,
         startTime: Instant,
@@ -152,182 +235,283 @@ object HealthConnectHrvImporter {
         clientOverride: HealthConnectClient? = null
     ): Result<Int> = withContext(Dispatchers.IO) {
         if (!TrainingApplication.isHealthConnectHrvImportEnabled()) {
-            Log.d(TAG, "Health Connect HRV import is disabled in user preferences")
+            Log.d(TAG, "Health Connect recovery import is disabled in user preferences")
             return@withContext Result.success(0)
         }
-
         if (!HealthConnectManager.isAvailable(context)) {
             Log.d(TAG, "Health Connect SDK is not available on this device")
             return@withContext Result.success(0)
         }
 
-        if (!HealthConnectManager.hasHrvReadPermissions(context)) {
-            Log.w(TAG, "Health Connect HRV read permissions not granted")
-            return@withContext Result.success(0)
-        }
-
         try {
             val client = clientOverride ?: HealthConnectManager.getClient(context)
+            val granted = client.permissionController.getGrantedPermissions()
+            val hasHrvPerm = HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class) in granted
+            val hasRhrPerm = HealthPermission.getReadPermission(RestingHeartRateRecord::class) in granted
+            val hasSleepPerm = HealthPermission.getReadPermission(SleepSessionRecord::class) in granted
 
-            val ownPackageName = context.packageName.orEmpty()
-
-            // Query HeartRateVariabilityRmssdRecord with pageToken pagination (REQ-PER-031.2)
-            val hrvRecords = mutableListOf<HeartRateVariabilityRmssdRecord>()
-            var hrvPageToken: String? = null
-            do {
-                val hrvRequest = ReadRecordsRequest(
-                    recordType = HeartRateVariabilityRmssdRecord::class,
-                    timeRangeFilter = TimeRangeFilter.between(startTime, endTime),
-                    pageToken = hrvPageToken
-                )
-                val hrvResponse = client.readRecords(hrvRequest)
-                hrvRecords.addAll(filterExternalRecords(hrvResponse.records, ownPackageName))
-                hrvPageToken = hrvResponse.pageToken
-            } while (hrvPageToken != null)
-
-            if (hrvRecords.isEmpty()) {
-                Log.d(TAG, "No Health Connect HeartRateVariabilityRmssdRecord entries found in range")
+            if (!hasHrvPerm && !hasRhrPerm && !hasSleepPerm) {
+                Log.w(TAG, "No Health Connect recovery read permissions granted")
                 return@withContext Result.success(0)
             }
 
-            // Query RestingHeartRateRecord with pageToken pagination (REQ-PER-031.2)
-            val rhrRecords = try {
-                val records = mutableListOf<RestingHeartRateRecord>()
-                var rhrPageToken: String? = null
-                do {
-                    val rhrRequest = ReadRecordsRequest(
-                        recordType = RestingHeartRateRecord::class,
-                        timeRangeFilter = TimeRangeFilter.between(startTime, endTime),
-                        pageToken = rhrPageToken
-                    )
-                    val rhrResponse = client.readRecords(rhrRequest)
-                    records.addAll(filterExternalRecords(rhrResponse.records, ownPackageName))
-                    rhrPageToken = rhrResponse.pageToken
-                } while (rhrPageToken != null)
-                records
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                Log.w(TAG, "Could not read RestingHeartRateRecord from Health Connect: ${e.message}")
-                emptyList()
-            }
+            val ownPackageName = context.packageName.orEmpty()
+            val hrvFetch = readIfGranted(
+                hasHrvPerm, client, HeartRateVariabilityRmssdRecord::class, startTime, endTime, ownPackageName
+            )
+            val rhrFetch = readIfGranted(
+                hasRhrPerm, client, RestingHeartRateRecord::class, startTime, endTime, ownPackageName
+            )
+            val sleepFetch = readIfGranted(
+                hasSleepPerm, client, SleepSessionRecord::class, startTime, endTime, ownPackageName
+            )
 
-            // Group RestingHeartRateRecords by attributed waking date
-            val rhrByDate = mutableMapOf<String, MutableList<RestingHeartRateRecord>>()
-            for (rhr in rhrRecords) {
-                val wakingDate = attributeDate(rhr.time, rhr.zoneOffset) ?: continue
-                val dateIso = wakingDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
-                rhrByDate.getOrPut(dateIso) { mutableListOf() }.add(rhr)
-            }
+            val grantedCount = listOf(hasHrvPerm, hasRhrPerm, hasSleepPerm).count { it }
+            val errors = listOfNotNull(hrvFetch.error, rhrFetch.error, sleepFetch.error)
+            if (errors.size == grantedCount && errors.isNotEmpty()) return@withContext Result.failure(errors.first())
 
-            // Group HRV records by attributed waking date
-            val hrvByDate = mutableMapOf<String, MutableList<HeartRateVariabilityRmssdRecord>>()
-            for (hrv in hrvRecords) {
-                val wakingDate = attributeDate(hrv.time, hrv.zoneOffset) ?: continue
-                val dateIso = wakingDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
-                hrvByDate.getOrPut(dateIso) { mutableListOf() }.add(hrv)
-            }
+            val payloads = buildNightPayloads(hrvFetch.records, rhrFetch.records, sleepFetch.records)
+            if (payloads.isEmpty()) return@withContext Result.success(0)
 
-            var insertedCount = 0
-
-            for ((dateIso, dateRecords) in hrvByDate) {
-                // Deduplication & in-place update check (REQ-PER-031.4)
-                val existingEntries = repository.getEntriesForDate(dateIso, HrvPosture.OVERNIGHT_WEARABLE)
-
-                val rmssdValues = dateRecords.map { it.heartRateVariabilityMillis }
-                val agg = computeLogNormalRmssd(rmssdValues) ?: continue
-                val (lnRmssd, rmssdMs) = agg
-                val hrvScore100 = 20.0 * lnRmssd
-
-                // Calculate mean resting HR for the night
-                val dayRhrList = rhrByDate[dateIso]
-                val restingHrBpm = if (!dayRhrList.isNullOrEmpty()) {
-                    (dayRhrList.sumOf { it.beatsPerMinute.toDouble() } / dayRhrList.size).roundToInt()
-                } else {
-                    0
-                }
-
-                val minTs = dateRecords.minOf { it.time.toEpochMilli() }
-                val maxTs = dateRecords.maxOf { it.time.toEpochMilli() }
-                val durationSec = ((maxTs - minTs) / 1000).toInt().coerceAtLeast(60)
-                val timestampMs = maxTs
-
-                val tzId = dateRecords.last().zoneOffset?.id ?: ZoneId.systemDefault().id
-                val firstRecord = dateRecords.first()
-                val pkgName = firstRecord.metadata.dataOrigin.packageName
-                val recId = firstRecord.metadata.id
-                val notes = if (recId.isNotBlank()) "HealthConnect:$pkgName:$recId" else "HealthConnect:$pkgName"
-
-                if (existingEntries.isNotEmpty()) {
-                    val existing = existingEntries.first()
-                    // Never overwrite user-pinned entries (non-HealthConnect provenance)
-                    val isHealthConnectProvenance = existing.notes?.startsWith("HealthConnect") == true
-                    if (!isHealthConnectProvenance) {
-                        Log.d(TAG, "Entry for $dateIso is user-pinned/custom; skipping automated update")
-                        continue
-                    }
-
-                    // In-place update if newer nocturnal samples arrived or RHR was updated from zero
-                    val hasNewerSamples = maxTs > existing.timestampMs
-                    val hasNewRhr = existing.restingHrBpm == 0 && restingHrBpm > 0
-
-                    if (hasNewerSamples || hasNewRhr) {
-                        val effectiveRhr = if (restingHrBpm > 0) restingHrBpm else existing.restingHrBpm
-                        val updatedEntry = existing.copy(
-                            timestampMs = if (hasNewerSamples) timestampMs else existing.timestampMs,
-                            timezoneId = tzId,
-                            restingHrBpm = effectiveRhr,
-                            rmssdMs = if (hasNewerSamples) rmssdMs else existing.rmssdMs,
-                            lnRmssd = if (hasNewerSamples) lnRmssd else existing.lnRmssd,
-                            hrvScore100 = if (hasNewerSamples) hrvScore100 else existing.hrvScore100,
-                            durationSec = if (hasNewerSamples) durationSec else existing.durationSec,
-                            notes = notes
-                        )
-                        repository.updateEntry(updatedEntry)
-                        Log.d(TAG, "Updated in-place nocturnal entry for $dateIso (${HrvPosture.OVERNIGHT_WEARABLE})")
-                        insertedCount++
-                    } else {
-                        Log.d(TAG, "Entry for $dateIso (${HrvPosture.OVERNIGHT_WEARABLE}) up-to-date; skipping")
-                    }
-                    continue
-                }
-
-                val entry = HrvReadinessEntry(
-                    timestampMs = timestampMs,
-                    dateIso = dateIso,
-                    timezoneId = tzId,
-                    restingHrBpm = restingHrBpm,
-                    rmssdMs = rmssdMs,
-                    lnRmssd = lnRmssd,
-                    hrvScore100 = hrvScore100,
-                    sdnnMs = null,
-                    artifactRatePct = null,
-                    durationSec = durationSec,
-                    posture = HrvPosture.OVERNIGHT_WEARABLE,
-                    isPrimaryForDay = true,
-                    notes = notes
-                )
-
-                repository.insertEntry(entry)
-                insertedCount++
-            }
-
-            Log.i(TAG, "Successfully ingested $insertedCount overnight HRV readiness entries from Health Connect")
-            Result.success(insertedCount)
+            val writtenCount = payloads.count { upsertOvernightPayload(repository, it) }
+            Log.i(TAG, "Successfully ingested $writtenCount overnight recovery entries from Health Connect")
+            Result.success(writtenCount)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            Log.e(TAG, "Error importing Health Connect HRV records: ${e.message}", e)
+            Log.e(TAG, "Error importing Health Connect recovery records: ${e.message}", e)
             Result.failure(e)
         }
     }
 
-    /**
-     * Excludes records written by this application itself to prevent Morning Check export ->
-     * nocturnal HRV import echo loops (`REQ-SET-153.6`).
-     */
-    private fun <T : Record> filterExternalRecords(records: List<T>, ownPackageName: String): List<T> {
-        if (ownPackageName.isBlank()) return records
-        return records.filterNot { record ->
-            record.metadata.dataOrigin.packageName.equals(ownPackageName, ignoreCase = true)
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun <T : Record> readIfGranted(
+        isGranted: Boolean,
+        client: HealthConnectClient,
+        recordType: KClass<T>,
+        startTime: Instant,
+        endTime: Instant,
+        ownPackageName: String
+    ): SignalFetchResult<T> {
+        if (!isGranted) return SignalFetchResult(emptyList())
+        return try {
+            val records = readAllExternalRecords(client, recordType, startTime, endTime, ownPackageName)
+            SignalFetchResult(records)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "Could not read ${recordType.simpleName} from Health Connect: ${e.message}")
+            SignalFetchResult(emptyList(), error = e)
         }
     }
+
+    private suspend fun <T : Record> readAllExternalRecords(
+        client: HealthConnectClient,
+        recordType: KClass<T>,
+        startTime: Instant,
+        endTime: Instant,
+        ownPackageName: String
+    ): List<T> {
+        val records = mutableListOf<T>()
+        val visitedTokens = HashSet<String>()
+        var pageToken: String? = null
+        var pagesRead = 0
+
+        while (pagesRead < MAX_PAGINATION_PAGES) {
+            val filter = TimeRangeFilter.between(startTime, endTime)
+            val request = ReadRecordsRequest(recordType, filter, pageToken = pageToken)
+            val response = client.readRecords(request)
+            records.addAll(filterExternalRecords(response.records, ownPackageName))
+            pagesRead++
+            val nextToken = response.pageToken
+            if (nextToken.isNullOrBlank() || !visitedTokens.add(nextToken)) break
+            pageToken = nextToken
+        }
+        return records
+    }
+
+    private fun attributeDateIso(instant: Instant, zoneOffset: ZoneOffset?): String? =
+        attributeDate(instant, zoneOffset)?.format(DateTimeFormatter.ISO_LOCAL_DATE)
+
+    private fun buildNightPayloads(
+        hrvRecords: List<HeartRateVariabilityRmssdRecord>,
+        rhrRecords: List<RestingHeartRateRecord>,
+        sleepRecords: List<SleepSessionRecord>
+    ): List<NightRecoveryPayload> {
+        val hrvByDate = hrvRecords
+            .mapNotNull { r -> attributeDateIso(r.time, r.zoneOffset)?.let { it to r } }
+            .groupBy({ it.first }, { it.second })
+        val rhrByDate = rhrRecords
+            .filter { it.beatsPerMinute > 0L }
+            .mapNotNull { r -> attributeDateIso(r.time, r.zoneOffset)?.let { it to r } }
+            .groupBy({ it.first }, { it.second })
+        val sleepByDate = mutableMapOf<String, AttributedOvernightSleep>()
+        for (sleep in sleepRecords) {
+            val attributed = attributeSleepSession(sleep) ?: continue
+            val existing = sleepByDate[attributed.dateIso]
+            if (existing == null || isLongerOrNewerSleep(attributed, existing)) {
+                sleepByDate[attributed.dateIso] = attributed
+            }
+        }
+        val allDates = (hrvByDate.keys + rhrByDate.keys + sleepByDate.keys).toSortedSet()
+        return allDates.mapNotNull { dateIso ->
+            assembleNightPayload(
+                dateIso,
+                hrvByDate[dateIso].orEmpty(),
+                rhrByDate[dateIso].orEmpty(),
+                sleepByDate[dateIso]
+            )
+        }
+    }
+
+    private fun isLongerOrNewerSleep(
+        candidate: AttributedOvernightSleep,
+        current: AttributedOvernightSleep
+    ): Boolean = candidate.durationMin > current.durationMin ||
+        (candidate.durationMin == current.durationMin && candidate.endTimeMs > current.endTimeMs)
+
+    private fun assembleNightPayload(
+        dateIso: String,
+        dayHrv: List<HeartRateVariabilityRmssdRecord>,
+        dayRhr: List<RestingHeartRateRecord>,
+        daySleep: AttributedOvernightSleep?
+    ): NightRecoveryPayload? {
+        val agg = computeLogNormalRmssd(dayHrv.map { it.heartRateVariabilityMillis })
+        val restingHrBpm = dayRhr.takeIf { it.isNotEmpty() }
+            ?.let { (it.sumOf { r -> r.beatsPerMinute.toDouble() } / it.size).roundToInt().takeIf { bpm -> bpm > 0 } }
+        if (agg == null && restingHrBpm == null && daySleep == null) return null
+
+        val hrvMinTs = dayHrv.minOfOrNull { it.time.toEpochMilli() }
+        val hrvMaxTs = dayHrv.maxOfOrNull { it.time.toEpochMilli() }
+        val rhrMaxTs = dayRhr.maxOfOrNull { it.time.toEpochMilli() }
+        val timestampMs = listOfNotNull(hrvMaxTs, rhrMaxTs, daySleep?.endTimeMs).max()
+        val durationSec = if (agg != null && hrvMinTs != null && hrvMaxTs != null) {
+            ((hrvMaxTs - hrvMinTs) / MS_PER_SECOND).toInt().coerceAtLeast(MIN_HRV_DURATION_SEC)
+        } else null
+        val timezoneId = dayHrv.lastOrNull()?.zoneOffset?.id
+            ?: daySleep?.endZoneOffsetId
+            ?: dayRhr.lastOrNull()?.zoneOffset?.id
+            ?: ZoneId.systemDefault().id
+        val packages = (
+            dayHrv.map { it.metadata.dataOrigin.packageName } +
+                dayRhr.map { it.metadata.dataOrigin.packageName } +
+                listOfNotNull(daySleep?.sourcePackageName)
+            ).filter { it.isNotBlank() }.distinct().sorted()
+
+        return NightRecoveryPayload(
+            dateIso = dateIso,
+            timestampMs = timestampMs,
+            timezoneId = timezoneId,
+            restingHrBpm = restingHrBpm,
+            rmssdMs = agg?.second,
+            lnRmssd = agg?.first,
+            hrvScore100 = agg?.first?.let { HRV_SCORE_SCALE * it },
+            durationSec = durationSec,
+            sleepDurationMin = daySleep?.durationMin,
+            sleepBedtimeMin = daySleep?.bedtimeMin,
+            sleepWakeMin = daySleep?.wakeMin,
+            sourcePackages = packages
+        )
+    }
+
+    private suspend fun upsertOvernightPayload(
+        repository: HrvReadinessRepository,
+        payload: NightRecoveryPayload
+    ): Boolean {
+        val existingEntries = repository.getEntriesForDate(payload.dateIso, HrvPosture.OVERNIGHT_WEARABLE)
+        return when {
+            existingEntries.isEmpty() -> {
+                repository.insertEntry(newOvernightEntry(payload))
+                true
+            }
+            existingEntries.any { !isHealthConnectProvenance(it.notes) } -> false
+            else -> {
+                val merged = mergeHealthConnectEntry(existingEntries.first(), payload)
+                if (merged != null) {
+                    repository.updateEntry(merged)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    private fun newOvernightEntry(payload: NightRecoveryPayload): HrvReadinessEntry = HrvReadinessEntry(
+        timestampMs = payload.timestampMs,
+        dateIso = payload.dateIso,
+        timezoneId = payload.timezoneId,
+        restingHrBpm = payload.restingHrBpm,
+        rmssdMs = payload.rmssdMs,
+        lnRmssd = payload.lnRmssd,
+        hrvScore100 = payload.hrvScore100,
+        sdnnMs = null,
+        artifactRatePct = null,
+        durationSec = payload.durationSec,
+        posture = HrvPosture.OVERNIGHT_WEARABLE,
+        isPrimaryForDay = true,
+        notes = formatProvenanceNotes(payload.sourcePackages),
+        sleepDurationMin = payload.sleepDurationMin,
+        sleepBedtimeMin = payload.sleepBedtimeMin,
+        sleepWakeMin = payload.sleepWakeMin
+    )
+
+    private fun hasNewerOrAddedHrv(existing: HrvReadinessEntry, payload: NightRecoveryPayload): Boolean =
+        payload.rmssdMs?.let { incoming ->
+            val current = existing.rmssdMs
+            current == null ||
+                payload.timestampMs > existing.timestampMs ||
+                abs(current - incoming) > RMSSD_DIFF_EPSILON
+        } == true
+
+    private fun hasChangedSleep(existing: HrvReadinessEntry, payload: NightRecoveryPayload): Boolean =
+        payload.sleepDurationMin != null && (
+            existing.sleepDurationMin != payload.sleepDurationMin ||
+                existing.sleepBedtimeMin != payload.sleepBedtimeMin ||
+                existing.sleepWakeMin != payload.sleepWakeMin
+            )
+
+    private fun mergeHealthConnectEntry(
+        existing: HrvReadinessEntry,
+        payload: NightRecoveryPayload
+    ): HrvReadinessEntry? {
+        val existingPackages = extractHealthConnectPackages(existing.notes)
+        val mergedPackages = (existingPackages + payload.sourcePackages).distinct().sorted()
+        val packagesChanged = mergedPackages != existingPackages
+        val hrvChanged = hasNewerOrAddedHrv(existing, payload)
+        val existingValidRhr = existing.restingHrBpm?.takeIf { it > 0 }
+        val rhrChanged = payload.restingHrBpm != null && existingValidRhr != payload.restingHrBpm
+        val sleepChanged = hasChangedSleep(existing, payload)
+
+        if (!listOf(hrvChanged, rhrChanged, sleepChanged, packagesChanged).any { it }) return null
+
+        val effectiveNotes = if (packagesChanged) formatProvenanceNotes(mergedPackages) else existing.notes
+        return existing.copy(
+            timestampMs = maxOf(existing.timestampMs, payload.timestampMs),
+            timezoneId = payload.timezoneId,
+            restingHrBpm = payload.restingHrBpm ?: existingValidRhr,
+            rmssdMs = if (hrvChanged) payload.rmssdMs else existing.rmssdMs,
+            lnRmssd = if (hrvChanged) payload.lnRmssd else existing.lnRmssd,
+            hrvScore100 = if (hrvChanged) payload.hrvScore100 else existing.hrvScore100,
+            durationSec = if (hrvChanged) payload.durationSec else existing.durationSec,
+            sleepDurationMin = payload.sleepDurationMin ?: existing.sleepDurationMin,
+            sleepBedtimeMin = payload.sleepBedtimeMin ?: existing.sleepBedtimeMin,
+            sleepWakeMin = payload.sleepWakeMin ?: existing.sleepWakeMin,
+            notes = effectiveNotes
+        )
+    }
+
+    private fun isHealthConnectProvenance(notes: String?): Boolean =
+        notes?.trim()?.startsWith(HEALTH_CONNECT_PREFIX, ignoreCase = true) == true
+
+    private fun extractHealthConnectPackages(notes: String?): List<String> =
+        notes?.takeIf { isHealthConnectProvenance(it) }
+            ?.trim()?.substringAfter(':', "")?.substringBefore(':')
+            ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct()?.sorted()
+            .orEmpty()
+
+    private fun formatProvenanceNotes(packages: List<String>): String =
+        if (packages.isEmpty()) HEALTH_CONNECT_PREFIX else "$HEALTH_CONNECT_PREFIX:${packages.joinToString(",")}"
+
+    private fun <T : Record> filterExternalRecords(records: List<T>, ownPackageName: String): List<T> =
+        if (ownPackageName.isBlank()) records
+        else records.filterNot { it.metadata.dataOrigin.packageName.equals(ownPackageName, ignoreCase = true) }
 }
