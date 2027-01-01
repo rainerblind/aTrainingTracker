@@ -18,10 +18,19 @@
 
 package com.atrainingtracker.trainingtracker.migration
 
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
-import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
+import com.atrainingtracker.trainingtracker.database.WorkoutSource
+import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.ExistingWorkoutIdentifiers
+import com.atrainingtracker.trainingtracker.repositories.ExportStatusPersistencePort
+import com.atrainingtracker.trainingtracker.repositories.WorkoutSensorMergeRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.unmockkAll
+import io.mockk.verify
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,6 +41,15 @@ import org.junit.Test
  * Strava Activity ID lookup, and thread-safe registration (REQ-MIG-050.1 / TST-MIG-048.1).
  */
 class ExistingWorkoutsSnapshotTest {
+
+    @After
+    fun tearDown() {
+        WorkoutSensorMergeRepository.resetForTesting(null)
+        ExportStatusPersistencePort.registerHandlers(null, null)
+        EquipmentRepository.resetForTesting(null)
+        EquipmentDbHelper.resetForTesting(null)
+        unmockkAll()
+    }
 
     @Test
     fun testSnapshot_caseInsensitiveBaseNameMatching() {
@@ -110,19 +128,68 @@ class ExistingWorkoutsSnapshotTest {
     }
 
     @Test
-    fun testSnapshot_factoryMethodWithMocks() {
-        val mockSummaryDb = mockk<WorkoutSummariesDatabaseManager>()
-        val mockStravaDb = mockk<StravaUploadDbHelper>()
+    @Tst("TST-ARC-013.2")
+    fun testSnapshot_factoryMethodDelegatesToRepositoryIdentifiers() {
+        val mockRepo = mockk<WorkoutSensorMergeRepository>()
+        every { mockRepo.loadExistingWorkoutIdentifiers() } returns ExistingWorkoutIdentifiers(
+            baseNames = setOf("file_a", "file_b"),
+            stravaIds = setOf("strava_1", "strava_2"),
+            baseNameSources = mapOf("file_a" to WorkoutSource.FIT),
+            stravaIdSources = mapOf("strava_1" to WorkoutSource.FIT)
+        )
+        WorkoutSensorMergeRepository.resetForTesting(mockRepo)
 
-        every { mockSummaryDb.allFileBaseNames } returns setOf("file_a", "file_b")
-        every { mockStravaDb.allActivityIds } returns setOf("strava_1", "strava_2")
-
-        val snapshot = ExistingWorkoutsSnapshot.create(mockSummaryDb, mockStravaDb)
+        val snapshot = ExistingWorkoutsSnapshot.create(mockk(relaxed = true))
 
         assertEquals(2, snapshot.totalBaseNames)
         assertEquals(2, snapshot.totalStravaIds)
         assertTrue(snapshot.containsFileBaseName("FILE_A"))
         assertTrue(snapshot.containsStravaActivityId("strava_1"))
+        assertTrue(snapshot.canFastSkip("file_a", WorkoutSource.FIT))
+        assertFalse(snapshot.canFastSkip("file_a", WorkoutSource.TCX))
+    }
+
+    @Test
+    @Tst("TST-ARC-013.1")
+    fun testExportStatusPersistencePort_routesStravaDeleteAndRowCountThroughRegisteredHandlers() {
+        val deletedFiles = mutableListOf<String>()
+        ExportStatusPersistencePort.registerHandlers(
+            onDeleteStravaWorkout = { _, fileBaseName ->
+                deletedFiles.add(fileBaseName)
+                1
+            },
+            onGetExportRowCount = { _, fileBaseName ->
+                if (fileBaseName == "existing_ride") 3 else 0
+            }
+        )
+
+        val mockCtx = mockk<android.content.Context>(relaxed = true)
+        assertEquals(1, ExportStatusPersistencePort.deleteStravaWorkout(mockCtx, "ride_42"))
+        assertEquals(listOf("ride_42"), deletedFiles)
+        assertEquals(3, ExportStatusPersistencePort.getExportStatusRowCount(mockCtx, "existing_ride"))
+        assertEquals(0, ExportStatusPersistencePort.getExportStatusRowCount(mockCtx, "new_ride"))
+    }
+
+    @Test
+    @Tst("TST-ARC-013.2")
+    fun testEquipmentRepository_ensureImportedGearPreservesNullStravaIdAndFrameType() {
+        val mockDb = mockk<EquipmentDbHelper>(relaxed = true)
+        every { mockDb.getEquipmentId("Existing Bike") } returns 7L
+        every { mockDb.getEquipmentId("New Road Bike") } returns -1L
+        every { mockDb.getEquipmentId("New Trail Shoe") } returns -1L
+        every { mockDb.addOrUpdateStravaGear(null, "New Road Bike", EquipmentDbHelper.ROAD, BSportType.BIKE.name, false) } returns 11L
+        every { mockDb.addOrUpdateStravaGear(null, "New Trail Shoe", 0, BSportType.RUN.name, false) } returns 12L
+
+        val repo = EquipmentRepository(mockk(relaxed = true), dbHelper = mockDb)
+        assertEquals(7L, repo.findEquipmentIdByName("Existing Bike"))
+        assertEquals(7L, repo.ensureImportedGear(" Existing Bike ", BSportType.BIKE))
+        assertEquals(11L, repo.ensureImportedGear("New Road Bike", BSportType.BIKE))
+        assertEquals(12L, repo.ensureImportedGear("New Trail Shoe", BSportType.RUN))
+        assertEquals(-1L, repo.ensureImportedGear("   ", BSportType.RUN))
+
+        verify(exactly = 0) { mockDb.addOrUpdateStravaGear(any(), "Existing Bike", any(), any(), any()) }
+        verify(exactly = 1) { mockDb.addOrUpdateStravaGear(null, "New Road Bike", EquipmentDbHelper.ROAD, BSportType.BIKE.name, false) }
+        verify(exactly = 1) { mockDb.addOrUpdateStravaGear(null, "New Trail Shoe", 0, BSportType.RUN.name, false) }
     }
 
     @Test

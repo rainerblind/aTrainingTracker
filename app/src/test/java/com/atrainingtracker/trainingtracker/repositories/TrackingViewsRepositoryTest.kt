@@ -264,12 +264,10 @@ class TrackingViewsRepositoryTest {
         val singleton = instances.first()
         instances.forEach { assertSame("DCL must return identical singleton", singleton, it) }
 
-        val appContextField = TrackingViewsRepository::class.java.getDeclaredField("appContext")
-        appContextField.isAccessible = true
         assertSame(
             "Repository must retain applicationContext, never raw Activity context",
             mockAppContext,
-            appContextField.get(singleton)
+            singleton.appContext
         )
         assertTrue(
             "Repository must not declare a raw 'context' field",
@@ -326,10 +324,7 @@ class TrackingViewsRepositoryTest {
         val poolDispatcher = workerPool.asCoroutineDispatcher()
         try {
             val repo = newRepo(ioDispatcher = poolDispatcher, mainDispatcher = poolDispatcher)
-            val triggerField = TrackingViewsRepository::class.java.getDeclaredField("configUpdateTrigger")
-            triggerField.isAccessible = true
-            @Suppress("UNCHECKED_CAST")
-            val triggerFlow = triggerField.get(repo) as MutableStateFlow<Int>
+            val triggerFlow = repo.configUpdateTrigger
             val initial = triggerFlow.value
             val mutationCount = 64
 
@@ -568,10 +563,7 @@ class TrackingViewsRepositoryTest {
     fun mutateViewConfig_incrementsTriggerAndPreservesReturnValuesForMoveAndCopy() = runBlocking {
         // Verifies REQ-DAT-047 / TST-DAT-043
         val repository = newRepo()
-        val triggerField = TrackingViewsRepository::class.java.getDeclaredField("configUpdateTrigger")
-        triggerField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val triggerFlow = triggerField.get(repository) as MutableStateFlow<Int>
+        val triggerFlow = repository.configUpdateTrigger
         val initial = triggerFlow.value
 
         every { mockViewsDbManager.moveTabView(10L, true) } returns 2

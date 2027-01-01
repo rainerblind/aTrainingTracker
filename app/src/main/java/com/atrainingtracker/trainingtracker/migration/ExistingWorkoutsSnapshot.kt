@@ -20,8 +20,7 @@ package com.atrainingtracker.trainingtracker.migration
 
 import android.content.Context
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
-import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
+import com.atrainingtracker.trainingtracker.repositories.ExistingWorkoutIdentifiers
 import com.atrainingtracker.trainingtracker.repositories.WorkoutSensorMergeRepository
 import java.util.Collections
 import java.util.Locale
@@ -175,51 +174,21 @@ class ExistingWorkoutsSnapshot(
 
         /**
          * Factory method to load a format-aware [ExistingWorkoutsSnapshot] from persistence in a
-         * single pass (`REQ-MIG-050.1`, `REQ-MIG-063.1`).
+         * single pass behind [WorkoutSensorMergeRepository] (`REQ-MIG-050.1`, `REQ-MIG-063.1`, `REQ-ARC-013.2`).
          */
-        fun create(context: Context): ExistingWorkoutsSnapshot {
-            return try {
-                val mergeRepo = WorkoutSensorMergeRepository.getInstance(context)
-                val baseNameSources = mergeRepo.loadBaseNameSources()
-                val fallbackBaseNames = if (baseNameSources.isEmpty()) {
-                    try {
-                        WorkoutSummariesDatabaseManager.getInstance(context).allFileBaseNames
-                    } catch (_: Throwable) {
-                        emptySet()
-                    }
-                } else {
-                    baseNameSources.keys
-                }
-                val stravaIdSources = try {
-                    mergeRepo.loadStravaActivitySources(baseNameSources)
-                } catch (_: Throwable) {
-                    emptyMap()
-                }
-                val stravaIds = try {
-                    StravaUploadDbHelper.getInstance(context).allActivityIds
-                } catch (_: Throwable) {
-                    stravaIdSources.keys
-                }
-                ExistingWorkoutsSnapshot(
-                    initialBaseNames = fallbackBaseNames,
-                    initialStravaIds = stravaIds,
-                    initialBaseNameSources = baseNameSources,
-                    initialStravaIdSources = stravaIdSources
-                )
-            } catch (_: Throwable) {
-                val summaryDb = WorkoutSummariesDatabaseManager.getInstance(context)
-                val stravaDb = StravaUploadDbHelper.getInstance(context)
-                create(summaryDb, stravaDb)
-            }
-        }
+        fun create(context: Context): ExistingWorkoutsSnapshot =
+            fromIdentifiers(WorkoutSensorMergeRepository.getInstance(context).loadExistingWorkoutIdentifiers())
 
-        fun create(
-            summaryDb: WorkoutSummariesDatabaseManager,
-            stravaDb: StravaUploadDbHelper
-        ): ExistingWorkoutsSnapshot {
-            val baseNames = summaryDb.allFileBaseNames
-            val stravaIds = stravaDb.allActivityIds
-            return ExistingWorkoutsSnapshot(baseNames, stravaIds)
-        }
+        /**
+         * Constructs an [ExistingWorkoutsSnapshot] from a repository-encapsulated
+         * [ExistingWorkoutIdentifiers] snapshot (`REQ-ARC-013.2`).
+         */
+        fun fromIdentifiers(identifiers: ExistingWorkoutIdentifiers): ExistingWorkoutsSnapshot =
+            ExistingWorkoutsSnapshot(
+                initialBaseNames = identifiers.baseNames,
+                initialStravaIds = identifiers.stravaIds,
+                initialBaseNameSources = identifiers.baseNameSources,
+                initialStravaIdSources = identifiers.stravaIdSources
+            )
     }
 }

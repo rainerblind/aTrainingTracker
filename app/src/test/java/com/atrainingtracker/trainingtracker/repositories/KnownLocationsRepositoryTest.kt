@@ -41,6 +41,7 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -74,14 +75,15 @@ class KnownLocationsRepositoryTest {
     private lateinit var mockContext: Context
     private lateinit var mockDbManager: KnownLocationsDatabaseManager
     private lateinit var mockElevationService: ElevationService
-    private val testDispatcher = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "Test-KnownLocationsDB-Thread").apply { isDaemon = true }
-    }.asCoroutineDispatcher()
+    private lateinit var testDispatcher: ExecutorCoroutineDispatcher
 
     private lateinit var repository: KnownLocationsRepository
 
     @Before
     fun setUp() {
+        testDispatcher = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "Test-KnownLocationsDB-Thread").apply { isDaemon = true }
+        }.asCoroutineDispatcher()
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -118,15 +120,17 @@ class KnownLocationsRepositoryTest {
         if (::repository.isInitialized) {
             repository.cancelScopeForTesting()
         }
-        runBlocking {
-            withContext(testDispatcher) {
-                // Drain any pending coroutine tasks on single-threaded dispatcher before clearing mocks
+        if (::testDispatcher.isInitialized) {
+            runBlocking {
+                withContext(testDispatcher) {
+                    // Drain any pending coroutine tasks on single-threaded dispatcher before clearing mocks
+                }
             }
+            testDispatcher.close()
         }
         clearAllMocks()
         unmockkStatic(Log::class)
         KnownLocationsRepository.resetForTesting(null)
-        testDispatcher.close()
     }
 
     @Test
@@ -326,35 +330,37 @@ class KnownLocationsRepositoryTest {
     }
 
     @Test
-    @Tst("TST-STB-044.1")
+    @Tst("TST-STB-044.1", "TST-ARC-014.3")
     fun testRefreshDem_runsNetworkOffDbDispatcher_andHandlesConcurrentRenameAndDeletion() = runBlocking {
         val ioExec = Executors.newSingleThreadExecutor { r -> Thread(r, "Test-KL-IO") }.asCoroutineDispatcher()
-        val fetchEntered = CountDownLatch(1)
-        val releaseFetch = CountDownLatch(1)
-        val latLng = LatLng(48.13715, 11.57612)
-        val existingLoc = KnownLocationsDatabaseManager.MyLocation(
-            10L, latLng.latitude, latLng.longitude, "Odeonsplatz", 500.0, 200, 3, false, ElevationSource.LEGACY_RAW
-        )
-        every { mockDbManager.getMyLocation(10L) } returns existingLoc
-        every { mockElevationService.fetchElevation(latLng.latitude, latLng.longitude) } answers {
-            assertTrue(Thread.currentThread().name.startsWith("Test-KL-IO"))
-            fetchEntered.countDown()
-            assertTrue(releaseFetch.await(5, TimeUnit.SECONDS))
-            ElevationResult.Success(523.4, latLng.latitude, latLng.longitude)
-        }
-
-        val repo = KnownLocationsRepository(
-            context = mockContext,
-            databaseManager = mockDbManager,
-            elevationService = mockElevationService,
-            dbDispatcher = testDispatcher,
-            ioDispatcher = ioExec
-        )
+        var repo: KnownLocationsRepository? = null
         try {
-            val demJob = async(Dispatchers.Default) { repo.refreshDem(10L, latLng) }
+            val fetchEntered = CountDownLatch(1)
+            val releaseFetch = CountDownLatch(1)
+            val latLng = LatLng(48.13715, 11.57612)
+            val existingLoc = KnownLocationsDatabaseManager.MyLocation(
+                10L, latLng.latitude, latLng.longitude, "Odeonsplatz", 500.0, 200, 3, false, ElevationSource.LEGACY_RAW
+            )
+            every { mockDbManager.getMyLocation(10L) } returns existingLoc
+            every { mockElevationService.fetchElevation(latLng.latitude, latLng.longitude) } answers {
+                assertTrue(Thread.currentThread().name.startsWith("Test-KL-IO"))
+                fetchEntered.countDown()
+                assertTrue(releaseFetch.await(5, TimeUnit.SECONDS))
+                ElevationResult.Success(523.4, latLng.latitude, latLng.longitude)
+            }
+
+            val localRepo = KnownLocationsRepository(
+                context = mockContext,
+                databaseManager = mockDbManager,
+                elevationService = mockElevationService,
+                dbDispatcher = testDispatcher,
+                ioDispatcher = ioExec
+            )
+            repo = localRepo
+            val demJob = async(Dispatchers.Default) { localRepo.refreshDem(10L, latLng) }
             assertTrue("fetchElevation must start on ioDispatcher", fetchEntered.await(5, TimeUnit.SECONDS))
             // DB thread MUST NOT be blocked while Open-Meteo HTTP call is in flight
-            val loaded = repo.loadLocations()
+            val loaded = localRepo.loadLocations()
             assertEquals(0, loaded.size)
             releaseFetch.countDown()
             assertTrue(demJob.await() is ElevationResult.Success)
@@ -377,14 +383,14 @@ class KnownLocationsRepositoryTest {
                 coEvery { LocationNameResolver.resolveLocationName(mockContext, latLng.latitude, latLng.longitude) } returns
                     "Geocoded Street"
 
-                repo.refreshDem(11L, latLng)
+                localRepo.refreshDem(11L, latLng)
                 verify(exactly = 1) {
                     mockDbManager.updateLocation(11L, "User Custom Name", 530.0, ElevationSource.INTERNET_DEM, false)
                 }
 
                 // TOCTOU check: placeholder location deleted concurrently while Geocoder runs -> skips update
                 every { mockDbManager.getMyLocation(12L) } returnsMany listOf(placeholder, null)
-                repo.refreshDem(12L, latLng)
+                localRepo.refreshDem(12L, latLng)
                 verify(exactly = 0) {
                     mockDbManager.updateLocation(eq(12L), any(), any(), any(), any())
                 }
@@ -392,64 +398,69 @@ class KnownLocationsRepositoryTest {
                 unmockkObject(LocationNameResolver)
             }
         } finally {
-            repo.cancelScopeForTesting()
+            repo?.cancelScopeForTesting()
             ioExec.close()
         }
     }
 
     @Test
-    @Tst("TST-STB-044.1")
+    @Tst("TST-STB-044.1", "TST-ARC-014.3")
     fun testHealLegacyNames_runsOffDbDispatcher_andUsesLatestDbFieldsWithoutClobberingEdits() = runBlocking {
         val ioExec = Executors.newSingleThreadExecutor { r -> Thread(r, "Test-KL-Heal-IO") }.asCoroutineDispatcher()
-        val geocodeEntered = CountDownLatch(1)
-        val releaseGeocode = CountDownLatch(1)
-        val locEdited = KnownLocationsDatabaseManager.MyLocation(
-            21L, 48.10, 11.50, "Auto-learned start", 500.0, 200, 1, false, ElevationSource.LEGACY_RAW
-        )
-        val locUpdatedMeta = KnownLocationsDatabaseManager.MyLocation(
-            22L, 48.20, 11.60, "Start location (48.2, 11.6)", 500.0, 200, 1, false, ElevationSource.LEGACY_RAW
-        )
-        val latestEdited = KnownLocationsDatabaseManager.MyLocation(
-            21L, 48.10, 11.50, "My Favorite Trail", 500.0, 200, 1, true, ElevationSource.MANUAL_USER
-        )
-        val latestUpdatedMeta = KnownLocationsDatabaseManager.MyLocation(
-            22L, 48.20, 11.60, "Start location (48.2, 11.6)", 612.0, 200, 5, true, ElevationSource.MANUAL_USER
-        )
-
-        mockkObject(LocationNameResolver)
-        val repo = KnownLocationsRepository(
-            context = mockContext,
-            databaseManager = mockDbManager,
-            elevationService = mockElevationService,
-            dbDispatcher = testDispatcher,
-            ioDispatcher = ioExec
-        )
+        var repo: KnownLocationsRepository? = null
         try {
-            withContext(testDispatcher) {}
-            every { mockDbManager.allLocations } returns listOf(locEdited, locUpdatedMeta)
-            every { mockDbManager.getMyLocation(21L) } returns latestEdited
-            every { mockDbManager.getMyLocation(22L) } returns latestUpdatedMeta
-            coEvery { LocationNameResolver.resolveLocationName(mockContext, 48.10, 11.50) } coAnswers {
-                geocodeEntered.countDown()
-                assertTrue(releaseGeocode.await(5, TimeUnit.SECONDS))
-                "Geocoded Place 1"
-            }
-            coEvery { LocationNameResolver.resolveLocationName(mockContext, 48.20, 11.60) } returns "Geocoded Place 2"
+            val geocodeEntered = CountDownLatch(1)
+            val releaseGeocode = CountDownLatch(1)
+            val locEdited = KnownLocationsDatabaseManager.MyLocation(
+                21L, 48.10, 11.50, "Auto-learned start", 500.0, 200, 1, false, ElevationSource.LEGACY_RAW
+            )
+            val locUpdatedMeta = KnownLocationsDatabaseManager.MyLocation(
+                22L, 48.20, 11.60, "Start location (48.2, 11.6)", 500.0, 200, 1, false, ElevationSource.LEGACY_RAW
+            )
+            val latestEdited = KnownLocationsDatabaseManager.MyLocation(
+                21L, 48.10, 11.50, "My Favorite Trail", 500.0, 200, 1, true, ElevationSource.MANUAL_USER
+            )
+            val latestUpdatedMeta = KnownLocationsDatabaseManager.MyLocation(
+                22L, 48.20, 11.60, "Start location (48.2, 11.6)", 612.0, 200, 5, true, ElevationSource.MANUAL_USER
+            )
 
-            val healJob = async(Dispatchers.Default) { repo.healLegacyNames() }
-            assertTrue(geocodeEntered.await(5, TimeUnit.SECONDS))
-            // DB thread remains responsive during Geocoder call
-            assertEquals(2, repo.loadLocations().size)
-            releaseGeocode.countDown()
-            healJob.await()
+            mockkObject(LocationNameResolver)
+            try {
+                val localRepo = KnownLocationsRepository(
+                    context = mockContext,
+                    databaseManager = mockDbManager,
+                    elevationService = mockElevationService,
+                    dbDispatcher = testDispatcher,
+                    ioDispatcher = ioExec
+                )
+                repo = localRepo
+                withContext(testDispatcher) {}
+                every { mockDbManager.allLocations } returns listOf(locEdited, locUpdatedMeta)
+                every { mockDbManager.getMyLocation(21L) } returns latestEdited
+                every { mockDbManager.getMyLocation(22L) } returns latestUpdatedMeta
+                coEvery { LocationNameResolver.resolveLocationName(mockContext, 48.10, 11.50) } coAnswers {
+                    geocodeEntered.countDown()
+                    assertTrue(releaseGeocode.await(5, TimeUnit.SECONDS))
+                    "Geocoded Place 1"
+                }
+                coEvery { LocationNameResolver.resolveLocationName(mockContext, 48.20, 11.60) } returns "Geocoded Place 2"
 
-            verify(exactly = 0) { mockDbManager.updateLocation(eq(21L), any(), any(), any(), any()) }
-            verify(exactly = 1) {
-                mockDbManager.updateLocation(22L, "Geocoded Place 2", 612.0, ElevationSource.MANUAL_USER, true)
+                val healJob = async(Dispatchers.Default) { localRepo.healLegacyNames() }
+                assertTrue(geocodeEntered.await(5, TimeUnit.SECONDS))
+                // DB thread remains responsive during Geocoder call
+                assertEquals(2, localRepo.loadLocations().size)
+                releaseGeocode.countDown()
+                healJob.await()
+
+                verify(exactly = 0) { mockDbManager.updateLocation(eq(21L), any(), any(), any(), any()) }
+                verify(exactly = 1) {
+                    mockDbManager.updateLocation(22L, "Geocoded Place 2", 612.0, ElevationSource.MANUAL_USER, true)
+                }
+            } finally {
+                unmockkObject(LocationNameResolver)
             }
         } finally {
-            unmockkObject(LocationNameResolver)
-            repo.cancelScopeForTesting()
+            repo?.cancelScopeForTesting()
             ioExec.close()
         }
     }

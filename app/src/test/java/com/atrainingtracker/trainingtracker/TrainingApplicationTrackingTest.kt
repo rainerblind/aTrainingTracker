@@ -814,5 +814,58 @@ class TrainingApplicationTrackingTest {
         assertFalse(startResetBroadcast.extras.containsKey(BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION))
         assertNull(startResetBroadcast.extras[BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION])
     }
+
+    @Test
+    @Tst("TST-CON-052.5")
+    fun testResumeFromPaused_autoResumeSuppressesUnscopedSearchWhileManualResumePreservesIt_tstCon052_5() {
+        every { mockPrefs.getBoolean("startSearchWhenResumeFromPaused", any()) } returns true
+
+        // 1. Speed-triggered auto-resume suppresses unscoped paired search even when pref is true
+        app.capturedBroadcasts.clear()
+        TrainingApplication.setAutoPaused(true, app)
+        app.resumeFromPaused(true)
+        assertTrue(TrainingApplication.wasAutoPaused())
+        assertTrue(
+            "Auto-resume must NOT emit unscoped REQUEST_START_SEARCH_FOR_PAIRED_DEVICES",
+            app.capturedBroadcasts.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+        )
+
+        // 2. Speed-triggered auto-resume when mIsAutoPaused already cleared still marks wasAutoPaused and suppresses unscoped search
+        app.capturedBroadcasts.clear()
+        TrainingApplication.setAutoPaused(false, app)
+        app.resumeFromPaused(true)
+        assertTrue(TrainingApplication.wasAutoPaused())
+        assertTrue(
+            app.capturedBroadcasts.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+        )
+
+        // 3. Manual tap on AutoPauseHudBanner while auto-paused (isAutoPaused=true, isAutoResume=false) also suppresses unscoped search
+        app.capturedBroadcasts.clear()
+        TrainingApplication.setAutoPaused(true, app)
+        app.resumeFromPaused(false)
+        assertTrue(TrainingApplication.wasAutoPaused())
+        assertTrue(
+            app.capturedBroadcasts.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+        )
+
+        // 4. Manual pause resume with startSearchWhenResumeFromPaused=true preserves unscoped paired search
+        app.capturedBroadcasts.clear()
+        TrainingApplication.setAutoPaused(false, app)
+        app.resumeFromPaused(false)
+        assertFalse(TrainingApplication.wasAutoPaused())
+        assertEquals(
+            1,
+            app.capturedBroadcasts.count { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+        )
+
+        // 5. Manual pause resume with startSearchWhenResumeFromPaused=false emits 0 search broadcasts
+        every { mockPrefs.getBoolean("startSearchWhenResumeFromPaused", any()) } returns false
+        app.capturedBroadcasts.clear()
+        TrainingApplication.setAutoPaused(false, app)
+        app.resumeFromPaused(false)
+        assertTrue(
+            app.capturedBroadcasts.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+        )
+    }
 }
 

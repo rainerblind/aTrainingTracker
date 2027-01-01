@@ -29,8 +29,8 @@ import com.atrainingtracker.trainingtracker.database.ClimbsDbHelper
 import com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
 import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
 import com.atrainingtracker.trainingtracker.security.hasActiveGoogleSignInAccount
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository
+import com.atrainingtracker.trainingtracker.repositories.PeriodsRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import java.io.File
 import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException

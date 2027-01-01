@@ -91,18 +91,12 @@ class WorkoutCropExtremaRecomputerTest {
         timeZone = TimeZone.getTimeZone("UTC")
     }
 
-    private fun setTrainingAppStaticField(fieldName: String, value: Any?) {
-        val field = TrainingApplication::class.java.getDeclaredField(fieldName)
-        field.isAccessible = true
-        field.set(null, value)
-    }
-
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
-        setTrainingAppStaticField("cAppContext", app)
+        TrainingApplication.setAppContextForTesting(app)
         val prefs = PreferenceManager.getDefaultSharedPreferences(app)
-        setTrainingAppStaticField("cSharedPreferences", prefs)
+        TrainingApplication.setSharedPreferencesForTesting(prefs)
         // Mark one-time historical climb backfills complete so WorkoutRepository.init does not
         // spawn background Dispatchers.IO SQLite queries concurrently with test seeding/teardown.
         prefs.edit()
@@ -129,8 +123,8 @@ class WorkoutCropExtremaRecomputerTest {
     fun tearDown() {
         resetSingletons()
         ShadowStatFs.reset()
-        setTrainingAppStaticField("cSharedPreferences", null)
-        setTrainingAppStaticField("cAppContext", null)
+        TrainingApplication.setSharedPreferencesForTesting(null)
+        TrainingApplication.setAppContextForTesting(null)
     }
 
     private fun resetSingletons() {

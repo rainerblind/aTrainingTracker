@@ -324,17 +324,9 @@ class WorkoutPauseRepositoryTest {
             mockDb.query(eq(tableName), capture(projectionSlot), isNull(), isNull(), isNull(), isNull(), any())
         } returns sampleCursor
 
-        val loadMethod = WorkoutPauseRepository.Companion::class.java.getDeclaredMethod(
-            "loadSamplesForWorkout",
-            Context::class.java,
-            Long::class.javaPrimitiveType
-        )
-        loadMethod.isAccessible = true
-
         WorkoutSummariesDatabaseManager.setInstanceForTesting(mockSummaries)
         WorkoutSamplesDatabaseManager.resetForTesting(mockSamplesMgr)
-        @Suppress("UNCHECKED_CAST")
-        val loadedSamples = loadMethod.invoke(WorkoutPauseRepository.Companion, context, 77L) as List<PauseDetectionSample>
+        val loadedSamples = WorkoutPauseRepository.loadSamplesForWorkout(context, 77L)
         assertEquals(
             listOf(
                 WorkoutSamplesDbHelper.TIME,

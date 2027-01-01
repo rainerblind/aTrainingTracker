@@ -24,6 +24,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SensorSearchSettings
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -370,5 +371,61 @@ class DeviceSearchPeriodicRetryCoordinatorTest {
         assertEquals(1, searchQueue.size)
         assertTrue(searchQueue.contains(readyDevice))
         assertEquals(0, detachCount)
+    }
+
+    @Test
+    @Tst("TST-CON-052.5")
+    fun testOnTrackingModeChanged_autoPauseResumeSignalsMiaOnceAndCancelHelpers_tstCon052_5() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.PAUSED)
+        val coordinator = newCoordinator()
+
+        val hrm = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 11L
+            every { deviceType } returns DeviceType.HRM
+            every { isReceivingData } returns false
+        }
+        val power = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 12L
+            every { deviceType } returns DeviceType.BIKE_POWER
+            every { isReceivingData } returns false
+        }
+        val radar = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 13L
+            every { deviceType } returns DeviceType.BIKE_RADAR
+            every { isReceivingData } returns false
+        }
+        val remoteMap = mapOf(11L to hrm, 12L to power, 13L to radar)
+
+        // PAUSED -> TRACKING with wasAutoPaused=true returns true once; duplicate TRACKING returns false
+        assertTrue(coordinator.onTrackingModeChanged(TrackingMode.TRACKING, remoteMap, wasAutoPaused = true))
+        assertFalse(coordinator.onTrackingModeChanged(TrackingMode.TRACKING, remoteMap, wasAutoPaused = true))
+
+        // PAUSED -> TRACKING with wasAutoPaused=false (manual resume) returns false
+        assertFalse(coordinator.onTrackingModeChanged(TrackingMode.PAUSED, remoteMap, wasAutoPaused = false))
+        assertFalse(coordinator.onTrackingModeChanged(TrackingMode.TRACKING, remoteMap, wasAutoPaused = false))
+
+        // cancelDevices clears only target device timers and backoff delays
+        assertTrue(coordinator.scheduleRetryIfEnabled(11L) {})
+        assertTrue(coordinator.scheduleRetryIfEnabled(12L) {})
+        assertTrue(coordinator.scheduleRetryIfEnabled(13L) {})
+        coordinator.cancelDevices(listOf(11L, 12L))
+        assertFalse(coordinator.hasPendingRetryForTesting(11L))
+        assertNull(coordinator.getLastDelayMsForTesting(11L))
+        assertFalse(coordinator.hasPendingRetryForTesting(12L))
+        assertNull(coordinator.getLastDelayMsForTesting(12L))
+        assertTrue(coordinator.hasPendingRetryForTesting(13L))
+
+        // cancelPendingForSearch respects scoped filter and clears all on null
+        assertTrue(coordinator.scheduleRetryIfEnabled(11L) {})
+        coordinator.cancelPendingForSearch(DeviceType.HRM, remoteMap.values)
+        assertFalse(coordinator.hasPendingRetryForTesting(11L))
+        assertTrue(coordinator.hasPendingRetryForTesting(13L))
+        coordinator.cancelPendingForSearch(null, remoteMap.values)
+        assertFalse(coordinator.hasPendingRetryForTesting(13L))
+
+        // Fail-closed after shutDown()
+        coordinator.shutDown()
+        assertFalse(coordinator.onTrackingModeChanged(TrackingMode.PAUSED, remoteMap, wasAutoPaused = false))
+        assertFalse(coordinator.onTrackingModeChanged(TrackingMode.TRACKING, remoteMap, wasAutoPaused = true))
     }
 }

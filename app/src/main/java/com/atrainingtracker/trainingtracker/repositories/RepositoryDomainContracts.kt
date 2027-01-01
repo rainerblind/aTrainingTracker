@@ -23,6 +23,7 @@ import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.database.DevicesDatabaseMigrationV20Helper
 import com.atrainingtracker.trainingtracker.database.ClusterWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
+import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -151,6 +152,79 @@ object ExportDeletionPort {
             registered(context, fileBaseName)
         } else {
             ExportStatusDatabaseManager.getInstance(context).deleteWorkout(fileBaseName)
+        }
+    }
+}
+
+/**
+ * Repository-encapsulated snapshot of persisted workout identifiers and source provenance used
+ * to seed `ExistingWorkoutsSnapshot` without exposing raw DB managers (`REQ-ARC-013.2`).
+ */
+data class ExistingWorkoutIdentifiers(
+    val baseNames: Set<String> = emptySet(),
+    val stravaIds: Set<String> = emptySet(),
+    val baseNameSources: Map<String, com.atrainingtracker.trainingtracker.database.WorkoutSource> = emptyMap(),
+    val stravaIdSources: Map<String, com.atrainingtracker.trainingtracker.database.WorkoutSource> = emptyMap()
+)
+
+/**
+ * Dependency-inversion port decoupling `migration/` importers (e.g., `LegacyImportEngine`) from
+ * `ui.components.export.ExportStatusRepository` for Strava upload cleanup and export-row checks
+ * (`REQ-ARC-013.1`).
+ */
+object ExportStatusPersistencePort {
+    @Volatile
+    private var stravaDeleteHandler: ((Context, String) -> Int)? = null
+
+    @Volatile
+    private var exportRowCountHandler: ((Context, String) -> Int)? = null
+
+    @Volatile
+    private var stravaUpdateHandler: ((Context, String, String?, String?, String?, String?) -> Unit)? = null
+
+    fun registerHandlers(
+        onDeleteStravaWorkout: ((Context, String) -> Int)? = null,
+        onGetExportRowCount: ((Context, String) -> Int)? = null,
+        onUpdateStravaAll: ((Context, String, String?, String?, String?, String?) -> Unit)? = null
+    ) {
+        stravaDeleteHandler = onDeleteStravaWorkout
+        exportRowCountHandler = onGetExportRowCount
+        stravaUpdateHandler = onUpdateStravaAll
+    }
+
+    fun deleteStravaWorkout(context: Context, fileBaseName: String): Int {
+        val registered = stravaDeleteHandler
+        return if (registered != null) {
+            registered(context, fileBaseName)
+        } else {
+            StravaUploadDbHelper.getInstance(context).deleteWorkout(fileBaseName)
+        }
+    }
+
+    fun getExportStatusRowCount(context: Context, fileBaseName: String): Int {
+        val registered = exportRowCountHandler
+        return if (registered != null) {
+            registered(context, fileBaseName)
+        } else {
+            ExportStatusDatabaseManager.getInstance(context).getExportRows(fileBaseName).size
+        }
+    }
+
+    @Suppress("LongParameterList")
+    fun updateStravaAll(
+        context: Context,
+        fileBaseName: String,
+        uploadId: String?,
+        activityId: String?,
+        status: String?,
+        activityData: String?
+    ) {
+        val registered = stravaUpdateHandler
+        if (registered != null) {
+            registered(context, fileBaseName, uploadId, activityId, status, activityData)
+        } else {
+            StravaUploadDbHelper.getInstance(context)
+                .updateAll(fileBaseName, uploadId, activityId, status, activityData)
         }
     }
 }

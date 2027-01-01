@@ -1294,7 +1294,7 @@ public class TrainingApplication extends Application {
     public void resumeFromPaused(boolean isAutoResume) {
         if (DEBUG) Log.d(TAG, "resume tracking (auto=" + isAutoResume + ")");
 
-        boolean wasAuto = mIsAutoPaused.get();
+        boolean wasAuto = isAutoResume || mIsAutoPaused.get();
         mWasAutoPaused.set(wasAuto);
 
         setManualPauseLock(false, this);
@@ -1303,9 +1303,9 @@ public class TrainingApplication extends Application {
             TrackerService.notifyManualResume();
         }
 
-        if (TrainingApplication.startSearchWhenResumeFromPaused()) {
+        if (!wasAuto && TrainingApplication.startSearchWhenResumeFromPaused()) {
             sendBroadcast(new Intent(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
-                    .setPackage(getPackageName()));
+                    .setAction(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES).setPackage(getPackageName()));
         }
 
         cTrackingMode = TrackingMode.TRACKING;

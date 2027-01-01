@@ -63,12 +63,8 @@ class BANALServiceRepositoryReceiverCleanupRobolectricTest {
         BANALServiceRepository.resetForTesting(null)
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun trackedReceivers(repo: BANALServiceRepository): List<BroadcastReceiver> {
-        val field = BANALServiceRepository::class.java.getDeclaredField("registeredReceivers")
-        field.isAccessible = true
-        return (field.get(repo) as List<BroadcastReceiver>).toList()
-    }
+    private fun trackedReceivers(repo: BANALServiceRepository): List<BroadcastReceiver> =
+        repo.registeredReceivers.toList()
 
     @Test
     @Tst("TST-STB-045.2")

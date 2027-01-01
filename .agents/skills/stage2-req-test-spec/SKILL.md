@@ -33,7 +33,7 @@ Reuse the ticket's two persistent `TypeName: "self"` subagents via `send_message
    - Bump `**Version**` patch (keeping `**Status**: Reviewed` and updating `Change History`) on any modified living requirement/test shard (`docs/requirements/*.md`, `docs/tests/*.md`) per `REQ-PRO-120`.
    - Validate governance via `python3 tools/verify_requirement_governance.py`.
 2. **Test Specification (`TST-XXX`)**:
-   - Specify deterministic unit, repository, ViewModel, database, and UI test cases.
+   - Specify deterministic unit, repository, ViewModel, database, and UI test cases obeying the **Lean Android Testing Pyramid & Anti-Fragmentation Policy (`Rule 8.10.4`, `docs/coding_standards.md` §5.4a)**: default to pure-JVM JUnit tests for ViewModels, state reducers, repositories, formatters, chart/geometry math, and parsers (reserving Robolectric strictly for `createComposeRule()` UI, SQLite/lifecycle, or `§5.1a` platform shadows), and name the existing canonical `<ClassUnderTest>Test.kt` or `<Screen>UiTest.kt` suite to extend (max 1 Robolectric UI suite per screen/dialog; never specify net-new `1–3`-test per-ticket Robolectric micro-files or 1-for-1 Robolectric replacements for deleted signature-only reflection stubs).
    - Include 9-language localization audit (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) ensuring zero missing entries, matching format specifiers, and literal `\n` linebreaks (never XML entity `&#10;` which AAPT2 collapses).
    - Synchronize the appropriate domain shard under `docs/tests/` (`docs/tests.md` master index) with the new test definition.
 3. **Traceability Matrix**:

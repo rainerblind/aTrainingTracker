@@ -93,17 +93,11 @@ class BANALServiceRepositoryPauseIsolationTest {
     }
 
     private fun setTrackingMode(mode: TrackingMode) {
-        val field: Field = TrainingApplication::class.java.getDeclaredField("cTrackingMode")
-        field.isAccessible = true
-        field.set(null, mode)
+        TrainingApplication.setTrackingModeForTesting(mode)
     }
 
     private fun setServiceBinder(repository: BANALServiceRepository, binder: BANALService.BANALServiceComm?) {
-        val binderField = BANALServiceRepository::class.java.getDeclaredField("_serviceBinder")
-        binderField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val flow = binderField.get(repository) as MutableStateFlow<BANALService.BANALServiceComm?>
-        flow.value = binder
+        repository._serviceBinder.value = binder
     }
 
     @Test
@@ -146,8 +140,6 @@ class BANALServiceRepositoryPauseIsolationTest {
         assertEquals("Paused movement must not append track coordinates", 1, repo.currentTrack.value.size)
         assertEquals("Paused movement must not append elevation profile points", 1, repo.currentPathPoints.value.size)
 
-        val scopeField = BANALServiceRepository::class.java.getDeclaredField("repositoryScope")
-        scopeField.isAccessible = true
-        (scopeField.get(repo) as? CoroutineScope)?.coroutineContext?.get(Job)?.cancel()
+        repo.repositoryScope.coroutineContext[Job]?.cancel()
     }
 }

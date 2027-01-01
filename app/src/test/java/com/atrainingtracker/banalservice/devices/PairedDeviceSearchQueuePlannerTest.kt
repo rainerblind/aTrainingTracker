@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.banalservice.devices
 
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
@@ -38,12 +40,14 @@ class PairedDeviceSearchQueuePlannerTest {
         id: Long,
         type: DeviceType,
         receiving: Boolean = false,
-        connectedInSession: Boolean = false
+        connectedInSession: Boolean = false,
+        protocol: Protocol = Protocol.BLUETOOTH_LE
     ): MyRemoteDevice = mockk<MyRemoteDevice>(relaxed = true).apply {
         every { deviceId } returns id
         every { deviceType } returns type
         every { isReceivingData } returns receiving
         every { hasConnectedInSession() } returns connectedInSession
+        every { getProtocol() } returns protocol
     }
 
     @Test
@@ -161,22 +165,118 @@ class PairedDeviceSearchQueuePlannerTest {
         assertEquals(3, widenTries[bikePower])
         assertEquals(listOf(hrm, hrm2, bikePower, bikeCur), widenPlan.bleSessionDevices)
 
-        // 3. Active unscoped -> unscoped: no-op
-        val noopPlan = PairedDeviceSearchQueuePlanner.planSearchQueue(
+        // 3. Active unscoped -> unscoped merges unqueued & newly re-instantiated paired devices behind currentlySearching (REQ-CON-076.4, ATT-11072)
+        val unqueuedLost = mockRemote(14L, DeviceType.BIKE_CADENCE)
+        val newlyRecreated = mockRemote(15L, DeviceType.BIKE_RADAR)
+        val mergeQueue = ArrayDeque<MyRemoteDevice>()
+        val mergeTries = linkedMapOf(hrm to 1)
+        val mergePlan = PairedDeviceSearchQueuePlanner.planSearchQueue(
             currentlySearching = hrm,
             activeSearchDeviceTypeFilter = null,
-            existingRemoteDevices = listOf(hrm),
-            remoteDevices = linkedMapOf(12L to hrm),
-            searchQueue = ArrayDeque(),
-            deviceTries = HashMap(),
+            existingRemoteDevices = listOf(hrm, unqueuedLost),
+            remoteDevices = linkedMapOf(12L to hrm, 14L to unqueuedLost, 15L to newlyRecreated),
+            searchQueue = mergeQueue,
+            deviceTries = mergeTries,
             filterDeviceType = null,
             isWorkoutActive = false,
             freeTierQuotaRestricted = false,
             maxFreeExternalDevices = 1,
             defaultSearchTries = 3
         )
-        assertFalse(noopPlan.shouldStartNewCycle)
-        assertFalse(noopPlan.shouldRefreshBleSession)
-        assertTrue(noopPlan.bleSessionDevices.isEmpty())
+        assertFalse(mergePlan.shouldStartNewCycle)
+        assertTrue(mergePlan.shouldRefreshBleSession)
+        assertNull(mergePlan.nextActiveFilter)
+        assertEquals(listOf(unqueuedLost, newlyRecreated), mergeQueue.toList())
+        assertEquals(3, mergeTries[hrm])
+        assertEquals(3, mergeTries[unqueuedLost])
+        assertEquals(3, mergeTries[newlyRecreated])
+        assertEquals(listOf(hrm, unqueuedLost, newlyRecreated), mergePlan.bleSessionDevices)
+    }
+
+    @Test
+    @Tst("TST-CON-052.5")
+    fun planMiaRecovery_shopStopIdleZeroChurnTrafficLightAndActiveSearchMerge_tstCon052_5() {
+        val connectedHrm = mockRemote(101L, DeviceType.HRM, receiving = true, connectedInSession = true)
+        val homeSparePod = mockRemote(102L, DeviceType.RUN_SPEED, receiving = false, connectedInSession = false)
+        val miaBlePower = mockRemote(103L, DeviceType.BIKE_POWER, receiving = false, connectedInSession = true)
+        val miaAntRadar = mockRemote(
+            104L, DeviceType.BIKE_RADAR, receiving = false, connectedInSession = true, protocol = Protocol.ANT_PLUS
+        )
+        val miaRunPod = mockRemote(105L, DeviceType.RUN_SPEED, receiving = false, connectedInSession = true)
+
+        // 1. Routine traffic light: 0 lost session devices -> zero churn & preserves activeSearchDeviceTypeFilter on TOCTOU no-op
+        assertFalse(
+            PairedDeviceSearchQueuePlanner.hasSessionLostMiaDevice(listOf(connectedHrm, homeSparePod), antAdapterAbsent = false)
+        )
+        val trafficQueue = ArrayDeque<MyRemoteDevice>()
+        val trafficTries = HashMap<MyRemoteDevice, Int>()
+        val trafficPlan = PairedDeviceSearchQueuePlanner.planMiaRecovery(
+            currentlySearching = null,
+            activeSearchDeviceTypeFilter = DeviceType.HRM,
+            remoteDevices = listOf(connectedHrm, homeSparePod),
+            searchQueue = trafficQueue,
+            deviceTries = trafficTries,
+            antAdapterAbsent = false,
+            defaultSearchTries = 3
+        )
+        assertFalse(trafficPlan.shouldStartNewCycle)
+        assertFalse(trafficPlan.shouldRefreshBleSession)
+        assertTrue(trafficPlan.bleSessionDevices.isEmpty())
+        assertTrue(trafficPlan.deviceIdsToCancelRetry.isEmpty())
+        assertEquals(DeviceType.HRM, trafficPlan.nextActiveFilter)
+        assertTrue(trafficQueue.isEmpty())
+
+        // 2. Absent ANT+ and sport-specific filter exclude ineligible MIA devices
+        assertFalse(
+            PairedDeviceSearchQueuePlanner.hasSessionLostMiaDevice(
+                listOf(miaAntRadar, miaRunPod),
+                antAdapterAbsent = true,
+                userSportType = BSportType.BIKE,
+                searchOnlySportSpecific = true
+            )
+        )
+
+        // 3. Idle shop-stop recovery: enqueues strictly MIA devices (BLE + ANT+), skips home spare & connected HRM
+        val idleQueue = ArrayDeque<MyRemoteDevice>()
+        val idleTries = HashMap<MyRemoteDevice, Int>()
+        val idlePlan = PairedDeviceSearchQueuePlanner.planMiaRecovery(
+            currentlySearching = null,
+            activeSearchDeviceTypeFilter = null,
+            remoteDevices = listOf(connectedHrm, homeSparePod, miaBlePower, miaAntRadar),
+            searchQueue = idleQueue,
+            deviceTries = idleTries,
+            antAdapterAbsent = false,
+            defaultSearchTries = 3
+        )
+        assertTrue(idlePlan.shouldStartNewCycle)
+        assertTrue(idlePlan.shouldRefreshBleSession)
+        assertEquals(listOf(miaBlePower, miaAntRadar), idleQueue.toList())
+        assertEquals(listOf(103L, 104L), idlePlan.deviceIdsToCancelRetry)
+        assertEquals(3, idleTries[miaBlePower])
+        assertEquals(3, idleTries[miaAntRadar])
+        assertFalse(idleTries.containsKey(homeSparePod))
+
+        // 4. Active search merge: seeds tries on currentlySearching + already-queued (tries=1) + newly appended MIA without interrupting current
+        val miaQueued = mockRemote(106L, DeviceType.HRM, receiving = false, connectedInSession = true)
+        val activeQueue = ArrayDeque<MyRemoteDevice>().apply { addLast(miaQueued) }
+        val activeTries = linkedMapOf(miaAntRadar to 1, miaQueued to 1)
+        val activePlan = PairedDeviceSearchQueuePlanner.planMiaRecovery(
+            currentlySearching = miaAntRadar,
+            activeSearchDeviceTypeFilter = DeviceType.HRM,
+            remoteDevices = listOf(connectedHrm, homeSparePod, miaAntRadar, miaQueued, miaBlePower),
+            searchQueue = activeQueue,
+            deviceTries = activeTries,
+            antAdapterAbsent = false,
+            defaultSearchTries = 3
+        )
+        assertFalse(activePlan.shouldStartNewCycle)
+        assertTrue(activePlan.shouldRefreshBleSession)
+        assertNull("Adding non-HRM MIA device must clear stale HRM filter", activePlan.nextActiveFilter)
+        assertEquals(listOf(miaQueued, miaBlePower), activeQueue.toList())
+        assertEquals(3, activeTries[miaAntRadar])
+        assertEquals(3, activeTries[miaQueued])
+        assertEquals(3, activeTries[miaBlePower])
+        assertEquals(listOf(104L, 106L, 103L), activePlan.deviceIdsToCancelRetry)
+        assertEquals(listOf(miaAntRadar, miaQueued, miaBlePower), activePlan.bleSessionDevices)
     }
 }

@@ -118,6 +118,7 @@ class MigrationEnginePostRestorePrefsPreservationTest {
         ArchTaskExecutor.getInstance().setDelegate(null)
         Dispatchers.resetMain()
         WorkoutRepository.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(null)
         ClimbsDatabaseManager.resetForTesting(null)
         ElevationCacheDatabaseManager.resetForTesting(null)
         LiveClimbsRepository.resetForTesting(null)
@@ -314,16 +315,16 @@ class MigrationEnginePostRestorePrefsPreservationTest {
         mockkStatic(ContextCompat::class)
         every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
 
-        val mockPrefs = mockk<SharedPreferences>(relaxed = true)
-        val mockEditor = mockk<SharedPreferences.Editor>(relaxed = true)
-        mockkStatic(PreferenceManager::class)
-        every { PreferenceManager.getDefaultSharedPreferences(any<Context>()) } returns mockPrefs
-        every { mockPrefs.edit() } returns mockEditor
-        every { mockEditor.putBoolean(any(), any()) } returns mockEditor
+        val settingsStore = spyk(
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStore.createForTesting(
+                mockApp,
+                com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore()
+            )
+        )
+        com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(settingsStore)
         // Pretend pref flag is ALREADY true (e.g., stale or restored true) while marker is pending!
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) } returns true
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_CLEANUP_V2, false) } returns true
-        every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3, false) } returns true
+        settingsStore.setClimbsWorkoutBackfillV1Completed(true)
+        io.mockk.clearMocks(settingsStore, answers = false, recordedCalls = true)
 
         val mockSummariesDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
         val mockSqliteDb = mockk<SQLiteDatabase>(relaxed = true)
@@ -372,7 +373,7 @@ class MigrationEnginePostRestorePrefsPreservationTest {
             "Marker must be retained when climb backfill encounters a failure",
             DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore(mockApp)
         )
-        verify(exactly = 0) { mockEditor.putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, true) }
+        coVerify(exactly = 0) { settingsStore.setClimbsWorkoutBackfillV1Completed(true) }
 
         // Case B: Subsequent retry succeeds -> marker MUST be cleared and pref set to true
         val okCursor = MatrixCursor(arrayOf(BaseColumns._ID)).apply { addRow(arrayOf(42L)) }
@@ -401,10 +402,8 @@ class MigrationEnginePostRestorePrefsPreservationTest {
             "Marker must be cleared strictly after failure-free completion",
             DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore(mockApp)
         )
-        verify(exactly = 1) {
-            mockEditor.putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, true)
-            mockEditor.apply()
-        }
+        coVerify(exactly = 1) { settingsStore.setClimbsWorkoutBackfillV1Completed(true) }
+        assertTrue(settingsStore.isClimbsWorkoutBackfillV1Completed())
         coVerify(atLeast = 1) { mockLiveClimbsRepo.refreshClimbs() }
     }
 

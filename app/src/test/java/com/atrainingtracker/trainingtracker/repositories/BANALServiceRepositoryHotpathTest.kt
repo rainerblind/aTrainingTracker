@@ -40,6 +40,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
 import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryMath
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModel
 import com.atrainingtracker.trainingtracker.segments.LiveSegmentsRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewInfo
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.coEvery
@@ -118,6 +119,7 @@ class BANALServiceRepositoryHotpathTest {
     }
 
     @Test
+    @Tst("TST-UI-2800.1", "TST-ARC-014.3")
     fun testRepositoryScopes_doNotUseDispatchersMain_tstUi2800_1() {
         val banalRepo = BANALServiceRepository.getInstance(mockContext)
         assertEquals(Dispatchers.Default, banalRepo.repositoryDispatcher)
@@ -142,10 +144,11 @@ class BANALServiceRepositoryHotpathTest {
     }
 
     @Test
+    @Tst("TST-UI-2800.1", "TST-ARC-014.3")
     fun testFilteredSensorData_structuralEqualsIgnoresTimestampAndHandlesNaN_tstUi2800_1() {
-        val a = FilteredSensorData(SensorType.POWER, 220.0, "220", "Stages", FilterType.INSTANTANEOUS, 1.0, 42L)
-        Thread.sleep(2)
-        val b = FilteredSensorData(SensorType.POWER, 220.0, "220", "Stages", FilterType.INSTANTANEOUS, 1.0, 42L)
+        val a = FilteredSensorData(SensorType.POWER, 220.0, "220", "Stages", FilterType.INSTANTANEOUS, 1.0, 42L, 1_000L)
+        val b = FilteredSensorData(SensorType.POWER, 220.0, "220", "Stages", FilterType.INSTANTANEOUS, 1.0, 42L, 5_000L)
+        assertNotEquals(a.timestamp, b.timestamp)
         assertEquals(a, b)
         assertEquals(a.hashCode(), b.hashCode())
 
@@ -161,6 +164,7 @@ class BANALServiceRepositoryHotpathTest {
     }
 
     @Test
+    @Tst("TST-UI-2800.1", "TST-ARC-014.3")
     fun testPollingLoop_conflatesSteadySnapshotsWhileAdvancingSparklinesAndWPrimeHeartbeat_tstUi2800_1() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(testDispatcher)
@@ -192,10 +196,7 @@ class BANALServiceRepositoryHotpathTest {
             repo.allFilteredSensorData.collect { emissions.add(it) }
         }
 
-        val binderField = BANALServiceRepository::class.java.getDeclaredField("_serviceBinder")
-        binderField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        (binderField.get(repo) as MutableStateFlow<BANALService.BANALServiceComm?>).value = mockBinder
+        repo._serviceBinder.value = mockBinder
 
         runCurrent()
         repeat(4) {
@@ -212,12 +213,12 @@ class BANALServiceRepositoryHotpathTest {
         assertEquals(5L, repo.wPrimeTelemetryHeartbeat.value)
 
         collectJob.cancel()
-        @Suppress("UNCHECKED_CAST")
-        (binderField.get(repo) as MutableStateFlow<BANALService.BANALServiceComm?>).value = null
+        repo._serviceBinder.value = null
         runCurrent()
     }
 
     @Test
+    @Tst("TST-UI-2800.1", "TST-ARC-014.3")
     fun testTrackingViewModel_steadySparklineProgressesAndWPrimeNeverFalseStale_tstUi2800_1() = runTest {
         val testDispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(testDispatcher)
@@ -299,10 +300,7 @@ class BANALServiceRepositoryHotpathTest {
             }
         }
 
-        val binderField = BANALServiceRepository::class.java.getDeclaredField("_serviceBinder")
-        binderField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        (binderField.get(repo) as MutableStateFlow<BANALService.BANALServiceComm?>).value = mockBinder
+        repo._serviceBinder.value = mockBinder
         runCurrent()
 
         // Advance well past WPrimeBatteryMath.STALE_TIMEOUT_MS with steady identical values
@@ -336,12 +334,12 @@ class BANALServiceRepositoryHotpathTest {
             wPrimeAfterDrop.wPrimeBatteryState?.isStale ?: false
         )
 
-        @Suppress("UNCHECKED_CAST")
-        (binderField.get(repo) as MutableStateFlow<BANALService.BANALServiceComm?>).value = null
+        repo._serviceBinder.value = null
         runCurrent()
     }
 
     @Test
+    @Tst("TST-UI-2800.1", "TST-ARC-014.3")
     fun testUnbindBeforeConnectAndBindFailure_closesServiceConnectionLeak_tstUi2800_1() {
         val connSlot = slot<ServiceConnection>()
         every { mockContext.bindService(any<Intent>(), capture(connSlot), any<Int>()) } returns true
@@ -357,28 +355,20 @@ class BANALServiceRepositoryHotpathTest {
         val lateBinder = mockk<BANALService.BANALServiceComm>(relaxed = true)
         connSlot.captured.onServiceConnected(ComponentName("pkg", "cls"), lateBinder)
 
-        val binderField = BANALServiceRepository::class.java.getDeclaredField("_serviceBinder")
-        binderField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        assertNull((binderField.get(repo) as MutableStateFlow<BANALService.BANALServiceComm?>).value)
+        assertNull(repo._serviceBinder.value)
         verify(exactly = 2) { mockContext.unbindService(connSlot.captured) }
 
         // Verify bindService returning false clears isBinding so a subsequent bind succeeds
         every { mockContext.bindService(any<Intent>(), any<ServiceConnection>(), any<Int>()) } returns false
         repo.bindToBANALService()
-        val isBindingField = BANALServiceRepository::class.java.getDeclaredField("isBinding")
-        isBindingField.isAccessible = true
-        assertFalse("isBinding must be cleared when bindService returns false", isBindingField.getBoolean(repo))
+        assertFalse("isBinding must be cleared when bindService returns false", repo.isBinding)
     }
 
     @Test
+    @Tst("TST-UI-2800.1", "TST-ARC-014.3")
     fun testApplyRetroactiveAltitudeCorrection_updatesPathPointsSafely_tstUi2800_1() {
         val repo = BANALServiceRepository.getInstance(mockContext)
-        val pathField = BANALServiceRepository::class.java.getDeclaredField("_currentPathPoints")
-        pathField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val pathFlow = pathField.get(repo) as MutableStateFlow<List<PathPoint>>
-        pathFlow.value = listOf(
+        repo._currentPathPoints.value = listOf(
             PathPoint(distance = 0.0, latLng = LatLng(48.0, 11.0), altitude = 500.0, timeSec = 0L),
             PathPoint(distance = 100.0, latLng = LatLng(48.001, 11.0), altitude = 510.0, timeSec = 10L)
         )
@@ -389,16 +379,13 @@ class BANALServiceRepositoryHotpathTest {
     }
 
     @Test
+    @Tst("TST-UI-2800.1", "TST-ARC-014.3")
     fun testResetForTesting_cancelsAndDrainsDefaultDispatcherBeforeUnmockkAll_att9639() {
         // Construct repository on production off-main Dispatchers.Default (no test dispatcher override)
         val repo = BANALServiceRepository.getInstance(mockContext)
         assertEquals(Dispatchers.Default, repo.repositoryDispatcher)
 
-        val scopeField = BANALServiceRepository::class.java.getDeclaredField("repositoryScope").apply {
-            isAccessible = true
-        }
-        val scope = scopeField.get(repo) as kotlinx.coroutines.CoroutineScope
-        val scopeJob = scope.coroutineContext[kotlinx.coroutines.Job]!!
+        val scopeJob = repo.repositoryScope.coroutineContext[kotlinx.coroutines.Job]!!
 
         // resetForTesting(null) must cancel AND synchronously drain Dispatchers.Default / IO jobs
         BANALServiceRepository.resetForTesting(null)

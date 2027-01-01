@@ -89,19 +89,11 @@ class BANALServiceRepositoryPendingFiltersTest {
         unmockkAll()
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun binderFlow(repo: BANALServiceRepository): MutableStateFlow<BANALService.BANALServiceComm?> {
-        val field = BANALServiceRepository::class.java.getDeclaredField("_serviceBinder")
-        field.isAccessible = true
-        return field.get(repo) as MutableStateFlow<BANALService.BANALServiceComm?>
-    }
+    private fun binderFlow(repo: BANALServiceRepository): MutableStateFlow<BANALService.BANALServiceComm?> =
+        repo._serviceBinder
 
-    @Suppress("UNCHECKED_CAST")
-    private fun pendingFiltersMap(repo: BANALServiceRepository): ConcurrentHashMap<String, FilterData> {
-        val field = BANALServiceRepository::class.java.getDeclaredField("pendingFilters")
-        field.isAccessible = true
-        return field.get(repo) as ConcurrentHashMap<String, FilterData>
-    }
+    private fun pendingFiltersMap(repo: BANALServiceRepository): ConcurrentHashMap<String, FilterData> =
+        repo.pendingFilters
 
     @Test
     fun createFilter_buffersBeforeBindAndFlushesAll8MmpFiltersAtomicallyOnConnect() = runTest {

@@ -18,19 +18,46 @@
 
 package com.atrainingtracker.banalservice.filters
 
+import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.sensor.SensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
 import java.util.Objects
 
-open class FilteredSensorData<T> @JvmOverloads constructor(
-    sensorType: SensorType,
-    value: T?,
-    stringValue: String?,
-    deviceName: String?,
-    @JvmField protected var mFilterType: FilterType,
-    @JvmField protected var mFilterConstant: Double,
-    @JvmField val deviceId: Long = -1L
-) : SensorData<T>(sensorType, value, stringValue, deviceName) {
+open class FilteredSensorData<T> : SensorData<T> {
+    @JvmField protected var mFilterType: FilterType
+    @JvmField protected var mFilterConstant: Double
+    @JvmField val deviceId: Long
+
+    @JvmOverloads
+    constructor(
+        sensorType: SensorType,
+        value: T?,
+        stringValue: String?,
+        deviceName: String?,
+        mFilterType: FilterType,
+        mFilterConstant: Double,
+        deviceId: Long = -1L
+    ) : super(sensorType, value, stringValue, deviceName) {
+        this.mFilterType = mFilterType
+        this.mFilterConstant = mFilterConstant
+        this.deviceId = deviceId
+    }
+
+    @VisibleForTesting
+    internal constructor(
+        sensorType: SensorType,
+        value: T?,
+        stringValue: String?,
+        deviceName: String?,
+        mFilterType: FilterType,
+        mFilterConstant: Double,
+        deviceId: Long,
+        timestamp: Long
+    ) : super(sensorType, value, stringValue, deviceName, timestamp) {
+        this.mFilterType = mFilterType
+        this.mFilterConstant = mFilterConstant
+        this.deviceId = deviceId
+    }
 
     open val filterType: FilterType
         get() = mFilterType

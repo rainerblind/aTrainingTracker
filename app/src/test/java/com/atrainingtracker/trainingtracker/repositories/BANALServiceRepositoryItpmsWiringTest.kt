@@ -1549,10 +1549,9 @@ class BANALServiceRepositoryItpmsWiringTest {
 
             // 2. Auto-Pause start (READY -> PAUSED -> TRACKING): READY->PAUSED clears stale snapshot & fires once;
             //    PAUSED->TRACKING must NOT re-wipe sparkline buffers
-            val modeField = TrainingApplication::class.java.getDeclaredField("cTrackingMode").apply { isAccessible = true }
-            val originalMode = modeField.get(null) as TrackingMode
+            val originalMode = TrainingApplication.getTrackingMode()
             try {
-                modeField.set(null, TrackingMode.READY)
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
                 repository.trackingModeReceiver.onReceive(mockContext, null)
 
                 est.onGatedStep(2050.0, 2050.0 / 2.075)
@@ -1569,7 +1568,7 @@ class BANALServiceRepositoryItpmsWiringTest {
                 buf.addSample(5.0f)
 
                 // Transition READY -> PAUSED (Auto-Pause start)
-                modeField.set(null, TrackingMode.PAUSED)
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.PAUSED)
                 repository.trackingModeReceiver.onReceive(mockContext, null)
                 assertTrue("READY -> PAUSED must clear stale sparkline buffer", buf.getSamples().isEmpty())
                 assertTrue(
@@ -1579,14 +1578,14 @@ class BANALServiceRepositoryItpmsWiringTest {
 
                 // Add a sample while PAUSED, then resume PAUSED -> TRACKING -> must NOT wipe sparkline again
                 buf.addSample(7.5f)
-                modeField.set(null, TrackingMode.TRACKING)
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
                 repository.trackingModeReceiver.onReceive(mockContext, null)
                 assertEquals("PAUSED -> TRACKING must NOT re-trigger onTrackingStarted sparkline wipe", 1, buf.getSamples().size)
 
                 // 3. Late repository init while already TRACKING followed by PAUSED must NOT falsely detect wasIdle
                 BANALServiceRepository.resetForTesting(null)
                 BANALServiceRepository.setDispatcherForTesting(testDispatcher)
-                modeField.set(null, TrackingMode.TRACKING)
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
                 val lateRepo = BANALServiceRepository.getInstance(mockContext)
                 val lateBuf = lateRepo.registerSparklineBuffer(
                     sensorFieldId = 902L,
@@ -1597,7 +1596,7 @@ class BANALServiceRepositoryItpmsWiringTest {
                     sourceDeviceName = null
                 )
                 lateBuf.addSample(145f)
-                modeField.set(null, TrackingMode.PAUSED)
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.PAUSED)
                 lateRepo.trackingModeReceiver.onReceive(mockContext, null)
                 assertEquals(
                     "Late-init repo transitioning TRACKING -> PAUSED must NOT wipe mid-ride sparklines",
@@ -1605,7 +1604,7 @@ class BANALServiceRepositoryItpmsWiringTest {
                     lateBuf.getSamples().size
                 )
             } finally {
-                modeField.set(null, originalMode)
+                TrainingApplication.setTrackingModeForTesting(originalMode)
             }
         }
 

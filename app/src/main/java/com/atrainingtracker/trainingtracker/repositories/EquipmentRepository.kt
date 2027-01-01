@@ -70,6 +70,30 @@ open class EquipmentRepository internal constructor(
     open fun getEquipmentItems(sportType: BSportType): List<EquipmentDbHelper.EquipmentData> =
         equipmentDbHelper.getEquipmentItems(sportType)
 
+    /** Looks up an existing equipment ID by exact name, returning `-1L` when absent (`REQ-ARC-013.2`). */
+    open fun findEquipmentIdByName(name: String): Long =
+        equipmentDbHelper.getEquipmentId(name)
+
+    /**
+     * Resolves an imported gear item by trimmed [name], creating a local record with `stravaId = null`
+     * (preventing plaintext StravaId pollution per `REQ-SET-098.3`) when missing (`REQ-ARC-013.2`).
+     */
+    open fun ensureImportedGear(name: String, sportType: BSportType): Long {
+        val trimmed = name.trim()
+        return when {
+            trimmed.isEmpty() -> -1L
+            else -> {
+                val existingId = equipmentDbHelper.getEquipmentId(trimmed)
+                if (existingId > 0L) {
+                    existingId
+                } else {
+                    val frameType = if (sportType == BSportType.BIKE) EquipmentDbHelper.ROAD else 0
+                    equipmentDbHelper.addOrUpdateStravaGear(null, trimmed, frameType, sportType.name, false)
+                }
+            }
+        }
+    }
+
     open fun getDeviceIdsForEquipment(equipmentId: Long): List<Long> =
         equipmentDbHelper.getDeviceIdsForEquipment(equipmentId)
 

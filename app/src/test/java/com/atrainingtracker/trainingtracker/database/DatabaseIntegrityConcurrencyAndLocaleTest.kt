@@ -526,7 +526,7 @@ class DatabaseIntegrityConcurrencyAndLocaleTest {
             srcDb.execSQL("INSERT INTO ${WorkoutSummaries.TABLE_EXTREMA_VALUES} (workoutID, extremumType, sensorType, value) VALUES (5, 'MAX', 'HR', 170.0)")
             srcDb.execSQL("INSERT INTO ${WorkoutSummaries.TABLE_EXTREMA_VALUES} (workoutID, extremumType, sensorType, value) VALUES (5, 'MAX', 'HR', 185.0)")
 
-            ImportEngine.copyRelatedRows(srcDb, db, WorkoutSummaries.TABLE_EXTREMA_VALUES, 5L, 99L)
+            IncrementalBackupImportStore.copyRelatedRows(srcDb, db, WorkoutSummaries.TABLE_EXTREMA_VALUES, 5L, 99L)
 
             db.rawQuery(
                 "SELECT ${WorkoutSummaries.VALUE} FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} " +

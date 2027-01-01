@@ -85,8 +85,8 @@ class BANALServiceRepository private constructor(context: Context) {
 
     private val appContext = context.applicationContext
     internal val repositoryDispatcher: CoroutineDispatcher = dispatcherOverrideForTesting ?: Dispatchers.Default
-    private val repositoryScope = CoroutineScope(repositoryDispatcher + SupervisorJob())
-    private val backgroundIoJobs: MutableSet<Job> =
+    @VisibleForTesting internal val repositoryScope = CoroutineScope(repositoryDispatcher + SupervisorJob())
+    @VisibleForTesting internal val backgroundIoJobs: MutableSet<Job> =
         java.util.Collections.newSetFromMap(ConcurrentHashMap<Job, Boolean>())
 
     private fun trackBackgroundIoJob(job: Job) {
@@ -97,7 +97,7 @@ class BANALServiceRepository private constructor(context: Context) {
     private var workoutSamplesRepo: WorkoutSamplesRepository = WorkoutSamplesRepository.getInstance(context)
     private val connectionLock = Any()
     private val activeSportTypeRefreshGeneration = AtomicLong(0L)
-    private val registeredReceivers = mutableListOf<BroadcastReceiver>()
+    @VisibleForTesting internal val registeredReceivers = mutableListOf<BroadcastReceiver>()
 
     @VisibleForTesting
     @Volatile
@@ -109,13 +109,14 @@ class BANALServiceRepository private constructor(context: Context) {
     }
 
     // --- Service Connection State ---
-    private val _serviceBinder = MutableStateFlow<BANALService.BANALServiceComm?>(null)
+    @Suppress("VariableNaming")
+    @VisibleForTesting internal val _serviceBinder = MutableStateFlow<BANALService.BANALServiceComm?>(null)
     private val _isServiceConnected = MutableStateFlow(false)
     val isServiceConnected: StateFlow<Boolean> = _isServiceConnected.asStateFlow()
-    private val pendingFilters = ConcurrentHashMap<String, FilterData>()
+    @VisibleForTesting internal val pendingFilters = ConcurrentHashMap<String, FilterData>()
     private var isBoundToBanalService = false
-    private var isBinding = false
-    private var bindReferenceCount = 0
+    @VisibleForTesting internal var isBinding = false
+    @VisibleForTesting internal var bindReferenceCount = 0
     private var foregroundHostLeaseActive = false
     private var pendingScopedSearchDeviceType: DeviceType? = null
     private val registeredRrBeatListeners = CopyOnWriteArraySet<RrBeatListener>()
@@ -130,9 +131,11 @@ class BANALServiceRepository private constructor(context: Context) {
     val sparklineTick: StateFlow<Long> = _sparklineTick.asStateFlow()
     private val _wPrimeTelemetryHeartbeat = MutableStateFlow(0L)
     val wPrimeTelemetryHeartbeat: StateFlow<Long> = _wPrimeTelemetryHeartbeat.asStateFlow()
-    private val _searchingForDevice = MutableStateFlow<String?>(null)
+    @Suppress("VariableNaming")
+    @VisibleForTesting internal val _searchingForDevice = MutableStateFlow<String?>(null)
     val searchingForDevice: StateFlow<String?> = _searchingForDevice.asStateFlow()
-    private val _isSearchingForNewDevices = MutableStateFlow(false)
+    @Suppress("VariableNaming")
+    @VisibleForTesting internal val _isSearchingForNewDevices = MutableStateFlow(false)
     val isSearchingForNewDevices: StateFlow<Boolean> = _isSearchingForNewDevices.asStateFlow()
     private val _bSportType = MutableStateFlow<BSportType>(BSportType.UNKNOWN)
     val bSportType: StateFlow<BSportType> = _bSportType.asStateFlow()
@@ -168,9 +171,11 @@ class BANALServiceRepository private constructor(context: Context) {
     val currentBearing: StateFlow<Double?> = _currentBearing.asStateFlow()
     private val _currentAltitude = MutableStateFlow<Double?>(null)
     val currentAltitude: StateFlow<Double?> = _currentAltitude.asStateFlow()
-    private val _currentTrack = MutableStateFlow<List<LatLng>>(SnapshotChunkedList.empty())
+    @Suppress("VariableNaming")
+    @VisibleForTesting internal val _currentTrack = MutableStateFlow<List<LatLng>>(SnapshotChunkedList.empty())
     val currentTrack: StateFlow<List<LatLng>> = _currentTrack.asStateFlow()
-    private val _currentPathPoints = MutableStateFlow<List<PathPoint>>(SnapshotChunkedList.empty())
+    @Suppress("VariableNaming")
+    @VisibleForTesting internal val _currentPathPoints = MutableStateFlow<List<PathPoint>>(SnapshotChunkedList.empty())
     val currentPathPoints: StateFlow<List<PathPoint>> = _currentPathPoints.asStateFlow()
     private val _isAltimeterCalibrated = MutableStateFlow(false)
     val isAltimeterCalibrated: StateFlow<Boolean> = _isAltimeterCalibrated.asStateFlow()
@@ -279,7 +284,8 @@ class BANALServiceRepository private constructor(context: Context) {
         }
     }
 
-    private val resetAccumulatorsReceiver = object : BroadcastReceiver() {
+    @VisibleForTesting
+    internal val resetAccumulatorsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (DEBUG) Log.i(TAG, "resetAccumulatorsReceiver onReceive -> clearSparklineBuffers()")
             clearSparklineBuffers()
@@ -589,7 +595,8 @@ class BANALServiceRepository private constructor(context: Context) {
         if (DEBUG) Log.i(TAG, "BANALService update loop - binder=$binder")
     }
 
-    private fun refreshActiveSportTypeId(binder: BANALService.BANALServiceComm, force: Boolean) {
+    @VisibleForTesting
+    internal fun refreshActiveSportTypeId(binder: BANALService.BANALServiceComm, force: Boolean) {
         val userLocked = runCatchingCancellable { binder.userSelectedBSportType != null }.getOrDefault(false)
         val explicitId = if (userLocked) {
             runCatchingCancellable { binder.explicitUserSelectedSportTypeId }.getOrDefault(-1L)

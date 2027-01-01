@@ -204,29 +204,69 @@ class DeviceSearchPeriodicRetryCoordinator @JvmOverloads constructor(
     }
 
     /**
-     * Tracks [TrackingMode] transitions and, when an active workout ends (`TRACKING|PAUSED ->
-     * READY|IDLE`), cancels pending periodic retries and resets disconnected MIA remote devices
-     * strictly outside [lock] while leaving actively connected sensors untouched (`REQ-CON-052.2`).
+     * Tracks [TrackingMode] transitions: cancels pending periodic retries and resets disconnected MIA
+     * remote devices strictly outside [lock] on workout end (`TRACKING|PAUSED -> READY|IDLE`,
+     * `REQ-CON-052.2.3`), and returns `true` once on non-`TRACKING -> TRACKING` auto-pause finish
+     * (`wasAutoPaused == true`) so [DeviceManager] triggers targeted MIA recovery (`REQ-CON-052.2.4`).
      */
+    @JvmOverloads
     fun onTrackingModeChanged(
         newMode: TrackingMode,
-        remoteDevices: Map<Long, MyRemoteDevice>
-    ) {
-        val isWorkoutEnded = synchronized(lock) {
-            if (isShutDown) return
+        remoteDevices: Map<Long, MyRemoteDevice>,
+        wasAutoPaused: Boolean = false
+    ): Boolean {
+        val isWorkoutEnded: Boolean
+        val isAutoPauseResume: Boolean
+        synchronized(lock) {
+            if (isShutDown) return false
+            val prevMode = lastTrackingMode
             val wasWorkoutActive =
-                lastTrackingMode == TrackingMode.TRACKING || lastTrackingMode == TrackingMode.PAUSED
+                prevMode == TrackingMode.TRACKING || prevMode == TrackingMode.PAUSED
             lastTrackingMode = newMode
-            wasWorkoutActive && (newMode == TrackingMode.READY || newMode == TrackingMode.IDLE)
+            isWorkoutEnded = wasWorkoutActive && (newMode == TrackingMode.READY || newMode == TrackingMode.IDLE)
+            isAutoPauseResume = prevMode != TrackingMode.TRACKING &&
+                newMode == TrackingMode.TRACKING &&
+                wasAutoPaused
         }
-        if (!isWorkoutEnded) return
-        cancelAllPending()
-        val snapshot = remoteDevices.values.toList()
-        for (device in snapshot) {
-            if (!device.isReceivingData) {
-                device.resetSessionConnectionState()
+        if (isWorkoutEnded) {
+            cancelAllPending()
+            val snapshot = remoteDevices.values.toList()
+            for (device in snapshot) {
+                if (!device.isReceivingData) {
+                    device.resetSessionConnectionState()
+                }
             }
         }
+        return isAutoPauseResume
+    }
+
+    /** Cancels pending periodic retries for a full (`null`) or scoped paired search outside locks. */
+    fun cancelPendingForSearch(
+        filterDeviceType: DeviceType?,
+        remoteDevices: Collection<MyRemoteDevice>
+    ) {
+        if (filterDeviceType == null) {
+            cancelAllPending()
+        } else {
+            for (dev in remoteDevices) {
+                if (dev.deviceType == filterDeviceType) cancelDevice(dev.deviceId)
+            }
+        }
+    }
+
+    /** Cancels pending periodic retry timers and clears backoff delays for all [deviceIds] outside locks. */
+    fun cancelDevices(deviceIds: Collection<Long>) {
+        for (deviceId in deviceIds) cancelDevice(deviceId)
+    }
+
+    /** Applies post-plan periodic-retry cancellations and evicted device teardowns strictly outside locks. */
+    fun applyPostPlanCleanup(
+        deviceIdsToCancel: Collection<Long>,
+        evicted: List<MyRemoteDevice>?,
+        detachRr: java.util.function.Consumer<MyRemoteDevice>
+    ) {
+        cancelDevices(deviceIdsToCancel)
+        tearDownEvictedDevices(evicted, detachRr)
     }
 
     private fun enqueueDeviceForPeriodicResearch(

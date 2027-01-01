@@ -130,6 +130,13 @@ class TestGenerateTestEvidence(unittest.TestCase):
                     "com.atrainingtracker.trainingtracker.database.hrv",
                 ],
             )
+            # ATT-11040 / REQ-ARC-014.4: repositories registered in CRITICAL_SUBSYSTEMS
+            self.assertIn("repositories", crit)
+            self.assertIn("repositories", CRITICAL_SUBSYSTEMS)
+            self.assertEqual(
+                CRITICAL_SUBSYSTEMS["repositories"]["packages"],
+                ["com.atrainingtracker.trainingtracker.repositories"],
+            )
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
@@ -167,6 +174,53 @@ class TestGenerateTestEvidence(unittest.TestCase):
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
+
+    @tst("TST-ARC-014.4")
+    def test_parse_kover_xml_report_tracks_repositories_floor(self):
+        """TST-ARC-014.4 (ATT-11040): Verify Kover critical_packages tracks repositories 65%/50% floor."""
+        xml = """<?xml version="1.0" ?>
+<report name="Kover">
+    <counter type="LINE" missed="20" covered="80"/>
+    <counter type="BRANCH" missed="30" covered="70"/>
+    <package name="com/atrainingtracker/trainingtracker/repositories">
+        <counter type="LINE" missed="30" covered="70"/>
+        <counter type="BRANCH" missed="45" covered="55"/>
+    </package>
+</report>
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False) as f:
+            f.write(xml)
+            tmp_path = f.name
+        try:
+            res = parse_kover_xml_report(tmp_path)
+            self.assertTrue(res["measured"])
+            crit = res["critical_packages"]
+            self.assertIn("repositories", crit)
+            self.assertTrue(crit["repositories"]["matched"])
+            self.assertEqual(crit["repositories"]["line_percent"], 70.0)
+            self.assertEqual(crit["repositories"]["line_floor"], 65.0)
+            self.assertEqual(crit["repositories"]["line_status"], "PASS")
+            self.assertEqual(crit["repositories"]["branch_percent"], 55.0)
+            self.assertEqual(crit["repositories"]["branch_floor"], 50.0)
+            self.assertEqual(crit["repositories"]["branch_status"], "PASS")
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+        failing_xml = xml.replace('missed="30" covered="70"', 'missed="40" covered="60"').replace(
+            'missed="45" covered="55"', 'missed="55" covered="45"'
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".xml", delete=False) as f:
+            f.write(failing_xml)
+            fail_path = f.name
+        try:
+            res_fail = parse_kover_xml_report(fail_path)
+            crit_fail = res_fail["critical_packages"]
+            self.assertEqual(crit_fail["repositories"]["line_status"], "FAIL")
+            self.assertEqual(crit_fail["repositories"]["branch_status"], "FAIL")
+        finally:
+            if os.path.exists(fail_path):
+                os.remove(fail_path)
 
     def test_parse_kover_xml_report_tracks_segments_and_climbs_packages(self):
         """TST-GEO-005.4 (ATT-10251): Verify Kover critical_packages aggregates segments and climbs."""

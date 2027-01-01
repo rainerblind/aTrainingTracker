@@ -182,7 +182,8 @@ class WorkoutPauseRepository internal constructor(
             val distIdx: Int
         )
 
-        private fun loadSamplesForWorkout(appContext: Context, workoutId: Long): List<PauseDetectionSample> {
+        @VisibleForTesting
+        internal fun loadSamplesForWorkout(appContext: Context, workoutId: Long): List<PauseDetectionSample> {
             val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(appContext)
             val baseFileName = summariesMgr.getBaseFileName(workoutId)
             val samplesMgr = WorkoutSamplesDatabaseManager.getInstance(appContext)

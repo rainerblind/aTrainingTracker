@@ -14,12 +14,13 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
-import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.migration.parsers.ParsedWorkoutData
 import com.atrainingtracker.trainingtracker.migration.parsers.WorkoutParser
+import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -149,7 +150,7 @@ object StravaBulkExportImporter {
             val totalScanned = activities.size
             Log.i(TAG, "Parsed ${activities.size} activity rows from activities.csv")
 
-            val equipmentDb = EquipmentDbHelper.getInstance(context)
+            val equipmentRepo = EquipmentRepository.getInstance(context)
             val existingSnapshot = ExistingWorkoutsSnapshot.create(context)
 
             // 3. Process each activity within BulkImportBatchContext to defer per-workout reloads (REQ-STB-021.3)
@@ -223,12 +224,12 @@ object StravaBulkExportImporter {
                     val resolvedSportId = if (parsed.resolvedSportId > 0) {
                         parsed.resolvedSportId
                     } else if (enrichedSportType != BSportType.UNKNOWN) {
-                        SportTypeDatabaseManager.getSportTypeId(enrichedSportType)
+                        SportTypesRepository.getSportTypeId(enrichedSportType)
                     } else {
                         -1L
                     }
 
-                    val resolvedEquipmentId = resolveEquipmentId(equipmentDb, row.gearName, enrichedSportType)
+                    val resolvedEquipmentId = resolveEquipmentId(equipmentRepo, row.gearName, enrichedSportType)
 
                     val enrichedWorkout = parsed.copy(
                         workoutName = if (!row.activityName.isNullOrBlank()) row.activityName.trim() else parsed.workoutName,
@@ -304,10 +305,10 @@ object StravaBulkExportImporter {
     }
 
     /**
-     * Synchronizes gear from bikes.csv and shoes.csv in the archive into [EquipmentDbHelper].
+     * Synchronizes gear from bikes.csv and shoes.csv in the archive via [EquipmentRepository].
      */
     private fun syncEquipmentFromArchive(context: Context, zip: ZipFile) {
-        val equipmentDb = EquipmentDbHelper.getInstance(context)
+        val equipmentRepo = EquipmentRepository.getInstance(context)
 
         // Bikes
         findZipEntryIgnoreCase(zip, "bikes.csv")?.let { entry ->
@@ -320,14 +321,8 @@ object StravaBulkExportImporter {
                 }
                 bikes.forEach { bike ->
                     val trimmed = bike.name.trim()
-                    if (equipmentDb.getEquipmentId(trimmed) == -1L) {
-                        equipmentDb.addOrUpdateStravaGear(
-                            null,
-                            trimmed,
-                            EquipmentDbHelper.ROAD,
-                            BSportType.BIKE.name,
-                            false
-                        )
+                    if (equipmentRepo.findEquipmentIdByName(trimmed) == -1L) {
+                        equipmentRepo.ensureImportedGear(trimmed, BSportType.BIKE)
                     }
                 }
             } catch (e: Exception) {
@@ -346,14 +341,8 @@ object StravaBulkExportImporter {
                 }
                 shoes.forEach { shoe ->
                     val trimmed = shoe.name.trim()
-                    if (equipmentDb.getEquipmentId(trimmed) == -1L) {
-                        equipmentDb.addOrUpdateStravaGear(
-                            null,
-                            trimmed,
-                            0,
-                            BSportType.RUN.name,
-                            false
-                        )
+                    if (equipmentRepo.findEquipmentIdByName(trimmed) == -1L) {
+                        equipmentRepo.ensureImportedGear(trimmed, BSportType.RUN)
                     }
                 }
             } catch (e: Exception) {
@@ -362,21 +351,11 @@ object StravaBulkExportImporter {
         }
     }
 
-    private fun resolveEquipmentId(equipmentDb: EquipmentDbHelper, gearName: String?, sportType: BSportType): Long {
+    private fun resolveEquipmentId(equipmentRepo: EquipmentRepository, gearName: String?, sportType: BSportType): Long {
         if (gearName.isNullOrBlank()) return -1L
         val trimmed = gearName.trim()
-        val existingId = equipmentDb.getEquipmentId(trimmed)
-        if (existingId > 0) return existingId
-
-        // Auto-create gear if not found (keep StravaId null to prevent name pollution)
         return try {
-            equipmentDb.addOrUpdateStravaGear(
-                null,
-                trimmed,
-                if (sportType == BSportType.BIKE) EquipmentDbHelper.ROAD else 0,
-                sportType.name,
-                false
-            )
+            equipmentRepo.ensureImportedGear(trimmed, sportType)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to resolve equipment for $trimmed", e)
             -1L
@@ -430,7 +409,7 @@ object StravaBulkExportImporter {
         mediaCaptions: Map<String, String>,
         parsedWorkout: ParsedWorkoutData
     ) {
-        val summariesDb = com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.getInstance(context)
+        val workoutRepo = WorkoutRepository.getInstance(context)
         val targetDir = WorkoutPhotoManager.getWorkoutPhotosDir(context, workoutId)
         val startTimeMs: Long = parsedWorkout.firstTime?.let { timeStr ->
             runCatching {
@@ -461,7 +440,7 @@ object StravaBulkExportImporter {
 
                 // Fallback trackpoint interpolation when EXIF is stripped
                 if (latitude == null || longitude == null) {
-                    val baseFileName = summariesDb.getBaseFileName(workoutId)
+                    val baseFileName = workoutRepo.getBaseFileName(workoutId)
                     if (baseFileName != null) {
                         try {
                             val interpolated = WorkoutPhotoManager.interpolateCoordinatesAtTimestamp(
@@ -484,7 +463,9 @@ object StravaBulkExportImporter {
                     }
                 }
 
-                summariesDb.insertPhoto(workoutId, targetFile.absolutePath, takenAtMs, latitude, longitude, caption)
+                workoutRepo.insertWorkoutPhoto(
+                    workoutId, targetFile.absolutePath, takenAtMs, latitude, longitude, caption
+                )
                 Log.d(TAG, "Imported workout photo: ${targetFile.name} (lat=$latitude, lng=$longitude, caption=$caption)")
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to import photo $rawPath for workout $workoutId", e)

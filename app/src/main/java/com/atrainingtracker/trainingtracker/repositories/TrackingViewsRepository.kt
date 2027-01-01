@@ -64,10 +64,10 @@ class TrackingViewsRepository @VisibleForTesting internal constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main
 ) {
-    private val appContext: Context = context.applicationContext ?: context
+    @VisibleForTesting internal val appContext: Context = context.applicationContext ?: context
 
     // Atomic signal StateFlow; CAS updates trigger reactive reloads for active view collectors.
-    private val configUpdateTrigger = MutableStateFlow(0)
+    @VisibleForTesting internal val configUpdateTrigger = MutableStateFlow(0)
 
     /**
      * Retrieves the [ActivityType] associated with a specific view definition.

@@ -111,17 +111,11 @@ class BANALServiceRepositoryMemoryTest {
     }
 
     private fun setTrackingMode(mode: TrackingMode) {
-        val field: Field = TrainingApplication::class.java.getDeclaredField("cTrackingMode")
-        field.isAccessible = true
-        field.set(null, mode)
+        TrainingApplication.setTrackingModeForTesting(mode)
     }
 
     private fun setServiceBinder(repository: BANALServiceRepository, binder: BANALService.BANALServiceComm?) {
-        val binderField = BANALServiceRepository::class.java.getDeclaredField("_serviceBinder")
-        binderField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val flow = binderField.get(repository) as MutableStateFlow<BANALService.BANALServiceComm?>
-        flow.value = binder
+        repository._serviceBinder.value = binder
     }
 
     @Test

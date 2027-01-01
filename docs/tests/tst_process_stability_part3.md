@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.9  
+**Version**: 1.0.15  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 5
+**Total Tests**: 8
 
 ---
 
@@ -110,6 +110,60 @@
 
 ---
 
+### TST-ARC-013: **`migration/` Upward `ui.*` Decoupling, `§2.5` Database Encapsulation & Dead BackupRestore Island Removal Verification Suite (`ATT-10207`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-ARC-013` (`REQ-ARC-013.1`, `REQ-ARC-013.2`, `REQ-ARC-013.3`)
+- **Component**: `ArchitectureConformanceContractTest.kt`, `RepositoryEngineCleanlinessContractTest.kt`, `BackupMigrationCycleTest.kt`, `BackupImportSecurityTest.kt`, `WorkoutImportAtomicityTest.kt`, `WorkoutImportCollisionTest.kt`, `StravaBulkExportImporterTest.kt`, `StravaBulkExportImporterGearTest.kt`, `ExistingWorkoutsSnapshotTest.kt`, `BackupRestoreViewModelFormatScopingTest.kt`
+- **Jira**: `ATT-10207`
+- **Test Description**:
+  1. *Zero Upward `ui.*` Layer Inversions Verification (`TST-ARC-013.1`, `ArchitectureConformanceContractTest.kt`, `RepositoryEngineCleanlinessContractTest.kt`)*:
+     • Verify via `ArchitectureConformanceContractTest` that `MigrationEngine.kt`, `ImportEngine.kt`, `LegacyImportEngine.kt`, `WorkoutSensorMergeEngine.kt`, `BulkImportBatchContext.kt`, and `parsers/ParsedWorkoutData.kt` contain zero `com.atrainingtracker.*.ui.*` imports or inline FQCNs; verify `RepositoryEngineCleanlinessContractTest` confirms `LegacyImportEngine.kt` routes export/Strava cleanup via `ExportStatusPersistencePort` with zero `*DatabaseManager`/`*DbHelper` calls. Tag `@Tst("TST-ARC-013.1")`.
+  2. *`§2.5` Database Encapsulation & Behavioral Parity Verification (`TST-ARC-013.2`, `ArchitectureConformanceContractTest.kt`, `BackupMigrationCycleTest.kt`, `BackupImportSecurityTest.kt`, `WorkoutImportAtomicityTest.kt`, `WorkoutImportCollisionTest.kt`, `StravaBulkExportImporter*Test.kt`, `ExistingWorkoutsSnapshotTest.kt`)*:
+     • Verify via `ArchitectureConformanceContractTest` that `ImportEngine.kt`, `OrphanDataDiagnosticHelper.kt`, `StravaBulkExportImporter.kt`, and `ExistingWorkoutsSnapshot.kt` contain zero direct `*DatabaseManager`/`*DbHelper`/`SQLiteDatabase` references, `BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS` ratchets down `11 -> 9`, and new `database/` stores (`IncrementalBackupImportStore.kt`, `StandaloneRaceImportStore.kt`, `OrphanDataStore.kt`) maintain zero upward imports; verify behavioral parity across `.attbackup` merge/security/collision/atomicity/orphan/Strava/snapshot suites (including `ExportStatusPersistencePort` and `EquipmentRepository.ensureImportedGear` / `WorkoutSensorMergeRepository.loadExistingWorkoutIdentifiers` unit tests). Tag `@Tst("TST-ARC-013.2")`.
+  3. *Dead Island Public/Private API Removal & Clean-Build Verification (`TST-ARC-013.3`, `ArchitectureConformanceContractTest.kt`, `BackupRestoreViewModelFormatScopingTest.kt`)*:
+     • Verify via reflection/contract assertions that `BackupRestoreViewModel` does not declare `uploadToDropbox`, `uploadToGoogleDrive`, or `bulkRecoverGoogleDriveData`, `ImportBackupTabsScreen.kt` does not declare `PreImportTuningDialog`, and `ImportEngine`/`IncrementalBackupImportStore` do not declare legacy non-ATTACH `disambiguateBaseName`, `isBaseNameTaken`, or 4-arg `copySamplesTable`, while active Dropbox/local format-scoping tests and static analysis (`check_static_analysis_baselines.py --require-pmd`) pass with zero regressions. Tag `@Tst("TST-ARC-013.3")`.
+
+---
+
+### TST-ARC-014: **`repositories/` Pure-JVM Behavioral Test Remediation, Leak/Reflection Elimination & Kover Floor Verification Suite (`ATT-11040`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-ARC-014` (`REQ-ARC-014.1`, `REQ-ARC-014.2`, `REQ-ARC-014.3`, `REQ-ARC-014.4`)
+- **Component**: `BANALServiceRepositoryTest.kt`, `RaceResultsStoreJvmTest.kt`, `SportTypesRepositoryTest.kt`, `WorkoutDeletionCoordinatorTest.kt`, `WorkoutSensorMergeRepositoryJvmTest.kt`, `MultisportLapSamplesRepositoryHelperTest.kt`, `KnownLocationsRepositoryTest.kt`, `BANALServiceRepositoryHotpathTest.kt`, `tools/test_generate_test_evidence.py`
+- **Jira**: `ATT-11040`
+- **Test Description**:
+  1. *§5.4 Source-Grep Replacement Verification (`TST-ARC-014.1`, `BANALServiceRepositoryTest.kt`, `SourceTextReadingAuditContractTest.kt`)*:
+     • Verify `BANALServiceRepositoryTest` executes genuine pure-JVM behavioral unit tests covering `clearBreadcrumbs()`, `trackingModeReceiver` `READY` clearing, `forceUnbindFromBANALService()`, `setUserSelectedSportType()` (`TST-MAP-047`), and `checkAndTriggerRehydration()` / `rehydrateActiveWorkoutTelemetry()` / `LiveSparklineRegistry` backfill (`TST-TRK-049.1/2`, `TST-TRK-080.1/2/4`, `@Tst("TST-ARC-014.1")`), with zero `File.readText()` calls and `BANALServiceRepositoryTest.kt` removed from `app/source-reading-baseline.txt` and `app/tst-annotation-baseline.txt`.
+  2. *Pure-JVM Behavioral Coverage for 5 Repositories (`TST-ARC-014.2`, `RaceResultsStoreJvmTest.kt`, `SportTypesRepositoryTest.kt`, `WorkoutDeletionCoordinatorTest.kt`, `WorkoutSensorMergeRepositoryJvmTest.kt`, `MultisportLapSamplesRepositoryHelperTest.kt`)*:
+     • Verify dedicated pure-JVM behavioral tests execute query, upsert/delete, exception-handling, transaction, null-island/non-finite guard, and domain-mapping branches across all 5 target repositories (`@Tst("TST-ARC-014.2")`).
+  3. *Leak, `Thread.sleep` & Reflection Hygiene Verification (`TST-ARC-014.3`, `KnownLocationsRepositoryTest.kt`, `BANALServiceRepositoryHotpathTest.kt`, `BANALServiceRepository*Test.kt`, `TrackingViewsRepositoryTest.kt`, `WorkoutPauseRepositoryTest.kt`)*:
+     • Verify `KnownLocationsRepositoryTest` wraps `ioExec` allocation in immediate `try/finally` close guards, `BANALServiceRepositoryHotpathTest` executes zero `Thread.sleep` calls (`@Tst("TST-ARC-014.3")`), and private-state reflection in `repositories/` tests is replaced with `@VisibleForTesting internal` seams and `TrainingApplication.setTrackingModeForTesting(...)` / `mockkStatic`.
+  4. *Kover `critical_packages` Floor Verification (`TST-ARC-014.4`, `tools/test_generate_test_evidence.py`)*:
+     • Verify `tools/test_generate_test_evidence.py` validates `CRITICAL_SUBSYSTEMS["repositories"]` (`com.atrainingtracker.trainingtracker.repositories`, `line_floor=65.0`, `branch_floor=50.0`) passing and failing cleanly across XML fixtures.
+
+---
+
+### TST-PRO-195: **Lean Android Testing Pyramid & Anti-Fragmentation Policy Governance, Byte-Cap & Stage 2–6 Skill Verification Suite (`ATT-11088`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-195` (`REQ-PRO-195.1`, `REQ-PRO-195.2`)
+- **Component**: `tools/test_aspice_swe_audit.py`, `tools/test_verify_skills.py`, `tools/verify_requirement_governance.py`, `tools/verify_skills.py`, `UiReflectionOnlyTestAuditContractTest.kt`, `ReleaseCiAndLintConfigContractTest.kt`
+- **Jira**: `ATT-11088`
+- **Test Description**:
+  1. *Rulebook `<= 15,360 B` Cap, Header Parity & Coding Standards Verification (`TST-PRO-195.1`, `tools/test_aspice_swe_audit.py`, `tools/verify_requirement_governance.py`, `UiReflectionOnlyTestAuditContractTest.kt`, `ReleaseCiAndLintConfigContractTest.kt`)*:
+     • Verify via existing structural/contract gates (`tools/test_aspice_swe_audit.py` tagged `@tst("TST-PRO-191.1", "TST-PRO-195.1")` with zero brittle live-markdown prose assertions per `Rule 8.10.3`, `tools/test_verify_requirement_governance.py`, `tools/test_baseline_manager.py`, `tools/test_jira_story_points.py`, `tools/test_jira_util.py`, `tools/test_parallel_sprint_lock.py`, `python3 tools/verify_requirement_governance.py --base-ref sprint/2026-12-31_03_Nacht`, and Kotlin `UiReflectionOnlyTestAuditContractTest` + `ReleaseCiAndLintConfigContractTest`) plus adversarial review that `.agents/rules/aspice_governance.md` (`v1.0.65`) stays `<= 15,360` bytes with valid `DOC-GOV-RULES` two-field header and all 9 Core Rules intact, `docs/coding_standards.md` (`v1.0.7`) carries valid `DOC-STD-CODING` two-field header and preserves `REQ-PRO-132` (`createComposeRule()`, `UiReflectionOnlyTestAuditContractTest`, `Excision/decoupling`) & `§5.1a` platform shadows while codifying Pure-JVM First, Extend Existing Suites (max 1 Robolectric UI suite/screen), and Delete Signature-Only Reflection Stubs.
+  2. *Stage 2–6 Skill Structure, Frontmatter & Policy Alignment Verification (`TST-PRO-195.2`, `tools/test_verify_skills.py`, `tools/verify_skills.py`, `UiReflectionOnlyTestAuditContractTest.kt`)*:
+     • Verify via `tools/test_verify_skills.py` (tagged `@tst("TST-PRO-187.4", "TST-PRO-195.2")` with zero brittle live-markdown prose assertions per `Rule 8.10.3`), `python3 tools/verify_skills.py` (`13/13` skills & templates PASS), `UiReflectionOnlyTestAuditContractTest#testBehavioralComposeMandate_codingStandardsAndSkillsAligned`, and adversarial review that `.agents/skills/stage{2,3,4,5,6}*/SKILL.md` align end-to-end on pure-JVM first, extending canonical `*Test.kt` suites, deleting signature-only reflection stubs without 1-for-1 Robolectric inflation, preserving `ATT-11087` Daily Tier-2 slow-corpus deferral (`stage5-verification`), and bouncing unnecessary net-new `<= 3`-test Robolectric micro-files in Stage 6 Section 6.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -124,3 +178,9 @@
 | `1.0.7` | 2026-12-31 | Lane 3 Author (`ATT-11087`, `--as agent1`) | `ATT-11087` | Promoted `TST-PRO-194` (`TST-PRO-194.1`–`.4`, symmetric with `REQ-PRO-194` `v1.0.179`, `@tst`-linked in `tools/test_auto_gate.py` & `tools/test_baseline_manager.py`) to `[Verified]` after `150/150` Python unit tests PASS (`test_auto_gate.py` `96/96` + `test_baseline_manager.py` `54/54`), `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11087/`). |
 | `1.0.8` | 2026-12-31 | Lane 2 Author (`ATT-10221`, `--as agent1`) | `ATT-10221` | Added `[Planned]` `TST-ARC-012` (`TST-ARC-012.1`–`.4`, symmetric with `REQ-ARC-012` in `req_process_stability_part3.md` `v1.0.177`) verifying `app-core` dead island excision & PMD/duplication cleanup, zero upward `ui.*` imports & radar observer dispatch, `< 1,500`-LoC monolith decomposition + live `emulator-5554` cold launch, and Detekt/PMD baseline ratcheting. |
 | `1.0.9` | 2026-12-31 | Lane 2 Author (`ATT-10221`, `--as agent1`) | `ATT-10221` | Promoted `TST-ARC-012` (`TST-ARC-012.1`–`.4`, symmetric with `REQ-ARC-012` `v1.0.178`) to `[Verified]` after targeted unit/contract tests PASS (`AppCoreArchitectureHardeningTest`, `ArchitectureConformanceContractTest`, `DeadCodeEliminationContractTest`, `DataStoreHotPathContractTest`, `MainActivityWithNavigationInteropTest`, `MainActivityBatteryAlertLifecycleTest`, `MainActivityLifecycleTest`, `ShareUtilsTest`, `PhotoTrackOverlayComposerTest`, `TrainingApplicationStravaSyncTest`, `settings/*`, `audio/*`, `EditDeviceDialogRadarLightTest`), `:app:detekt` PASS (`4,989 -> 4,613`, `-376`), PMD slice violations = `0` (`50 -> 47`, `-3`), `9/9` `test_check_static_analysis_baselines.py` PASS, live `emulator-5554` cold-launch smoke (`0` crashes, `01_emulator_smoke.png` `720x1600`, `110 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10221/`. |
+| `1.0.10` | 2026-12-31 | Lane 2 Author (`ATT-10207`, `--as agent1`) | `ATT-10207` | Added `[Planned]` `TST-ARC-013` (`TST-ARC-013.1`–`.3`, symmetric with `REQ-ARC-013` in `req_process_stability_part3.md` `v1.0.182`) verifying zero upward `ui.*` imports across 6 `migration/` engine/DTO files, `§2.5` DB encapsulation across 4 importers/helpers (`11 -> 9` `.getDatabase()` baseline), and removal of 7 dead BackupRestore/ImportEngine island APIs. |
+| `1.0.11` | 2026-12-31 | Lane 2 Author (`ATT-10207`, `--as agent1`) | `ATT-10207` | Promoted `TST-ARC-013` (`TST-ARC-013.1`–`.3`, symmetric with `REQ-ARC-013` `v1.0.183`) to `[Verified]` after `549/549` targeted migration/database/conformance unit tests PASS (`ArchitectureConformanceContractTest`, `RepositoryEngineCleanlinessContractTest`, `BackupMigrationCycleTest`, `BackupImportSecurityTest`, `WorkoutImportAtomicityTest`, `WorkoutImportCollisionTest`, `ExistingWorkoutsSnapshotTest`, `StravaBulkExportImporter*Test`, `MigrationEnginePostRestorePrefsPreservationTest`), `PioneerSourceEntitlementAndroidTest` `2/2` PASS on `emulator-5554`, live `ImportBackupTabsScreen` smoke (`0` crashes, `ATT-10207_emulator_import_backup.png` `108 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10207/`. |
+| `1.0.12` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Added `[Planned]` `TST-ARC-014` (`TST-ARC-014.1`–`.4`, symmetric with `REQ-ARC-014` in `req_process_stability_part3.md` `v1.0.184`) covering `BANALServiceRepositoryTest` behavioral rewrite, pure-JVM suites for 5 `repositories/` stores/coordinators, `ioExec`/`Thread.sleep`/reflection cleanup, and `repositories` Kover `critical_packages` verification. |
+| `1.0.13` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Promoted `TST-ARC-014` (`TST-ARC-014.1`–`.4`, symmetric with `REQ-ARC-014` `v1.0.185`) to `[Verified]` after `326/326` targeted `:app:testDebugUnitTest` tests PASS (`38` suites, `0` skipped), `33/33` `tools/test_generate_test_evidence.py` tests PASS (`@tst("TST-ARC-014.4")`), zero `getDeclaredField`/`getDeclaredMethod`/`isAccessible`/`Thread.sleep` code hits in `repositories/` tests, and `BANALServiceRepository.kt` `950 <= 950` LoC. |
+| `1.0.14` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Added `[Planned]` `TST-PRO-195` (`TST-PRO-195.1`–`.2`, symmetric with `REQ-PRO-195` in `req_process_stability_part3.md` `v1.0.186`, honoring `Rule 8.10.3` with zero brittle live-markdown assertions) verifying `aspice_governance.md <= 15,360 B` cap & header/token parity (`tools/test_aspice_swe_audit.py`), `docs/coding_standards.md` §5.4/§5.4a parity (`UiReflectionOnlyTestAuditContractTest`), and Stage 2–6 skill structure & anti-fragmentation alignment (`tools/test_verify_skills.py`, `verify_skills.py`). |
+| `1.0.15` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Promoted `TST-PRO-195` (`TST-PRO-195.1`–`.2`, symmetric with `REQ-PRO-195` `v1.0.187`, `@tst`-linked in `tools/test_aspice_swe_audit.py` & `tools/test_verify_skills.py` with `+0` LoC / zero live-markdown assertions) to `[Verified]` after `677/677` Python tests PASS across `11` governance suites, `verify_skills.py` `13/13` PASS, `aspice_governance.md` `15,243 B <= 15,360 B`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11088/`). |

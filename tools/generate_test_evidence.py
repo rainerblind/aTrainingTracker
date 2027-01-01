@@ -575,6 +575,12 @@ CRITICAL_SUBSYSTEMS = {
         "line_floor": 65.0,
         "branch_floor": 50.0,
     },
+    "repositories": {
+        "name": "Critical Domain Repositories",
+        "packages": ["com.atrainingtracker.trainingtracker.repositories"],
+        "line_floor": 65.0,
+        "branch_floor": 50.0,
+    },
 }
 
 GROUP_B_MANUAL_NFRS = [
