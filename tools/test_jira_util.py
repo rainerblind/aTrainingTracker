@@ -6925,5 +6925,184 @@ class TestATT11028BounceOutageProbeChronology(unittest.TestCase):
             self.assertTrue(verify_skills.verify_skills(workspace_root=REPO_ROOT))
 
 
+class TestATT11007HandoffCacheAndWeekBackfill(unittest.TestCase):
+    """ATT-11007 / REQ-PRO-197.1 / TST-PRO-197.1: post-schicht-handoff cache & completeDate-anchored week backfill."""
+
+    @tst("TST-PRO-197.1")
+    def test_post_schicht_handoff_writes_host_cache_and_week_backfill_uses_complete_date(self):
+        import sprint_metrics as sm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = os.path.join(tmp, "schicht_metrics_cache.jsonl")
+            # 1. post_schicht_handoff writes lightweight throughput + MAN.3.BP8 timebox into explicit cache
+            with patch.object(jira_util, "ensure_weekly_retro_ticket", return_value="ATT-10812"), \
+                 patch.object(jira_util, "find_weekly_rollup_comment", return_value=None), \
+                 patch.object(jira_util, "add_comment"):
+                res = jira_util.post_schicht_handoff(
+                    schicht_name="2026-12-25_02_Spät",
+                    develop_sha="1234567890ab",
+                    tier2_mode="daily",
+                    tier2_status="PASS",
+                    delivered=["ATT-100", "ATT-101"],
+                    delivered_sp="5.0",
+                    wip=["ATT-102"],
+                    archived_453=2,
+                    sprint_id=603,
+                    metrics_cache_path=cache_path,
+                    recorded_at="2026-12-25T21:59:25Z",
+                )
+            self.assertTrue(res["posted"])
+            self.assertEqual(res["metrics_cache_path"], cache_path)
+            cached = sm.load_schicht_metrics_cache(cache_path=cache_path)
+            self.assertEqual(len(cached), 1)
+            self.assertEqual(cached[0]["sprint_name"], "2026-12-25_02_Spät")
+            self.assertEqual(cached[0]["throughput"]["completed_tickets"], 2)
+            self.assertEqual(cached[0]["throughput"]["completed_story_points"], 5.0)
+            self.assertEqual(cached[0]["schedule_timebox"]["status"], "DEVIATION")
+
+            # 2. backfill_week_process_metrics skips already-recorded shift and backfills missing shift using completeDate
+            metrics_dir = os.path.join(tmp, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            pm_path = os.path.join(metrics_dir, "process_metrics.jsonl")
+            with open(pm_path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({"sprint_id": 602, "sprint_name": "2026-12-25_01_Früh", "throughput": {"completed_tickets": 1, "completed_story_points": 2.0, "total_story_points": 2.0}, "quality_gates": {"gates": {}}}) + "\n")
+
+            fake_sprints = [
+                {"id": 602, "name": "2026-12-25_01_Früh", "completeDate": "2026-12-25T14:19:00.000Z"},
+                {"id": 603, "name": "2026-12-25_02_Spät", "completeDate": "2026-12-25T21:59:25.000Z"},
+                {"id": 611, "name": "2026-12-28_01_Früh", "completeDate": "2026-12-28T14:15:00.000Z"},  # KW53, excluded
+            ]
+            fake_issues = [{
+                "key": "ATT-9001",
+                "fields": {
+                    "summary": "Delivered feature",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "priority": {"name": "Medium"},
+                    "labels": ["tier-b"],
+                    "subtasks": [],
+                    "comment": {"comments": []},
+                    "issuelinks": [],
+                    jira_util.STORY_POINTS_FIELD: 3.0,
+                },
+            }]
+
+            def fake_req(url, **_kw):
+                if url.endswith("/rest/agile/1.0/board"):
+                    return {"values": [{"id": 1}]}
+                if "/sprint?state=closed" in url:
+                    return {"values": fake_sprints, "isLast": True}
+                return {}
+
+            with patch.object(jira_util, "get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch.object(jira_util, "jira_request", side_effect=fake_req), \
+                 patch.object(jira_util, "fetch_all_sprint_issues", return_value=fake_issues), \
+                 patch.object(jira_util, "_fetch_po_review_followup_types", return_value={}):
+                bf_res = jira_util.backfill_week_process_metrics("2026-KW52", role="coordinator", repo_root=tmp, cache_path=cache_path)
+
+            self.assertEqual(bf_res["total_closed_sprints"], 2)
+            self.assertEqual(bf_res["skipped_count"], 1)
+            self.assertEqual(bf_res["recorded_count"], 1)
+            self.assertEqual(bf_res["recorded"][0]["sprint_name"], "2026-12-25_02_Spät")
+            self.assertEqual(bf_res["recorded"][0]["timebox_status"], "DEVIATION")
+            self.assertAlmostEqual(bf_res["recorded"][0]["overrun_minutes"], 59.4, places=1)
+
+    @tst("TST-PRO-197.1")
+    def test_post_schicht_handoff_retry_preserves_original_cache_timestamp_and_force_backfill_slices_history(self):
+        """Stage 6 Bounce 1/5 regression: retry never overwrites authentic close timestamp; --force slices preceding history & upserts in-place."""
+        import sprint_metrics as sm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_path = os.path.join(tmp, "schicht_metrics_cache.jsonl")
+            # 1. First handoff closes within timebox (+15m); duplicate retry 3h later MUST NOT overwrite cached timestamp/status
+            with patch.object(jira_util, "ensure_weekly_retro_ticket", return_value="ATT-10812"), \
+                 patch.object(jira_util, "find_weekly_rollup_comment", side_effect=[None, {"id": "77", "text": "[Schicht-Handoff: 2026-12-25_02_Spät]"}]), \
+                 patch.object(jira_util, "add_comment"):
+                r1 = jira_util.post_schicht_handoff(
+                    schicht_name="2026-12-25_02_Spät", delivered=["ATT-1"], delivered_sp="2.0",
+                    metrics_cache_path=cache_path, recorded_at="2026-12-25T21:15:00Z",
+                )
+                r2 = jira_util.post_schicht_handoff(
+                    schicht_name="2026-12-25_02_Spät", delivered=["ATT-1"], delivered_sp="2.0",
+                    metrics_cache_path=cache_path, recorded_at="2026-12-26T00:15:00Z",
+                )
+            self.assertTrue(r1["posted"])
+            self.assertFalse(r2["posted"])
+            cached = sm.load_schicht_metrics_cache(cache_path=cache_path)
+            self.assertEqual(len(cached), 1)
+            self.assertEqual(cached[0]["recorded_at"], "2026-12-25T21:15:00+00:00")
+            self.assertEqual(cached[0]["schedule_timebox"]["status"], "WITHIN_TIMEBOX")
+            self.assertEqual(r2["metrics_record"]["schedule_timebox"]["status"], "WITHIN_TIMEBOX")
+
+            # 2. --force re-backfill slices strictly preceding history (excludes stale self & future KW53) and upserts in-place
+            metrics_dir = os.path.join(tmp, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            pm_path = os.path.join(metrics_dir, "process_metrics.jsonl")
+            seed_rows = [
+                {"sprint_id": 601, "sprint_name": "2026-12-24_03_Nacht", "recorded_at": "2026-12-25T04:11:00+00:00", "throughput": {"completed_tickets": 1, "completed_story_points": 2.0, "total_story_points": 2.0}, "problem_trends": {"total_bugs": 1, "open_bugs": 0, "closed_bugs": 1, "fixed_awaiting_human": 0, "resolution_rate_percent": 100.0}, "quality_gates": {"gates": {}}},
+                {"sprint_id": 602, "sprint_name": "2026-12-25_01_Früh", "recorded_at": "2026-12-25T14:19:00+00:00", "throughput": {"completed_tickets": 99, "completed_story_points": 99.0, "total_story_points": 99.0}, "problem_trends": {"total_bugs": 9, "open_bugs": 9, "closed_bugs": 0, "fixed_awaiting_human": 0, "resolution_rate_percent": 0.0}, "quality_gates": {"gates": {}}},
+                {"sprint_id": 603, "sprint_name": "2026-12-25_02_Spät", "recorded_at": "2026-12-25T21:59:00+00:00", "throughput": {"completed_tickets": 88, "completed_story_points": 88.0, "total_story_points": 88.0}, "problem_trends": {"total_bugs": 8, "open_bugs": 8, "closed_bugs": 0, "fixed_awaiting_human": 0, "resolution_rate_percent": 0.0}, "quality_gates": {"gates": {}}},
+                {"sprint_id": 611, "sprint_name": "2026-12-28_01_Früh", "recorded_at": "2026-12-28T14:15:00+00:00", "throughput": {"completed_tickets": 7, "completed_story_points": 14.0, "total_story_points": 14.0}, "problem_trends": {"total_bugs": 7, "open_bugs": 0, "closed_bugs": 7, "fixed_awaiting_human": 0, "resolution_rate_percent": 100.0}, "quality_gates": {"gates": {}}},
+            ]
+            with open(pm_path, "w", encoding="utf-8") as fh:
+                for row in seed_rows:
+                    fh.write(json.dumps(row) + "\n")
+
+            fake_sprints = [
+                {"id": 602, "name": "2026-12-25_01_Früh", "completeDate": "2026-12-25T14:19:00.000Z"},
+                {"id": 603, "name": "2026-12-25_02_Spät", "completeDate": "2026-12-25T21:59:25.000Z"},
+                {"id": 611, "name": "2026-12-28_01_Früh", "completeDate": "2026-12-28T14:15:00.000Z"},
+            ]
+            seen_histories = {}
+            orig_parse = jira_util.parse_sprint_gate_metrics
+
+            def spy_parse(parent_issues, sprint_info, **kwargs):
+                seen_histories[sprint_info["id"]] = [
+                    (h.get("sprint_id"), (h.get("problem_trends") or {}).get("total_bugs"))
+                    for h in (kwargs.get("history") or [])
+                ]
+                return orig_parse(parent_issues, sprint_info, **kwargs)
+
+            def fake_req(url, **_kw):
+                if url.endswith("/rest/agile/1.0/board"):
+                    return {"values": [{"id": 1}]}
+                if "/sprint?state=closed" in url:
+                    return {"values": fake_sprints, "isLast": True}
+                return {}
+
+            fake_issue = [{
+                "key": "ATT-9100",
+                "fields": {
+                    "summary": "Clean bug fix",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"name": "Bug", "subtask": False},
+                    "priority": {"name": "Medium"},
+                    "labels": ["tier-b"],
+                    "subtasks": [],
+                    "comment": {"comments": []},
+                    "issuelinks": [],
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            }]
+            with patch.object(jira_util, "get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch.object(jira_util, "jira_request", side_effect=fake_req), \
+                 patch.object(jira_util, "fetch_all_sprint_issues", return_value=fake_issue), \
+                 patch.object(jira_util, "_fetch_po_review_followup_types", return_value={}), \
+                 patch.object(jira_util, "parse_sprint_gate_metrics", side_effect=spy_parse):
+                bf_force = jira_util.backfill_week_process_metrics("2026-KW52", role="coordinator", repo_root=tmp, force=True, cache_path=cache_path)
+
+            self.assertEqual(bf_force["recorded_count"], 2)
+            # 602 must see ONLY 601 (no stale 602, no 603, no future 611)
+            self.assertEqual(seen_histories[602], [(601, 1)])
+            # 603 must see 601 and freshly updated 602 (total_bugs=1, NOT stale 9), and NO future 611
+            self.assertEqual(seen_histories[603], [(601, 1), (602, 1)])
+            final_rows = sm.load_historical_metrics(repo_root=tmp)
+            self.assertEqual(len(final_rows), 4)
+            row_603 = [r for r in final_rows if r["sprint_id"] == 603][0]
+            trend_ids = [t["sprint_id"] for t in row_603["problem_trends"]["bug_trend_history"]]
+            self.assertNotIn(611, trend_ids)
+            self.assertEqual([t["total_bugs"] for t in row_603["problem_trends"]["bug_trend_history"] if t["sprint_id"] == 602], [1])
+
+
 if __name__ == "__main__":
     unittest.main()

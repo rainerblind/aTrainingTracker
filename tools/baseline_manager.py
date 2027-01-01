@@ -3966,6 +3966,221 @@ def stage_release_artifacts(
     return True, report, f"RELEASE_ARTIFACTS: STAGED {release_tag} (Play AAB + {os_apk_filename}) -> {eff_out_dir}"
 
 
+def _resolve_prior_iso_week(today: Optional[datetime.date] = None) -> str:
+    ref_day = today or datetime.date.today()
+    prev_day = ref_day - datetime.timedelta(days=7)
+    y, w, _ = prev_day.isocalendar()
+    return f"{y}-KW{w:02d}"
+
+
+def run_weekly_closeout(
+    iso_week: Optional[str] = None,
+    target_ref: str = "develop",
+    repo_root: str = ".",
+    role: str = "coordinator",
+    qa_model: str = "gemini-4-neon-high",
+    qa_vendor: str = "google",
+    dry_run: bool = False,
+    skip_metrics_backfill: bool = False,
+    skip_qa_audit: bool = False,
+    skip_scorecard: bool = False,
+    post_jira: bool = False,
+    allow_missing_evidence: bool = False,
+    allow_failed_governance: bool = False,
+    metrics_backfill_fn: Optional[Callable[..., Any]] = None,
+    qa_audit_fn: Optional[Callable[..., Any]] = None,
+    scorecard_fn: Optional[Callable[..., Any]] = None,
+    tag_fn: Optional[Callable[..., Tuple[bool, str]]] = None,
+    manifest_fn: Optional[Callable[..., Tuple[bool, str, str]]] = None,
+) -> Tuple[bool, Dict[str, Any], str]:
+    """
+    ATT-11007 / REQ-PRO-197.3: Deterministic Monday week-close orchestration executing:
+      1) weekly process_metrics.jsonl backfill (Jira completeDate-anchored)
+      2) weekly stratified >= 5% QA audit (qa-audit --weekly <YYYY-KWww>)
+      3) weekly method_scorecard.py rollup (+ optional Wochen Review & Retro post)
+      4) immutable weekly/<YYYY-KWww> annotated SUP.8 tag + docs/releases/weekly_<YYYY-KWww>/manifest.md
+    Idempotent across re-runs (never overwrites existing annotated tags or QA audits); fail-closed on errors.
+    """
+    raw_week = (iso_week or "").strip() or _resolve_prior_iso_week()
+    m_wk = re.match(r"^(\d{4})-(?:KW|W)(\d{2})$", raw_week, re.IGNORECASE)
+    if not m_wk:
+        return False, {}, f"ERROR: Invalid ISO week '{raw_week}' (expected YYYY-KWww)."
+    wk_year, wk_num = int(m_wk.group(1)), int(m_wk.group(2))
+    if not (1 <= wk_num <= 53):
+        return False, {}, f"ERROR: ISO week number out of range in '{raw_week}'."
+    week_label = f"{wk_year}-KW{wk_num:02d}"
+    baseline_tag = f"weekly/{week_label}"
+    qa_audit_rel = f"docs/engineering/qa_audits/weekly_audit_{wk_year}_KW{wk_num:02d}.md"
+    manifest_rel = f"docs/releases/weekly_{week_label}/manifest.md"
+    qa_audit_abs = os.path.join(repo_root, qa_audit_rel)
+
+    commit_sha, short_sha = _resolve_git_sha_pair(target_ref, repo_root)
+    if not commit_sha:
+        return False, {}, f"ERROR: Target ref '{target_ref}' is not a valid commit in '{repo_root}'."
+
+    steps: Dict[str, Dict[str, Any]] = {}
+    errors: List[str] = []
+
+    # Step 1: Backfill missing closed Schichten for week into process_metrics.jsonl
+    if skip_metrics_backfill:
+        steps["metrics_backfill"] = {"status": "SKIPPED_BY_FLAG"}
+    elif dry_run:
+        steps["metrics_backfill"] = {"status": "DRY_RUN", "week": week_label}
+    else:
+        try:
+            if metrics_backfill_fn is not None:
+                res_bf = metrics_backfill_fn(week_label, role=role, repo_root=repo_root)
+            else:
+                ju_mod = _import_tool_module("jira_util")
+                res_bf = ju_mod.backfill_week_process_metrics(week_label, role=role, repo_root=repo_root)
+            steps["metrics_backfill"] = {"status": "COMPLETED", "result": res_bf}
+        except Exception as exc:
+            err_msg = f"metrics_backfill failed: {exc}"
+            steps["metrics_backfill"] = {"status": "FAILED", "error": str(exc)}
+            errors.append(err_msg)
+
+    # Step 2: Stratified >= 5% Weekly QA Audit (qa-audit --weekly <YYYY-KWww>)
+    if skip_qa_audit:
+        steps["qa_audit"] = {"status": "SKIPPED_BY_FLAG", "path": qa_audit_rel}
+    elif os.path.isfile(qa_audit_abs):
+        steps["qa_audit"] = {"status": "SKIPPED_EXISTING", "path": qa_audit_rel}
+    elif dry_run:
+        steps["qa_audit"] = {"status": "DRY_RUN", "path": qa_audit_rel, "model": qa_model, "vendor": qa_vendor}
+    else:
+        try:
+            if qa_audit_fn is not None:
+                qa_res = qa_audit_fn(
+                    weekly=week_label, role="qa", repo_root=repo_root,
+                    model=qa_model, vendor=qa_vendor, allow_detached=True,
+                )
+            else:
+                ju_mod = _import_tool_module("jira_util")
+                qa_res = ju_mod.qa_audit(
+                    weekly=week_label, role="qa", repo_root=repo_root,
+                    model=qa_model, vendor=qa_vendor, allow_detached=True,
+                )
+            steps["qa_audit"] = {"status": "COMPLETED", "path": qa_audit_rel, "result": qa_res}
+        except Exception as exc:
+            err_msg = f"qa_audit failed: {exc}"
+            steps["qa_audit"] = {"status": "FAILED", "path": qa_audit_rel, "error": str(exc)}
+            errors.append(err_msg)
+
+    # Step 3: Weekly Method Scorecard Rollup
+    if skip_scorecard:
+        steps["method_scorecard"] = {"status": "SKIPPED_BY_FLAG"}
+    elif dry_run:
+        steps["method_scorecard"] = {"status": "DRY_RUN", "week": week_label, "post_jira": bool(post_jira)}
+    elif steps.get("metrics_backfill", {}).get("status") == "FAILED":
+        steps["method_scorecard"] = {"status": "BLOCKED_BY_PRIOR_ERROR"}
+    else:
+        try:
+            if scorecard_fn is not None:
+                sc_res = scorecard_fn(
+                    iso_week=week_label, repo_root=repo_root, ref=target_ref, role=role, post_jira=post_jira,
+                )
+            else:
+                ms_mod = _import_tool_module("method_scorecard")
+                pm_path = os.path.join(repo_root, "docs", "engineering", "metrics", "process_metrics.jsonl")
+                bl_path = os.path.join(repo_root, "docs", "engineering", "metrics", "baseline_2026-KW47.json")
+                ps_path = os.path.join(repo_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+                sc_path = os.path.join(repo_root, "docs", "engineering", "metrics", "method_scorecard.jsonl")
+                card = ms_mod.compute_scorecard(
+                    iso_week=week_label, repo_root=repo_root, ref=target_ref,
+                    baseline_path=bl_path, process_metrics_path=pm_path, po_sessions_path=ps_path,
+                    query_jira=True, role=role,
+                )
+                ms_mod.persist_scorecard_jsonl(card, jsonl_path=sc_path)
+                if post_jira:
+                    ms_mod.post_scorecard_to_weekly_retro(card, role=role)
+                sc_res = {
+                    "iso_week": week_label,
+                    "schichten_completed": card.get("schichten_completed"),
+                    "completed_tickets": (card.get("throughput") or {}).get("completed_tickets"),
+                    "completed_story_points": (card.get("throughput") or {}).get("completed_story_points"),
+                }
+            steps["method_scorecard"] = {"status": "COMPLETED", "result": sc_res}
+        except Exception as exc:
+            err_msg = f"method_scorecard failed: {exc}"
+            steps["method_scorecard"] = {"status": "FAILED", "error": str(exc)}
+            errors.append(err_msg)
+
+    # Step 4a: Immutable weekly/<YYYY-KWww> annotated SUP.8 tag
+    tag_exists = _ref_exists(f"refs/tags/{baseline_tag}", repo_root)
+    if dry_run:
+        steps["weekly_tag"] = {
+            "status": "SKIPPED_EXISTING" if tag_exists else "DRY_RUN",
+            "tag": baseline_tag,
+            "target_sha": short_sha,
+        }
+    elif tag_exists:
+        t_res = _run_git(["cat-file", "-t", f"refs/tags/{baseline_tag}"], repo_root, check=False)
+        t_type = t_res.stdout.strip()
+        if t_type == "tag":
+            steps["weekly_tag"] = {"status": "SKIPPED_EXISTING", "tag": baseline_tag, "tag_type": t_type}
+        else:
+            err_msg = f"weekly_tag failed: existing tag '{baseline_tag}' has non-annotated type '{t_type}'"
+            steps["weekly_tag"] = {"status": "FAILED", "tag": baseline_tag, "error": err_msg}
+            errors.append(err_msg)
+    elif errors:
+        steps["weekly_tag"] = {"status": "BLOCKED_BY_PRIOR_ERROR", "tag": baseline_tag}
+    else:
+        eff_tag_fn = tag_fn or create_annotated_tag
+        ok_tag, msg_tag = eff_tag_fn(
+            baseline_tag, target_ref=commit_sha, message=f"Weekly baseline {baseline_tag}", repo_root=repo_root,
+        )
+        if ok_tag:
+            steps["weekly_tag"] = {"status": "COMPLETED", "tag": baseline_tag, "message": msg_tag}
+        else:
+            steps["weekly_tag"] = {"status": "FAILED", "tag": baseline_tag, "error": msg_tag}
+            errors.append(f"weekly_tag failed: {msg_tag}")
+
+    # Step 4b: Weekly SUP.8 baseline manifest (docs/releases/weekly_<YYYY-KWww>/manifest.md)
+    if dry_run:
+        steps["weekly_manifest"] = {"status": "DRY_RUN", "path": manifest_rel}
+    elif errors:
+        steps["weekly_manifest"] = {"status": "BLOCKED_BY_PRIOR_ERROR", "path": manifest_rel}
+    else:
+        eff_man_fn = manifest_fn or generate_baseline_manifest
+        man_target = baseline_tag if _ref_exists(f"refs/tags/{baseline_tag}", repo_root) else commit_sha
+        ok_man, man_path, msg_man = eff_man_fn(
+            baseline_tag,
+            target_ref=man_target,
+            repo_root=repo_root,
+            allow_missing_evidence=allow_missing_evidence,
+            allow_failed_governance=allow_failed_governance,
+        )
+        if ok_man:
+            steps["weekly_manifest"] = {"status": "COMPLETED", "path": man_path or manifest_rel, "message": msg_man}
+        else:
+            steps["weekly_manifest"] = {"status": "FAILED", "path": manifest_rel, "error": msg_man}
+            errors.append(f"weekly_manifest failed: {msg_man}")
+
+    ok_all = len(errors) == 0
+    report = {
+        "iso_week": week_label,
+        "baseline_tag": baseline_tag,
+        "target_ref": target_ref,
+        "commit_sha": commit_sha,
+        "short_sha": short_sha,
+        "dry_run": bool(dry_run),
+        "ok": ok_all,
+        "steps": steps,
+        "errors": errors,
+        "allowlisted_artifacts": [
+            "docs/engineering/metrics/process_metrics.jsonl",
+            "docs/engineering/metrics/method_scorecard.jsonl",
+            qa_audit_rel,
+            manifest_rel,
+        ],
+    }
+    if ok_all:
+        mode_lbl = "DRY-RUN" if dry_run else "COMPLETED"
+        msg = f"WEEKLY_CLOSEOUT {mode_lbl}: {week_label} ({baseline_tag} @ {short_sha})"
+    else:
+        msg = f"WEEKLY_CLOSEOUT FAILED ({week_label}): " + "; ".join(errors)
+    return ok_all, report, msg
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="ASPICE SUP.8 Baseline Manager (REQ-PRO-119).")
     parser.add_argument("--repo-root", default=".", help="Repository root path (default: .)")
@@ -4153,6 +4368,24 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_sb_doc.add_argument("--as", dest="role", default="human", help="Actor role (default: human; autonomous agent roles rejected)")
     p_sb_doc.add_argument("--po-sessions", default=None, help="Optional override path to po_sessions.jsonl")
     p_sb_doc.add_argument("--json", action="store_true", help="Print JSON output")
+
+    p_wc = sub.add_parser(
+        "weekly-closeout",
+        help="Deterministic Monday weekly closeout: backfill process_metrics.jsonl, qa-audit --weekly, method_scorecard rollup, and weekly/<YYYY-KWww> SUP.8 tag + manifest (ATT-11007).",
+    )
+    p_wc.add_argument("--week", default=None, help="Target ISO week YYYY-KWww (defaults to prior ISO week)")
+    p_wc.add_argument("--target", default="develop", help="Target git ref for weekly baseline tag/manifest (default: develop)")
+    p_wc.add_argument("--qa-model", default="gemini-4-neon-high", help="QA audit model identifier (default: gemini-4-neon-high)")
+    p_wc.add_argument("--qa-vendor", default="google", help="QA audit vendor (default: google)")
+    p_wc.add_argument("--as", dest="role", default="coordinator", help="Coordinator role for backfill/scorecard (default: coordinator)")
+    p_wc.add_argument("--dry-run", action="store_true", help="Preview closeout plan without mutating git or files")
+    p_wc.add_argument("--skip-metrics-backfill", action="store_true", help="Skip Jira weekly process_metrics.jsonl backfill")
+    p_wc.add_argument("--skip-qa-audit", action="store_true", help="Skip weekly stratified QA audit")
+    p_wc.add_argument("--skip-scorecard", action="store_true", help="Skip weekly method_scorecard rollup")
+    p_wc.add_argument("--post-jira", action="store_true", help="Post weekly scorecard comment onto Wochen Review & Retro")
+    p_wc.add_argument("--allow-missing-evidence", action="store_true", help="Pass --allow-missing-evidence to weekly manifest generation")
+    p_wc.add_argument("--allow-failed-governance", action="store_true", help="Pass --allow-failed-governance to weekly manifest generation")
+    p_wc.add_argument("--json", action="store_true", help="Print JSON report")
 
     args = parser.parse_args(argv)
     if args.command is None:
@@ -4459,6 +4692,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             print(f"Stamped {len(updated)} governed document(s) to '{out['anchor']} @ {args.baseline_sha[:8]}'.")
         return 0
+
+    if args.command == "weekly-closeout":
+        ok, report, msg = run_weekly_closeout(
+            iso_week=args.week,
+            target_ref=args.target,
+            repo_root=args.repo_root,
+            role=args.role,
+            qa_model=args.qa_model,
+            qa_vendor=args.qa_vendor,
+            dry_run=args.dry_run,
+            skip_metrics_backfill=args.skip_metrics_backfill,
+            skip_qa_audit=args.skip_qa_audit,
+            skip_scorecard=args.skip_scorecard,
+            post_jira=args.post_jira,
+            allow_missing_evidence=args.allow_missing_evidence,
+            allow_failed_governance=args.allow_failed_governance,
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
 
     return 1
 

@@ -117,7 +117,7 @@ def _check_git_repo_head_state(repo_root, sprint_name=None):
     return state
 
 
-def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordinator", history=None, repo_root=None):
+def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordinator", history=None, repo_root=None, recorded_at=None):
     config = ju.get_config(role=role)
     base = get_jira_browse_base_url(config)
     issues = ju.fetch_all_sprint_issues(
@@ -151,13 +151,161 @@ def collect_sprint_metrics_for_id(sprint_id, sprint_name, board_id, role="coordi
     followup_types = ju._fetch_po_review_followup_types(role=role)
     sprint_info = {"id": sprint_id, "name": sprint_name}
     effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(ju._tools_dir, ".."))
+    ref_now = None
+    if isinstance(recorded_at, datetime):
+        ref_now = recorded_at
+    elif recorded_at:
+        import sprint_metrics as _sm
+        ref_now = _sm._parse_iso_datetime(str(recorded_at))
     return ju.parse_sprint_gate_metrics(
         parent_issues,
         sprint_info,
+        now=ref_now,
         history=history,
         repo_root=effective_root,
         followup_issue_types_by_key=followup_types,
     )
+
+
+def _slice_preceding_history(history, sprint_id, sprint_name, close_ts=None):
+    """Returns chronologically preceding history entries strictly before (sprint_id, sprint_name), excluding self and later sprints."""
+    if not history:
+        return []
+    import sprint_metrics as _sm
+    target_name_l = str(sprint_name or "").strip().lower()
+    target_ts = _sm._parse_iso_datetime(str(close_ts)) if close_ts else None
+    self_idx = None
+    for idx, item in enumerate(history):
+        i_id = item.get("sprint_id")
+        i_name = str(item.get("sprint_name") or "").strip().lower()
+        if (sprint_id is not None and i_id == sprint_id) or (target_name_l and i_name == target_name_l):
+            self_idx = idx
+            break
+    candidates = history[:self_idx] if self_idx is not None else list(history)
+    is_target_schicht = bool(re.match(r"^\d{4}-\d{2}-\d{2}_0[123]_", target_name_l))
+    preceding = []
+    for item in candidates:
+        i_id = item.get("sprint_id")
+        i_name = str(item.get("sprint_name") or "").strip().lower()
+        if (sprint_id is not None and i_id == sprint_id) or (target_name_l and i_name == target_name_l):
+            continue
+        if target_ts is not None and item.get("recorded_at"):
+            item_ts = _sm._parse_iso_datetime(str(item.get("recorded_at")))
+            if item_ts is not None and item_ts >= target_ts:
+                continue
+        elif is_target_schicht and re.match(r"^\d{4}-\d{2}-\d{2}_0[123]_", i_name) and i_name >= target_name_l:
+            continue
+        preceding.append(item)
+    return preceding
+
+
+def _upsert_history_entry(history, record):
+    """Replaces an existing matching sprint entry in-place or appends if new."""
+    s_id = record.get("sprint_id")
+    s_name_l = str(record.get("sprint_name") or "").strip().lower()
+    for idx, item in enumerate(history):
+        if (s_id is not None and item.get("sprint_id") == s_id) or (
+            s_name_l and str(item.get("sprint_name") or "").strip().lower() == s_name_l
+        ):
+            history[idx] = record
+            return
+    history.append(record)
+
+
+def backfill_week_process_metrics(
+    iso_week,
+    role="coordinator",
+    repo_root=None,
+    force=False,
+    cache_path=None,
+):
+    """
+    ATT-11007 / REQ-PRO-197.1: Backfills all closed Schichten for target ISO week (YYYY-KWww)
+    into docs/engineering/metrics/process_metrics.jsonl anchored on authentic Jira completeDate
+    (falling back to cached handoff timestamp or sprint endDate) for true MAN.3.BP8 timebox tracking.
+    """
+    effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(ju._tools_dir, ".."))
+    target_week = ju.resolve_target_iso_week(target_week=str(iso_week or "").strip())
+    config = ju.get_config(role=role)
+    base = get_jira_browse_base_url(config)
+    boards = (ju.jira_request(f"{base}/rest/agile/1.0/board", role=role) or {}).get("values", [])
+    if not boards:
+        raise RuntimeError("Error: No Agile board found.")
+    board_id = boards[0]["id"]
+
+    all_closed = []
+    start_at = 0
+    while True:
+        s_page = ju.jira_request(
+            f"{base}/rest/agile/1.0/board/{board_id}/sprint?state=closed&startAt={start_at}&maxResults=50",
+            role=role,
+        ) or {}
+        vals = s_page.get("values", [])
+        all_closed.extend(vals)
+        if s_page.get("isLast", True) or not vals:
+            break
+        start_at += len(vals)
+
+    week_sprints = [
+        s for s in all_closed
+        if s.get("id") not in ju.PROTECTED_PSEUDO_SPRINT_IDS
+        and ju._extract_sprint_iso_week(s.get("name", "")) == target_week
+    ]
+    week_sprints.sort(key=lambda s: (str(s.get("name") or "").strip(), int(s.get("id") or 0)))
+
+    history = ju.load_historical_metrics(repo_root=effective_root)
+    existing_names = {str(r.get("sprint_name") or "").strip().lower() for r in history}
+    existing_ids = {r.get("sprint_id") for r in history if r.get("sprint_id") is not None}
+
+    cached_ts_by_name = {}
+    try:
+        import sprint_metrics as _sm
+        resolved_cache, is_explicit = _sm.resolve_schicht_metrics_cache_path(cache_path)
+        repo_default_root = os.path.abspath(os.path.join(ju._tools_dir, ".."))
+        if is_explicit or os.path.realpath(effective_root) == os.path.realpath(repo_default_root):
+            for rec in _sm.load_schicht_metrics_cache(cache_path=resolved_cache):
+                rn = str(rec.get("sprint_name") or "").strip().lower()
+                if rn and rec.get("recorded_at"):
+                    cached_ts_by_name[rn] = rec["recorded_at"]
+    except Exception as _exc:
+        _log_swallowed_exception("metrics_and_evidence.backfill_week_process_metrics:cache", _exc)
+
+    recorded = []
+    skipped = []
+    for sp in week_sprints:
+        s_id = sp["id"]
+        s_name = str(sp.get("name") or "").strip()
+        if not force and (s_name.lower() in existing_names or s_id in existing_ids):
+            skipped.append({"sprint_id": s_id, "sprint_name": s_name})
+            continue
+        close_ts = sp.get("completeDate") or cached_ts_by_name.get(s_name.lower()) or sp.get("endDate")
+        prior_history = _slice_preceding_history(history, s_id, s_name, close_ts=close_ts)
+        m = collect_sprint_metrics_for_id(
+            s_id, s_name, board_id, role=role, history=prior_history, repo_root=effective_root, recorded_at=close_ts,
+        )
+        ju.record_sprint_metrics(m, repo_root=effective_root)
+        _upsert_history_entry(history, m)
+        existing_names.add(s_name.lower())
+        existing_ids.add(s_id)
+        tp = m.get("throughput") or {}
+        tb = m.get("schedule_timebox") or {}
+        recorded.append({
+            "sprint_id": s_id,
+            "sprint_name": s_name,
+            "completed_tickets": tp.get("completed_tickets", 0),
+            "completed_story_points": tp.get("completed_story_points", 0.0),
+            "timebox_status": tb.get("status"),
+            "overrun_minutes": tb.get("overrun_minutes"),
+        })
+
+    return {
+        "iso_week": target_week,
+        "total_closed_sprints": len(week_sprints),
+        "recorded_count": len(recorded),
+        "skipped_count": len(skipped),
+        "recorded": recorded,
+        "skipped": skipped,
+    }
 
 
 def _build_sprint_issue_fetcher(role="coordinator"):
@@ -181,6 +329,8 @@ def cmd_sprint_metrics(
     record=False,
     post_to_retro=False,
     backfill=None,
+    backfill_week=None,
+    force=False,
     role="coordinator",
     weekly_rollup=True,
     refresh_human_acceptance=False,
@@ -189,6 +339,14 @@ def cmd_sprint_metrics(
     auto_sync_weekly=True,
 ):
     effective_root = repo_root if repo_root is not None else os.path.abspath(os.path.join(ju._tools_dir, ".."))
+    if backfill_week:
+        res = backfill_week_process_metrics(backfill_week, role=role, repo_root=effective_root, force=force)
+        print(
+            f"Weekly metrics backfill for {res['iso_week']}: "
+            f"{res['recorded_count']} recorded, {res['skipped_count']} skipped "
+            f"({res['total_closed_sprints']} closed Schichten in week)."
+        )
+        return res
     config = ju.get_config(role=role)
     base = get_jira_browse_base_url(config)
 
@@ -233,12 +391,19 @@ def cmd_sprint_metrics(
             start_at += len(vals)
         dev_sprints = [s for s in all_closed if s.get("name", "").strip().lower() != "human review"]
         target_sprints = dev_sprints[-n_backfill:] if len(dev_sprints) >= n_backfill else dev_sprints
+        history = ju.load_historical_metrics(repo_root=effective_root)
         for s in target_sprints:
             s_id = s["id"]
             s_name = s["name"]
+            close_ts = s.get("completeDate") or s.get("endDate")
+            prior_history = _slice_preceding_history(history, s_id, s_name, close_ts=close_ts)
             print(f"\nCollecting metrics for closed Sprint '{s_name}' (ID: {s_id})...")
-            m = collect_sprint_metrics_for_id(s_id, s_name, board_id, role=role)
-            ju.record_sprint_metrics(m)
+            m = collect_sprint_metrics_for_id(
+                s_id, s_name, board_id, role=role, history=prior_history, repo_root=effective_root,
+                recorded_at=close_ts,
+            )
+            ju.record_sprint_metrics(m, repo_root=effective_root)
+            _upsert_history_entry(history, m)
         print("\nBackfill complete.")
         return
 

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.190  
+**Version**: 1.0.192  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 90
+**Total Requirements**: 91
 **Total Requirements**: 54
 
 ---
@@ -2439,6 +2439,32 @@
 
 ---
 
+### REQ-PRO-197: Post-`ATT-10664` Lightweight `Schicht` Telemetry, `2026-KW52` Metrics Backfill & Automated Monday Weekly `SUP.8` Closeout (`ATT-11007`, Findings `G52-02`/`C52-12`) [Verified]
+- **Target Release**: `V5.0.1`
+- **Tests**: `TST-PRO-197`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `tools/sprint_metrics.py`, `tools/_jira/weekly_retro.py`, `tools/_jira/metrics_and_evidence.py`, `tools/_jira/cli.py`, `tools/jira_util.py`, `tools/method_scorecard.py`, `tools/baseline_manager.py`, `docs/engineering/metrics/process_metrics.jsonl`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`
+- **Localization Parity**: `N/A - Python tooling, metrics JSONL & skill docs only`
+- **Rationale**: Following `ATT-10664` (`2026-12-25`), stopping per-`Schicht` `sprint-metrics --record` froze `docs/engineering/metrics/process_metrics.jsonl` after `2026-12-25_01_Früh` (13/21 KW52 shifts), omitting 8 post-cutover KW52 Schichten (`2026-12-25_02_Spät`..`2026-12-27_03_Nacht`) from `method_scorecard.py` throughput and `MAN.3.BP8` timebox tracking, while weekly `SUP.8` tagging/manifesting and `qa-audit --weekly` lacked an automated Monday closeout CLI and skill trigger (`ATT-10933` `G52-02`/`C52-12`).
+- **Description**: Restore complete 21-`Schicht`/week throughput and `MAN.3.BP8` timebox telemetry without per-`Schicht` git commits, backfill the 8 missing KW52 Schichten from authentic Jira sprint data, and wire deterministic Monday weekly closeout orchestration.
+  1. *Zero-Commit Lightweight `Schicht` Telemetry Cache, Scorecard Merge & `completeDate`-Anchored Weekly Backfill (`REQ-PRO-197.1`, `tools/sprint_metrics.py`, `tools/_jira/weekly_retro.py`, `tools/_jira/metrics_and_evidence.py`, `tools/method_scorecard.py`)*: Post-`ATT-10664` telemetry tooling SHALL capture lightweight throughput and `MAN.3.BP8` `schedule_timebox` records from `post_schicht_handoff()` into host-local `~/.cache/att_schicht_apks/schicht_metrics_cache.jsonl` (overrideable via `ATT_SCHICHT_METRICS_CACHE` / `--metrics-cache` with zero per-`Schicht` git commits and isolated from temp-dir tests), merge non-duplicate in-window cache records with `timebox_summary` aggregation in `method_scorecard.aggregate_process_metrics()`, and backfill missing closed ISO-week Schichten anchored on Jira `completeDate` via `jira_util.py sprint-metrics --backfill-week <YYYY-KWww>`.
+  2. *Authentic `2026-KW52` Post-Cutover Backfill (`REQ-PRO-197.2`, `docs/engineering/metrics/process_metrics.jsonl`)*: `docs/engineering/metrics/process_metrics.jsonl` SHALL contain authentic Jira-derived rows for all 8 post-cutover `2026-KW52` Schichten (`2026-12-25_02_Spät`..`2026-12-27_03_Nacht`, IDs `603..610`) so `2026-KW52` covers all `21/21` Schichten (`168.0` wall hours) with valid `MAN.3.BP8` timebox records and passes `verify_requirement_governance.py --check-metrics`.
+  3. *Deterministic Monday Weekly Closeout CLI & Skill Trigger (`REQ-PRO-197.3`, `tools/baseline_manager.py`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`)*: `tools/baseline_manager.py` SHALL expose a composite idempotent `weekly-closeout` subcommand (zero new `tools/*.py` scripts per `Rule 8.10.2`) orchestrating weekly `process_metrics.jsonl` backfill, `qa-audit --weekly <YYYY-KWww>`, `method_scorecard` rollup, and immutable `weekly/<YYYY-KWww>` `SUP.8` tag + `docs/releases/weekly_<YYYY-KWww>/manifest.md` creation with `--dry-run` and fail-closed error reporting, wired into Monday `05:00` rollover procedures in `schicht-orchestrator/SKILL.md` and `sprint-planner/SKILL.md`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-197` (`.1`–`.3`), closing post-cutover telemetry and weekly closeout automation gaps in `[Verified]` `REQ-PRO-177` (`ATT-10664`), `REQ-PRO-119`, and `REQ-PRO-038`.
+  2. *Historical Origin & Commit Trace*: `ATT-10664` (`REQ-PRO-177`) moved formal ceremonies to weekly cadence; `ATT-10127` introduced `MAN.3.BP8` `evaluate_schicht_timebox()`; `ATT-10933` (`G52-02`/`C52-12`) audited KW52 completeness.
+  3. *Root Reason for Existing Formulation*: `ATT-10664` intentionally removed 21x/week Ceremony 2 commits on `develop` to curb ceremony commit bloat, inadvertently dropping per-`Schicht` `process_metrics.jsonl` recording without a host-local buffer or automated weekly backfill/closeout trigger.
+  4. *Preservation of Core Invariants*: Zero per-`Schicht` git commits on `develop`, `<= 15`-line `post-schicht-handoff` comments, `Rule 2.7` autonomous write-allowlist, `Rule 8.10.2` zero net-new `tools/*.py` scripts, `Rule 8.10.3` synthetic-fixture tests, immutable `weekly/*` annotated tags (`REQ-PRO-119.1`), and `tools/_jira/*.py <= 1,500` LoC.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `post_schicht_handoff()` invoked with a synthetic cache path and `aggregate_process_metrics()` reading `process_metrics.jsonl` + cache, *When* 13 shifts exist in `process_metrics.jsonl` and 8 in the host-local cache, *Then* `aggregate_process_metrics()` reports all `21` Schichten, combined completed tickets/SP, and `MAN.3.BP8` timebox counts without creating git commits or duplicating shifts present in `process_metrics.jsonl`.
+  • *Given* `docs/engineering/metrics/process_metrics.jsonl` after `2026-KW52` backfill, *When* aggregated over `2026-12-21..2026-12-27` and checked via `verify_requirement_governance.py --check-metrics`, *Then* all `21/21` KW52 Schichten (`603..610` included) are present with authentic Jira throughput and `MAN.3.BP8` timestamps and `--check-metrics` exits `0`.
+  • *Given* `baseline_manager.py weekly-closeout --week <YYYY-KWww>` run in a temp git repo with synthetic seams, *When* executed normally, idempotently a second time, or with `--dry-run`, *Then* it runs backfill, `qa-audit --weekly`, `method_scorecard`, and immutable `weekly/<YYYY-KWww>` tag + `manifest.md` in deterministic order, skips existing tag/audit cleanly on re-run, and fails closed on step errors.
+- **Invariants**: Zero `app/src/**` or `strings*.xml` edits; zero new `tools/*.py` scripts (`Rule 8.10.2`); zero live-markdown assertions in `tools/test_*.py` (`Rule 8.10.3`); `Localization Parity: N/A - Python tooling, metrics JSONL & skill docs only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -2449,6 +2475,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.192` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Promoted `REQ-PRO-197` (`REQ-PRO-197.1`–`.3`, symmetric with `TST-PRO-197` `v1.0.20`) to `[Verified]` after live `2026-KW52` 8-shift backfill (`603..610` -> `21/21` Schichten, `168` tickets, `398.0` SP, `168.0` wall hours, `--check-metrics` PASS), synthetic-fixture Python unit tests (`@tst("TST-PRO-197.1"`–`.3")`), `verify_skills.py` (`13/13` PASS), and `auto_gate.py --write-bundle`. |
+| `1.0.191` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Added `[Planned]` `REQ-PRO-197` (`REQ-PRO-197.1`–`.3`, symmetric with `TST-PRO-197` in `tst_process_stability_part3.md` `v1.0.19`) for post-`ATT-10664` zero-commit lightweight `Schicht` telemetry cache + `completeDate`-anchored weekly backfill, authentic `2026-KW52` 8-shift backfill (`603..610`), and deterministic `baseline_manager.py weekly-closeout` CLI + Monday `05:00` skill rollover (`G52-02`/`C52-12`). |
 | `1.0.161` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Promoted `REQ-PRO-196` (`REQ-PRO-196.1`–`.3`, symmetric with `TST-PRO-196` `v1.0.17`) to `[Verified]` after `ReleaseCiAndLintConfigContractTest` (`42/42` PASS incl. `@Tst("TST-PRO-196.1")`), live `:app:koverXmlReportDebug` (`140` `<package>` nodes / `11/11` `CRITICAL_SUBSYSTEMS` `matched=True`), `tools/test_generate_test_evidence.py` (`35/35` PASS incl. `@tst("TST-PRO-196.2", "TST-PRO-196.3")`), and `tools/test_*.py` (`1,064/1,064` PASS). |
 | `1.0.160` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Added `[Planned]` `REQ-PRO-196` (`REQ-PRO-196.1`–`.3`, symmetric with `TST-PRO-196` in `tst_process_stability_part3.md` `v1.0.16`) for Kover 0.9.11 isolated `copyVariant` subsystem rules in `app/build.gradle`, multi-layout `<package>` XML accumulation, and fail-closed unmatched critical floor verdicts in `tools/generate_test_evidence.py`. |
 | `1.0.158` | 2026-12-29 | Lane 1 Author (`ATT-11001`, `--as agent1`) | `ATT-11001` | Promoted `REQ-STB-063` (`REQ-STB-063.1`–`.4`, symmetric with `TST-STB-063` `v1.0.284`) to `[Verified]` after `84/84` targeted JVM/Robolectric/contract tests PASS across `7` suites (`@Tst("TST-STB-063.1"`–`.4")` in `RepositoriesResidualStabilityHardeningTest.kt`, `0` failed, `0` skipped, zero `Thread.sleep`, zero private-field reflection), `:app:detekt` `0` unbaselined issues, live `emulator-5554` smoke verification (`ZERO_FATAL_EXCEPTIONS`, inspected `01_emulator_smoke.png`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11001/`. |

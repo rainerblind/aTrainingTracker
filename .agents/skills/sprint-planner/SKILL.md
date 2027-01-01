@@ -65,10 +65,12 @@ Ensure that every ticket committed to the active sprint has clear, unambiguous a
      ```bash
      python3 tools/jira_util.py search "project = ATT AND sprint = <SPRINT_ID> AND status = 'Zu erledigen' ORDER BY rank ASC"
      ```
-   * **Ensure Rolling Weekly Retro, Weekly Cadence Tickets & Prior-Week PO Session Truthfulness Exist (`ATT-10664`)**: During `Schicht` startup / weekly rollover, ensure the rolling `Wochen Review & Retro` ticket and 8 weekly pillars exist and reconcile prior-week PO session truthfulness (`po_sessions.jsonl` / `po_deviation_<prev_iso_week>.md` if no `APPROVED` session occurred). Per-`Schicht` `ensure-retro` is **no longer run 3×/day** (retained only for legacy single-sprint interactive sessions):
+   * **Ensure Rolling Weekly Retro, Weekly Cadence Tickets, Monday `05:00` Weekly Closeout & Prior-Week PO Session Truthfulness Exist (`ATT-10664`, `ATT-11007`)**: During `Schicht` startup / Monday `05:00` weekly rollover, ensure the rolling `Wochen Review & Retro` ticket and 8 weekly pillars exist, run the deterministic composite `baseline_manager.py weekly-closeout --week <prev_iso_week> --target develop --post-jira` (idempotent when `weekly/<prev_iso_week>` tag + `weekly_audit_<YYYY>_<KWww>.md` already exist; backfills all 21 weekly Schichten into `process_metrics.jsonl`, runs `qa-audit --weekly`, persists/posts `method_scorecard`, and creates the `weekly/<prev_iso_week>` `SUP.8` tag + manifest), and reconcile prior-week PO session truthfulness (`po_sessions.jsonl` / `po_deviation_<prev_iso_week>.md` if no `APPROVED` session occurred). Per-`Schicht` `ensure-retro` is **no longer run 3×/day** (retained only for legacy single-sprint interactive sessions):
      ```bash
      python3 tools/jira_util.py ensure-weekly-retro
      python3 tools/jira_util.py ensure-weekly-reviews
+     # On Monday 05:00 rollover (after prior-week Sunday 03_Nacht closes onto develop):
+     python3 tools/baseline_manager.py weekly-closeout --week <prev_iso_week> --target develop --post-jira
      python3 tools/po_weekly_session.py ensure-truthfulness --week <prev_iso_week>
      ```
      *(Compute `<prev_iso_week>` deterministically on weekly rollover via `python3 -c "import datetime as dt; d = dt.date.today() - dt.timedelta(days=7); y, w, _ = d.isocalendar(); print(f'{y}-KW{w:02d}')"`; idempotent when the prior week already has an `APPROVED` or `NOT_PERFORMED` record.)* `ensure-retro` also normalizes bare/generic Jira-automation summaries (e.g., `Review & Retro` without a sprint identifier) to `Review & Retro - Schicht <SPRINT_NAME>` idempotently. `ensure-weekly-reviews` checks whether $\ge 3$ days have elapsed for Code Reviews (`docs/engineering/code_reviews/`) and $\ge 5$ days have elapsed across Pillars 2–7 (`docs/engineering/aspice_audits/`, `docs/engineering/emulator_sweeps/`, `docs/engineering/test_evidence/weekly_*.md`, `docs/engineering/qa_audits/weekly_qa_*.md`, `beta/*` Play Store Open Testing releases, `docs/engineering/community/weekly_reddit_*.md`), automatically creating deduplicated `Verbesserung` tickets under Epic `ATT-232` (and Epic `ATT-2273` for the strictly read-only Reddit community scan) ranked at `rank-top` (`add_to_sprint=False`, `rank_top=True`), and as Pillar 8 (`ATT-10163`) routes completed prior-week `Wochen Review & Retro - <YYYY>-KW<prev>` tickets (`ticket_iso_week < current_iso_week`, guarded against active Sunday `03_Nacht`) directly into `Bereit für PO Abnahme` (`453`) assigned to `human` on Monday without creating a second ticket or routing mid-week/weekend.
@@ -321,12 +323,13 @@ Jointly review all completed sprint tickets with the human user against expectat
    git push origin develop
    python3 tools/jira_util.py --as coordinator post-schicht-handoff --schicht <SPRINT_NAME> --sha "$(git rev-parse --short develop)" --tier2-mode <daily|merge-safety> --tier2-status PASS --delivered "<CSV>" --sp "<N>" --wip "<CSV>" --apk "<STATUS>" --archived-453 <N> --blockers "<CSV>"
    ```
-   * **Weekly Formal `SUP.8` Baseline (1×/week in `Wochen Review & Retro`, plus per-release)**: Create one immutable annotated weekly tag `weekly/<YYYY-KWww>` (`git tag -a`, never `-f`) and baseline content manifest `docs/releases/weekly_<YYYY-KWww>/manifest.md` via `tools/baseline_manager.py` (`REQ-PRO-119`, `REQ-PRO-177.3`):
+   * **Weekly Formal `SUP.8` Baseline & Closeout (1×/week on Monday `05:00` Rollover in `Wochen Review & Retro`, plus per-release — `ATT-10664`, `ATT-11007`)**: Execute the composite idempotent weekly closeout CLI (`tools/baseline_manager.py weekly-closeout`, covering `sprint-metrics --backfill-week <YYYY-KWww>`, `qa-audit --weekly <YYYY-KWww>`, `method_scorecard` rollup, and immutable annotated `weekly/<YYYY-KWww>` tag + `docs/releases/weekly_<YYYY-KWww>/manifest.md`, `REQ-PRO-119`, `REQ-PRO-177.3`, `REQ-PRO-197.3`):
    ```bash
-   python3 tools/baseline_manager.py tag weekly/<YYYY-KWww> --target HEAD -m "Weekly baseline weekly/<YYYY-KWww>"
-   python3 tools/baseline_manager.py manifest weekly/<YYYY-KWww> --target weekly/<YYYY-KWww> --prune-stale-branches
-   git add docs/releases/weekly_<YYYY-KWww>/manifest.md && git commit -m "chore(baseline): record weekly manifest for weekly/<YYYY-KWww>"
+   python3 tools/baseline_manager.py weekly-closeout --week <YYYY-KWww> --target develop --post-jira
+   git add docs/engineering/metrics/process_metrics.jsonl docs/engineering/metrics/method_scorecard.jsonl docs/engineering/qa_audits/weekly_audit_<YYYY>_<KWww>.md docs/releases/weekly_<YYYY-KWww>/manifest.md
+   git commit -m "chore(baseline): weekly closeout for <YYYY-KWww>"
    git push origin develop && git push origin weekly/<YYYY-KWww>
    git cat-file -t refs/tags/weekly/<YYYY-KWww>  # must print 'tag'
    ```
+   *(Individual step commands `baseline_manager.py tag weekly/<YYYY-KWww>`, `baseline_manager.py manifest weekly/<YYYY-KWww>`, `jira_util.py sprint-metrics --backfill-week <YYYY-KWww>`, and `jira_util.py --as qa qa-audit --weekly <YYYY-KWww>` remain directly invokable.)*
    * *(Backwards-compatible legacy `close-retro <KEY>` remains available for closing any pre-existing per-Schicht `Review & Retro` ticket such as `2026-12-25_01_Früh`; product tickets and rolling `Wochen Review & Retro` remain strictly under the `Rule 3.1` Human Decision Gate.)*

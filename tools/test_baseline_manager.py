@@ -3458,5 +3458,104 @@ class TestATT11087DailyTier2SlowCorpusTrigger(unittest.TestCase):
             self.assertEqual((rep_non["mode"], rep_non["run_slow_corpus_replay"], rep_non["daily_extra_android_suites"]), ("daily", False, []))
 
 
+class TestATT11007WeeklyCloseoutOrchestration(unittest.TestCase):
+    """ATT-11007 / REQ-PRO-197.3 / TST-PRO-197.3: Composite Monday weekly-closeout CLI & idempotency."""
+
+    @tst("TST-PRO-197.3")
+    def test_weekly_closeout_executes_pipeline_idempotently_and_fails_closed(self):
+        import io
+        from contextlib import redirect_stdout
+        from baseline_manager import run_weekly_closeout, main as baseline_main
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test User"], cwd=tmpdir, check=True, capture_output=True)
+            os.makedirs(os.path.join(tmpdir, "docs", "engineering", "qa_audits"), exist_ok=True)
+            os.makedirs(os.path.join(tmpdir, "docs", "releases"), exist_ok=True)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("# synth\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "ATT-11007: init"], cwd=tmpdir, check=True, capture_output=True)
+
+            # 1. --dry-run mutates nothing and succeeds via CLI
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = baseline_main(["--repo-root", tmpdir, "weekly-closeout", "--week", "2026-KW52", "--target", "develop", "--dry-run", "--json"])
+            self.assertEqual(rc, 0)
+            dry_rep = json.loads(buf.getvalue())
+            self.assertTrue(dry_rep["dry_run"])
+            self.assertEqual(dry_rep["steps"]["weekly_tag"]["status"], "DRY_RUN")
+            self.assertEqual(subprocess.run(["git", "tag", "-l", "weekly/2026-KW52"], cwd=tmpdir, text=True, capture_output=True).stdout.strip(), "")
+
+            # 2. Full run executes backfill -> qa_audit -> scorecard -> annotated weekly/2026-KW52 tag + manifest
+            call_order = []
+
+            def fake_backfill(wk, role="coordinator", repo_root="."):
+                call_order.append(("backfill", wk))
+                return {"iso_week": wk, "recorded_count": 8, "skipped_count": 13}
+
+            def fake_qa(weekly, role="qa", repo_root=".", model="", vendor="", allow_detached=True):
+                call_order.append(("qa_audit", weekly, role))
+                qa_path = os.path.join(repo_root, "docs", "engineering", "qa_audits", "weekly_audit_2026_KW52.md")
+                with open(qa_path, "w", encoding="utf-8") as qf:
+                    qf.write("# Weekly QA Audit\n")
+                return qa_path
+
+            def fake_scorecard(iso_week, repo_root=".", ref="develop", role="coordinator", post_jira=False):
+                call_order.append(("scorecard", iso_week, post_jira))
+                return {"iso_week": iso_week, "schichten_completed": 21}
+
+            def fake_manifest(baseline, target_ref="HEAD", repo_root=".", **_kw):
+                call_order.append(("manifest", baseline, target_ref))
+                m_dir = os.path.join(repo_root, "docs", "releases", "weekly_2026-KW52")
+                os.makedirs(m_dir, exist_ok=True)
+                m_path = os.path.join(m_dir, "manifest.md")
+                with open(m_path, "w", encoding="utf-8") as mf:
+                    mf.write("# Weekly Manifest\n")
+                return True, m_path, "OK"
+
+            ok1, rep1, _msg1 = run_weekly_closeout(
+                iso_week="2026-KW52", target_ref="develop", repo_root=tmpdir, post_jira=True,
+                metrics_backfill_fn=fake_backfill, qa_audit_fn=fake_qa,
+                scorecard_fn=fake_scorecard, manifest_fn=fake_manifest,
+            )
+            self.assertTrue(ok1)
+            self.assertEqual([c[0] for c in call_order], ["backfill", "qa_audit", "scorecard", "manifest"])
+            self.assertEqual(rep1["steps"]["weekly_tag"]["status"], "COMPLETED")
+            tag_type = subprocess.check_output(["git", "cat-file", "-t", "refs/tags/weekly/2026-KW52"], cwd=tmpdir, text=True).strip()
+            self.assertEqual(tag_type, "tag")
+
+            # 3. Idempotent second run skips existing QA audit and immutable annotated tag without overwriting
+            call_order.clear()
+            ok2, rep2, _msg2 = run_weekly_closeout(
+                iso_week="2026-KW52", target_ref="develop", repo_root=tmpdir,
+                metrics_backfill_fn=fake_backfill, qa_audit_fn=fake_qa,
+                scorecard_fn=fake_scorecard, manifest_fn=fake_manifest,
+            )
+            self.assertTrue(ok2)
+            self.assertEqual(rep2["steps"]["qa_audit"]["status"], "SKIPPED_EXISTING")
+            self.assertEqual(rep2["steps"]["weekly_tag"]["status"], "SKIPPED_EXISTING")
+            self.assertEqual([c[0] for c in call_order], ["backfill", "scorecard", "manifest"])
+
+            # 4. Fail-closed: metrics_backfill failure blocks method_scorecard, weekly_tag, and weekly_manifest
+            call_order.clear()
+            def failing_backfill(_wk, **_kw):
+                raise RuntimeError("jira unavailable")
+
+            ok3, rep3, _msg3 = run_weekly_closeout(
+                iso_week="2026-KW53", target_ref="develop", repo_root=tmpdir, post_jira=True,
+                metrics_backfill_fn=failing_backfill, qa_audit_fn=fake_qa,
+                scorecard_fn=fake_scorecard, manifest_fn=fake_manifest,
+            )
+            self.assertFalse(ok3)
+            self.assertEqual(rep3["steps"]["metrics_backfill"]["status"], "FAILED")
+            self.assertEqual(rep3["steps"]["method_scorecard"]["status"], "BLOCKED_BY_PRIOR_ERROR")
+            self.assertEqual(rep3["steps"]["weekly_tag"]["status"], "BLOCKED_BY_PRIOR_ERROR")
+            self.assertEqual(rep3["steps"]["weekly_manifest"]["status"], "BLOCKED_BY_PRIOR_ERROR")
+            self.assertNotIn("scorecard", [c[0] for c in call_order])
+            self.assertEqual(subprocess.run(["git", "tag", "-l", "weekly/2026-KW53"], cwd=tmpdir, text=True, capture_output=True).stdout.strip(), "")
+
+
 if __name__ == "__main__":
     unittest.main()

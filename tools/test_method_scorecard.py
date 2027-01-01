@@ -3521,6 +3521,72 @@ class TestAtt10279BerlinDstAndVendorImport(unittest.TestCase):
             self.assertIn("PLANNED_ABSENCE", md)
             self.assertNotIn("OPEN DEVIATION", md)
 
+    @tst("TST-PRO-197.1", "TST-PRO-197.2")
+    def test_aggregate_process_metrics_merges_post_cutover_cache_to_21_schichten(self):
+        """TST-PRO-197.1/.2 / ATT-11007: Merges 13 process_metrics.jsonl + 8 cached shifts to 21/21 Schichten & MAN.3.BP8 timebox stats."""
+        import datetime as dt
+        import sprint_metrics as sm
+
+        slots = [
+            ("01_Früh", "14:15:00Z", 10.0),
+            ("02_Spät", "21:50:00Z", 7.0),
+            ("03_Nacht", "04:15:00Z", 7.0),
+        ]
+        all_shifts = []
+        base_day = dt.date(2026, 12, 21)
+        for day_offset in range(7):
+            d = base_day + dt.timedelta(days=day_offset)
+            for slot_name, utc_t, _wh in slots:
+                rec_day = d + dt.timedelta(days=1) if slot_name == "03_Nacht" else d
+                all_shifts.append((f"{d.isoformat()}_{slot_name}", f"{rec_day.isoformat()}T{utc_t}"))
+        self.assertEqual(len(all_shifts), 21)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pm_path = os.path.join(tmp, "process_metrics.jsonl")
+            cache_path = os.path.join(tmp, "schicht_metrics_cache.jsonl")
+            # First 13 shifts in process_metrics.jsonl (pre-cutover)
+            with open(pm_path, "w", encoding="utf-8") as fh:
+                for idx, (sname, ts) in enumerate(all_shifts[:13], start=590):
+                    row = {
+                        "process_version": "aaa-v2",
+                        "sprint_id": idx,
+                        "sprint_name": sname,
+                        "recorded_at": ts,
+                        "throughput": {"completed_tickets": 5, "completed_story_points": 10.0},
+                        "quality_gates": {"gates": {}},
+                        "schedule_timebox": sm.evaluate_schicht_timebox(sname, recorded_at=ts),
+                    }
+                    fh.write(json.dumps(row) + "\n")
+            # Duplicate of 13th shift + remaining 8 post-cutover shifts in host-local cache
+            with open(cache_path, "w", encoding="utf-8") as cf:
+                dup_rec = sm.build_lightweight_schicht_metrics_record(
+                    schicht_name=all_shifts[12][0], delivered=["ATT-DUP"], delivered_sp="99.0", recorded_at=all_shifts[12][1],
+                )
+                cf.write(json.dumps(dup_rec) + "\n")
+                for sname, ts in all_shifts[13:]:
+                    rec = sm.build_lightweight_schicht_metrics_record(
+                        schicht_name=sname, delivered=["ATT-1", "ATT-2", "ATT-3"], delivered_sp="6.0", recorded_at=ts,
+                    )
+                    cf.write(json.dumps(rec) + "\n")
+
+            # Without cache_path -> only 13 shifts (temp-dir isolation verified)
+            agg_only_pm = method_scorecard.aggregate_process_metrics(pm_path, dt.date(2026, 12, 21), dt.date(2026, 12, 27))
+            self.assertEqual(agg_only_pm["schichten_completed"], 13)
+            self.assertEqual(agg_only_pm["cache_merged_schichten"], 0)
+
+            # With cache_path -> all 21 shifts, duplicate ignored, MAN.3.BP8 timebox counted
+            agg_full = method_scorecard.aggregate_process_metrics(
+                pm_path, dt.date(2026, 12, 21), dt.date(2026, 12, 27), cache_path=cache_path,
+            )
+            self.assertEqual(agg_full["schichten_completed"], 21)
+            self.assertEqual(agg_full["cache_merged_schichten"], 8)
+            self.assertEqual(agg_full["throughput"]["completed_tickets"], 13 * 5 + 8 * 3)
+            self.assertEqual(agg_full["throughput"]["completed_story_points"], 13 * 10.0 + 8 * 6.0)
+            self.assertEqual(agg_full["throughput"]["estimated_schicht_wall_hours_total"], 168.0)
+            self.assertEqual(agg_full["timebox_summary"]["evaluated_schichten"], 21)
+            self.assertEqual(agg_full["timebox_summary"]["deviations"], 7)  # all 7 02_Spät at +50m
+            self.assertEqual(agg_full["timebox_summary"]["within_timebox"], 14)
+
 
 if __name__ == "__main__":
     unittest.main()

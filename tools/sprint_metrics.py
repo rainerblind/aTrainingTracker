@@ -70,6 +70,8 @@ FINAL_REVIEW_ESCALATED_RE = re.compile(
 )
 
 DEFAULT_METRICS_PATH = "docs/engineering/metrics/process_metrics.jsonl"
+SCHICHT_METRICS_CACHE_ENV_VAR = "ATT_SCHICHT_METRICS_CACHE"
+DEFAULT_SCHICHT_METRICS_CACHE_FILENAME = "schicht_metrics_cache.jsonl"
 ACTIVE_PROCESS_VERSION = "aaa-v2"
 MIN_SPC_SUBTASK_SAMPLE = 8
 MAN3_BP8_TIMEBOX_THRESHOLD_MINUTES = 30.0
@@ -2035,6 +2037,111 @@ def load_historical_metrics(filepath=DEFAULT_METRICS_PATH, repo_root=None):
                 )
                 continue
     return records
+
+
+def get_default_schicht_metrics_cache_path():
+    """Returns host-local cache path for zero-commit post-ATT-10664 per-Schicht telemetry."""
+    return os.path.join(os.path.expanduser("~"), ".cache", "att_schicht_apks", DEFAULT_SCHICHT_METRICS_CACHE_FILENAME)
+
+
+def resolve_schicht_metrics_cache_path(cache_path=None):
+    """Resolves (path, is_explicit) for host-local per-Schicht telemetry cache."""
+    if cache_path and str(cache_path).strip():
+        return os.path.expanduser(str(cache_path).strip()), True
+    env_val = (os.environ.get(SCHICHT_METRICS_CACHE_ENV_VAR) or "").strip()
+    if env_val:
+        return os.path.expanduser(env_val), True
+    return get_default_schicht_metrics_cache_path(), False
+
+
+def build_lightweight_schicht_metrics_record(
+    schicht_name,
+    delivered=None,
+    delivered_sp=None,
+    wip=None,
+    develop_sha="",
+    tier2_mode="merge-safety",
+    tier2_status="PASS",
+    archived_453=0,
+    sprint_id=None,
+    recorded_at=None,
+):
+    """ATT-11007 / REQ-PRO-197.1: Builds lightweight process_metrics-compatible Schicht telemetry record."""
+    s_name = str(schicht_name or "").strip()
+    if not s_name:
+        raise ValueError("schicht_name cannot be empty")
+    deliv_items = [str(x).strip() for x in (delivered or []) if str(x).strip()]
+    wip_items = [str(x).strip() for x in (wip or []) if str(x).strip()]
+    completed_tickets = len(deliv_items)
+    total_tickets = completed_tickets + len(wip_items)
+    try:
+        completed_sp = round(float(delivered_sp), 1) if delivered_sp is not None and str(delivered_sp).strip() != "" else 0.0
+    except (TypeError, ValueError):
+        completed_sp = 0.0
+
+    if isinstance(recorded_at, datetime.datetime):
+        recorded_utc = (
+            recorded_at.replace(tzinfo=datetime.timezone.utc)
+            if recorded_at.tzinfo is None
+            else recorded_at.astimezone(datetime.timezone.utc)
+        )
+    elif recorded_at:
+        recorded_utc = _parse_iso_datetime(str(recorded_at)) or datetime.datetime.now(datetime.timezone.utc)
+    else:
+        recorded_utc = datetime.datetime.now(datetime.timezone.utc)
+
+    record = {
+        "process_version": ACTIVE_PROCESS_VERSION,
+        "telemetry_mode": "lightweight_handoff",
+        "sprint_id": int(sprint_id) if sprint_id is not None and str(sprint_id).isdigit() else sprint_id,
+        "sprint_name": s_name,
+        "recorded_at": recorded_utc.isoformat(),
+        "throughput": {
+            "total_tickets": total_tickets,
+            "completed_tickets": completed_tickets,
+            "completion_rate_percent": round(100.0 * completed_tickets / total_tickets, 1) if total_tickets > 0 else 0.0,
+            "total_story_points": completed_sp,
+            "completed_story_points": completed_sp,
+        },
+        "quality_gates": {"gates": {}},
+        "handoff_meta": {
+            "develop_sha": str(develop_sha or "").strip()[:12],
+            "tier2_mode": str(tier2_mode or "merge-safety").strip(),
+            "tier2_status": str(tier2_status or "PASS").strip(),
+            "archived_453": int(archived_453 or 0),
+            "delivered_keys": deliv_items,
+        },
+    }
+    schedule_tb = evaluate_schicht_timebox(s_name, recorded_at=recorded_utc)
+    if schedule_tb is not None:
+        record["schedule_timebox"] = schedule_tb
+    return record
+
+
+def record_lightweight_schicht_metrics(record, cache_path=None):
+    """ATT-11007 / REQ-PRO-197.1: Atomically upserts lightweight Schicht telemetry into host-local JSONL cache."""
+    resolved_path, _ = resolve_schicht_metrics_cache_path(cache_path)
+    target = Path(resolved_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    entries = _read_jsonl_entries_preserving_corrupt(target)
+    s_name_key = str(record.get("sprint_name") or "").strip().lower()
+    updated = False
+    for idx, (is_valid, item) in enumerate(entries):
+        if is_valid and str(item.get("sprint_name") or "").strip().lower() == s_name_key:
+            entries[idx] = (True, record)
+            updated = True
+            break
+    if not updated:
+        entries.append((True, record))
+    serialized = [json.dumps(item, sort_keys=True) if is_valid else item for is_valid, item in entries]
+    _atomic_write_jsonl(target, serialized)
+    return str(target), record
+
+
+def load_schicht_metrics_cache(cache_path=None):
+    """Loads valid lightweight Schicht telemetry records from host-local JSONL cache."""
+    resolved_path, _ = resolve_schicht_metrics_cache_path(cache_path)
+    return load_historical_metrics(filepath=resolved_path, repo_root=None)
 
 
 def refresh_human_acceptance_rates(

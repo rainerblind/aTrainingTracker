@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.18  
+**Version**: 1.0.20  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 10
+**Total Tests**: 11
 
 ---
 
@@ -200,6 +200,24 @@
 
 ---
 
+### TST-PRO-197: **Post-`ATT-10664` Lightweight `Schicht` Telemetry, `2026-KW52` Backfill & Automated Monday Weekly Closeout Verification Suite (`ATT-11007`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-197` (`REQ-PRO-197.1`, `REQ-PRO-197.2`, `REQ-PRO-197.3`)
+- **Component**: `tools/test_sprint_metrics.py`, `tools/test_method_scorecard.py`, `tools/test_jira_util.py`, `tools/test_baseline_manager.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`
+- **Jira**: `ATT-11007`
+- **Test Description**:
+  1. *Zero-Commit Lightweight `Schicht` Cache Capture, Deduplicating Scorecard Merge & `completeDate`-Anchored Backfill (`TST-PRO-197.1`, `tools/test_sprint_metrics.py`, `tools/test_method_scorecard.py`, `tools/test_jira_util.py`)*:
+     • Using synthetic tempdirs and mocked Jira responses (`Rule 8.10.3`), assert `post_schicht_handoff()` writes a lightweight `throughput` + `MAN.3.BP8` `schedule_timebox` JSONL record to explicit `metrics_cache_path` (without mutating git or host defaults), `aggregate_process_metrics()` merges non-duplicate in-window cache shifts across all 21 weekly Schichten while letting `process_metrics.jsonl` take precedence and aggregating `timebox_summary`, and `backfill_week_process_metrics()` backfills missing closed ISO-week shifts anchored on Jira `completeDate` without duplicating already-recorded shifts. Tag `@tst("TST-PRO-197.1")`.
+  2. *`2026-KW52` 21-`Schicht` Completeness & `--check-metrics` Verification (`TST-PRO-197.2`, `tools/test_method_scorecard.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify synthetic 21-shift weekly aggregation completeness (13 full + 8 post-cutover shifts = 21 Schichten, `168.0` wall hours, exact ticket/SP/timebox totals) in `tools/test_method_scorecard.py` and confirm live `docs/engineering/metrics/process_metrics.jsonl` contains all 21 authentic `2026-KW52` shifts (`603..610` backfilled) and passes `verify_requirement_governance.py --check-metrics`. Tag `@tst("TST-PRO-197.2")`.
+  3. *Composite `baseline_manager.py weekly-closeout` Orchestration, Idempotency & Skill Verification (`TST-PRO-197.3`, `tools/test_baseline_manager.py`, `tools/verify_skills.py`)*:
+     • Using an isolated temp git repository and injected synthetic step seams (`Rule 8.10.3`), assert `run_weekly_closeout()` / `weekly-closeout` executes metrics backfill, `qa-audit --weekly`, `method_scorecard` rollup, and immutable `weekly/<YYYY-KWww>` annotated tag + `docs/releases/weekly_<YYYY-KWww>/manifest.md` creation in order, supports `--dry-run` with zero mutations, handles idempotent re-runs cleanly without overwriting existing annotated tags, fails closed when a required step fails, and keeps `verify_skills.py` passing (`13/13`). Tag `@tst("TST-PRO-197.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -223,3 +241,5 @@
 | `1.0.16` | 2027-01-01 | Lane 1 Author (`ATT-10197`, `--as agent1`) | `ATT-10197` | Added and promoted `[Verified]` `TST-ARC-015` (`TST-ARC-015.1`–`.4`, symmetric with `REQ-ARC-015` in `req_process_stability_part3.md` `v1.0.188`) verifying `exporter/`/`cloud/`/`onlinecommunities/` upward `ui.*` decoupling, `§2.5` `WorkoutRepository` routing, dead Strava/`BaseExporter` island excision, `10`-entry slice PMD baseline clearance (`47 -> 37`), `MetricItem` label wrapping (`RadarTrafficSummaryCardTest`), and live `emulator-5554` smoke. |
 | `1.0.17` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Added `[Planned]` `TST-PRO-196` (`TST-PRO-196.1`–`.3`, symmetric with `REQ-PRO-196` in `req_process_stability_part3.md` `v1.0.188`) covering Kover 0.9.11 isolated `copyVariant` Gradle contract, all `CRITICAL_SUBSYSTEMS` & subpackage XML aggregation, and fail-closed unmatched critical floor / documented exemption verification. |
 | `1.0.18` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Promoted `TST-PRO-196` (`TST-PRO-196.1`–`.3`, symmetric with `REQ-PRO-196` `v1.0.189`) to `[Verified]` after `ReleaseCiAndLintConfigContractTest` (`42/42` PASS), live `:app:koverXmlReportDebug` (`140` `<package>` nodes / `11/11` `CRITICAL_SUBSYSTEMS` `matched=True`), `tools/test_generate_test_evidence.py` (`35/35` PASS), and `tools/test_*.py` (`1,064/1,064` PASS). |
+| `1.0.19` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Added `[Planned]` `TST-PRO-197` (`TST-PRO-197.1`–`.3`, symmetric with `REQ-PRO-197` in `req_process_stability_part3.md` `v1.0.191`) covering synthetic-fixture post-`ATT-10664` lightweight `Schicht` cache capture & `completeDate` backfill, 21-`Schicht` weekly scorecard completeness, and composite `baseline_manager.py weekly-closeout` orchestration. |
+| `1.0.20` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Promoted `TST-PRO-197` (`TST-PRO-197.1`–`.3`, symmetric with `REQ-PRO-197` `v1.0.192`) to `[Verified]` after full `tools/test_*.py` PASS, live `2026-KW52` `21/21` backfill (`--check-metrics` PASS), `verify_skills.py` (`13/13` PASS), and `auto_gate.py --write-bundle`. |

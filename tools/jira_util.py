@@ -1397,6 +1397,7 @@ from _jira.metrics_and_evidence import (
     _check_git_repo_head_state,
     _load_sibling_baseline_manager,
     _load_sibling_generate_test_evidence,
+    backfill_week_process_metrics,
     cmd_sprint_metrics,
     collect_sprint_metrics_for_id,
     export_gates,

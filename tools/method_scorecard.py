@@ -266,9 +266,10 @@ def collect_git_metrics(repo_root, ref, start_date, end_date):
     return parse_git_numstat_output(out)
 
 
-def aggregate_process_metrics(jsonl_path, start_date, end_date, process_version=None):
-    """Aggregate Schicht records from process_metrics.jsonl falling inside [start_date, end_date]."""
+def aggregate_process_metrics(jsonl_path, start_date, end_date, process_version=None, cache_path=None):
+    """Aggregate Schicht records from process_metrics.jsonl (plus non-duplicate post-ATT-10664 cache rows) in [start_date, end_date]."""
     records = []
+    seen_sprint_names = set()
     if os.path.isfile(jsonl_path):
         with open(jsonl_path, "r", encoding="utf-8") as f:
             for lineno, line in enumerate(f, 1):
@@ -291,6 +292,51 @@ def aggregate_process_metrics(jsonl_path, start_date, end_date, process_version=
                 rec_date = dt.date.fromisoformat(m.group(1))
                 if start_date <= rec_date <= end_date:
                     records.append(rec)
+                    seen_sprint_names.add(str(rec.get("sprint_name") or "").strip().lower())
+
+    eff_cache_path = None
+    if cache_path and str(cache_path).strip():
+        eff_cache_path = os.path.expanduser(str(cache_path).strip())
+    else:
+        env_cache = (os.environ.get("ATT_SCHICHT_METRICS_CACHE") or "").strip()
+        if env_cache:
+            eff_cache_path = os.path.expanduser(env_cache)
+        elif jsonl_path and os.path.realpath(jsonl_path) == os.path.realpath(DEFAULT_PROCESS_METRICS_PATH):
+            try:
+                import sprint_metrics as _sm
+                eff_cache_path = _sm.get_default_schicht_metrics_cache_path()
+            except Exception:
+                eff_cache_path = None
+
+    cache_merged_schichten = 0
+    if eff_cache_path and os.path.isfile(eff_cache_path):
+        with open(eff_cache_path, "r", encoding="utf-8") as cf:
+            for lineno, line in enumerate(cf, 1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    print(
+                        f"Warning: Skipping malformed JSONL line {lineno} in {eff_cache_path} ({exc}).",
+                        file=sys.stderr,
+                    )
+                    continue
+                if process_version and rec.get("process_version") != process_version:
+                    continue
+                sname_raw = str(rec.get("sprint_name") or "").strip()
+                sname_key = sname_raw.lower()
+                if not sname_key or sname_key in seen_sprint_names:
+                    continue
+                m = SPRINT_DATE_RE.match(sname_raw)
+                if not m:
+                    continue
+                rec_date = dt.date.fromisoformat(m.group(1))
+                if start_date <= rec_date <= end_date:
+                    records.append(rec)
+                    seen_sprint_names.add(sname_key)
+                    cache_merged_schichten += 1
 
     g15_total = 0
     g15_rev = 0
@@ -301,6 +347,11 @@ def aggregate_process_metrics(jsonl_path, start_date, end_date, process_version=
     completed_tickets = 0
     completed_sp = 0.0
     wall_hours = 0.0
+    tb_evaluated = 0
+    tb_within = 0
+    tb_deviations = 0
+    tb_max_overrun = None
+    tb_deviation_schichten = []
 
     for rec in records:
         sname = str(rec.get("sprint_name", ""))
@@ -312,6 +363,19 @@ def aggregate_process_metrics(jsonl_path, start_date, end_date, process_version=
         tp = rec.get("throughput") or {}
         completed_tickets += int(tp.get("completed_tickets", 0) or 0)
         completed_sp += float(tp.get("completed_story_points", 0.0) or 0.0)
+
+        tb = rec.get("schedule_timebox")
+        if isinstance(tb, dict) and tb.get("status"):
+            tb_evaluated += 1
+            if tb.get("is_overrun") or str(tb.get("status")).upper() == "DEVIATION":
+                tb_deviations += 1
+                if sname:
+                    tb_deviation_schichten.append(sname)
+            else:
+                tb_within += 1
+            ovr = tb.get("overrun_minutes")
+            if isinstance(ovr, (int, float)) and (tb_max_overrun is None or float(ovr) > tb_max_overrun):
+                tb_max_overrun = round(float(ovr), 1)
 
         gates = (rec.get("quality_gates") or {}).get("gates") or {}
         for gk in ("gate_1", "gate_2", "gate_3", "gate_4", "gate_5"):
@@ -340,6 +404,15 @@ def aggregate_process_metrics(jsonl_path, start_date, end_date, process_version=
 
     return {
         "schichten_completed": len(records),
+        "cache_merged_schichten": cache_merged_schichten,
+        "timebox_summary": {
+            "standard": "MAN.3.BP8",
+            "evaluated_schichten": tb_evaluated,
+            "within_timebox": tb_within,
+            "deviations": tb_deviations,
+            "max_overrun_minutes": tb_max_overrun,
+            "deviation_schichten": sorted(tb_deviation_schichten),
+        },
         "gates_1_to_5": {
             "total_subtasks_evaluated": g15_total,
             "revisions": g15_rev,
@@ -1598,6 +1671,7 @@ def compute_scorecard(
     role="coordinator",
     filter_process_version=False,
     today=None,
+    metrics_cache_path=None,
 ):
     week_label, start_date, end_date = parse_iso_week(iso_week)
     git_stats = collect_git_metrics(repo_root, ref, start_date, end_date)
@@ -1606,6 +1680,7 @@ def compute_scorecard(
         start_date,
         end_date,
         process_version=process_version if filter_process_version else None,
+        cache_path=metrics_cache_path,
     )
     po_minutes = po_minutes_override if po_minutes_override is not None else read_po_minutes(po_sessions_path, week_label)
     flake_summary = summarize_flake_register(
@@ -1884,6 +1959,9 @@ def compute_scorecard(
         "stage_6_cold_review": stage6_cold_review,
         "independent_stage6_rate": jira_stats.get("independent_stage6_rate"),
         "stage6_by_reviewer_model": jira_stats.get("stage6_by_reviewer_model"),
+        "schichten_completed": pm_stats["schichten_completed"],
+        "cache_merged_schichten": pm_stats.get("cache_merged_schichten", 0),
+        "schedule_timebox": pm_stats.get("timebox_summary"),
         "throughput": pm_stats["throughput"],
         "escapes": {
             "process_escape_bugs_count": jira_stats["process_escape_bugs_count"],
