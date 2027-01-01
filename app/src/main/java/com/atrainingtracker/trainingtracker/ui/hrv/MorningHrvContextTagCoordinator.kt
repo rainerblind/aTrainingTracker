@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.hrv
 
 import android.util.Log
 import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
+import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.repositories.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
@@ -358,7 +359,9 @@ internal class MorningHrvContextTagCoordinator(
             entries: List<HrvReadinessEntry>,
             todayDateIso: String
         ): PriorHealthCarryOver {
-            val priorEntries = entries.filter { it.dateIso < todayDateIso }
+            val priorEntries = entries.filter {
+                it.dateIso < todayDateIso && it.posture != HrvPosture.OVERNIGHT_WEARABLE
+            }
             val latestPriorDate = priorEntries.maxOfOrNull { it.dateIso }
                 ?: return PriorHealthCarryOver()
 

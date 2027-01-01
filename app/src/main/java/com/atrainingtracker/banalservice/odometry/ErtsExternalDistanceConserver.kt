@@ -37,12 +37,15 @@ internal object ErtsExternalDistanceConserver {
     private const val MAX_DISMOUNT_ACC_M = 50.0; private const val COLD_START_MAX_MS = 30_000L
     private const val COLD_START_MAX_SPREAD_M = 4.0; private const val COLD_START_MIN_DOPPLER_M = 6.0
     private const val COLD_START_SPREAD_FACTOR = 2.5; private const val COLD_START_MIN_FIXES = 2
+    internal const val OPEN_SKY_TRAJECTORY_GUARD_MAX_ACC_M = 10.0
+    private const val MIN_TRAJECTORY_GUARD_SPAN_M = 100.0
+    private const val MAX_FOOTPOD_TRAJECTORY_DIVERGENCE_RATIO = 0.008
     private const val COLD_START_MAX_ACC_M = 25.0; private const val MOVING_EXT_SPEED_MPS = 0.05
 
     internal data class ExternalConservationInputs(
         val wheelActive: BooleanArray, val wheelStopped: BooleanArray, val wheelIsolatedSpike: BooleanArray,
         val wheelDistancesM: DoubleArray?, val footPodActive: BooleanArray, val footPodStopped: BooleanArray,
-        val footPodDistancesM: DoubleArray?
+        val footPodDistancesM: DoubleArray?, val openSkyAnchored: BooleanArray? = null
     )
 
     /** Conserves post-RTS speeds across wheel/foot-pod moving runs (`REQ-FIL-095.2`). */
@@ -92,10 +95,15 @@ internal object ErtsExternalDistanceConserver {
     }
 
     private fun isEligibleFootPodStep(inputs: ExternalConservationInputs, k: Int, dtSec: Double): Boolean {
-        val dist = inputs.footPodDistancesM ?: return false
         val currOk = !flagAt(inputs.wheelActive, k) && flagAt(inputs.footPodActive, k)
         val prevOk = flagAt(inputs.footPodActive, k - 1) || flagAt(inputs.footPodStopped, k - 1)
-        return currOk && prevOk && isValidStepDelta(dist, k, MAX_FOOTPOD_STEP_MPS * dtSec)
+        if (!currOk || !prevOk) return false
+        val dist = inputs.footPodDistancesM
+        return if (dist != null) {
+            isValidStepDelta(dist, k, MAX_FOOTPOD_STEP_MPS * dtSec)
+        } else {
+            flagAt(inputs.openSkyAnchored, k) && flagAt(inputs.openSkyAnchored, k - 1)
+        }
     }
 
     @Suppress("LongParameterList")
@@ -104,18 +112,97 @@ internal object ErtsExternalDistanceConserver {
         inputs: ExternalConservationInputs, smoothedStates: Array<DoubleArray>,
         source: Int, startK: Int, endK: Int
     ) {
-        val hwDist = if (source == SOURCE_WHEEL) inputs.wheelDistancesM else inputs.footPodDistancesM
-        if (hwDist == null) return
+        if (source == SOURCE_FOOTPOD) {
+            scaleFootPodConservedRun(snapshots, inputs, smoothedStates, startK, endK)
+            return
+        }
+        val hwDist = inputs.wheelDistancesM ?: return
         var hwDelta = 0.0; var rtsDelta = 0.0
         for (k in startK..endK) {
             hwDelta += hwDist[k] - hwDist[k - 1]
             val spd = smoothedStates[k][SPEED_IDX]
             if (spd.isFinite() && spd > 0.0) rtsDelta += spd * stepDtSec(snapshots, k)
         }
-        if (source == SOURCE_WHEEL) {
-            hwDelta += computeWheelStopResidual(snapshots, discontinuityMask, pauseGapMask, inputs, hwDist, endK)
-        }
+        hwDelta += computeWheelStopResidual(snapshots, discontinuityMask, pauseGapMask, inputs, hwDist, endK)
         applyConservationRatio(smoothedStates, startK, endK, hwDelta, rtsDelta)
+    }
+
+    @Suppress("CyclomaticComplexMethod")
+    private fun scaleFootPodConservedRun(
+        snapshots: List<OdometrySnapshot>,
+        inputs: ExternalConservationInputs,
+        smoothedStates: Array<DoubleArray>,
+        startK: Int,
+        endK: Int
+    ) {
+        val hwDist = inputs.footPodDistancesM
+        var hwOpenSky = 0.0
+        var rtsOpenSky = 0.0
+        var trajOpenSky = 0.0
+        var hwUnanchored = 0.0
+        var rtsUnanchored = 0.0
+        for (k in startK..endK) {
+            val openSkyStep = flagAt(inputs.openSkyAnchored, k) && flagAt(inputs.openSkyAnchored, k - 1)
+            val hwStep = if (hwDist != null) hwDist[k] - hwDist[k - 1] else 0.0
+            val spd = smoothedStates[k][SPEED_IDX]
+            val rtsStep = if (spd.isFinite() && spd > 0.0) spd * stepDtSec(snapshots, k) else 0.0
+            if (openSkyStep) {
+                hwOpenSky += hwStep
+                rtsOpenSky += rtsStep
+                trajOpenSky += hypot(
+                    smoothedStates[k][0] - smoothedStates[k - 1][0],
+                    smoothedStates[k][1] - smoothedStates[k - 1][1]
+                )
+            } else {
+                hwUnanchored += hwStep
+                rtsUnanchored += rtsStep
+            }
+        }
+        val hwTotal = hwOpenSky + hwUnanchored
+        val rtsTotal = rtsOpenSky + rtsUnanchored
+        if (trajOpenSky < MIN_TRAJECTORY_GUARD_SPAN_M) {
+            if (hwDist != null) applyConservationRatio(smoothedStates, startK, endK, hwTotal, rtsTotal)
+            return
+        }
+        val desiredOpenSky = if (hwDist != null) hwOpenSky else rtsOpenSky
+        val lo = trajOpenSky * (1.0 - MAX_FOOTPOD_TRAJECTORY_DIVERGENCE_RATIO)
+        val hi = trajOpenSky * (1.0 + MAX_FOOTPOD_TRAJECTORY_DIVERGENCE_RATIO)
+        if (desiredOpenSky in lo..hi) {
+            if (hwDist != null) applyConservationRatio(smoothedStates, startK, endK, hwTotal, rtsTotal)
+            return
+        }
+        val clampedOpenSky = desiredOpenSky.coerceIn(lo, hi)
+        applyPartitionedConservation(
+            smoothedStates, inputs.openSkyAnchored, startK, endK, true, clampedOpenSky, rtsOpenSky
+        )
+        if (hwDist != null) {
+            applyPartitionedConservation(
+                smoothedStates, inputs.openSkyAnchored, startK, endK, false, hwUnanchored, rtsUnanchored
+            )
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun applyPartitionedConservation(
+        smoothedStates: Array<DoubleArray>,
+        openSkyAnchored: BooleanArray?,
+        startK: Int,
+        endK: Int,
+        targetOpenSky: Boolean,
+        targetDelta: Double,
+        rtsDelta: Double
+    ) {
+        if (targetDelta < MIN_CONSERVED_RUN_M || rtsDelta <= MIN_RTS_DELTA_M) return
+        val ratio = targetDelta / rtsDelta
+        val valid = ratio.isFinite() && ratio in MIN_RATIO..MAX_RATIO
+        if (!valid || abs(1.0 - ratio) <= DEADBAND_RATIO) return
+        for (k in startK..endK) {
+            val isOpenSky = flagAt(openSkyAnchored, k) && flagAt(openSkyAnchored, k - 1)
+            if (isOpenSky == targetOpenSky) {
+                val base = smoothedStates[k][SPEED_IDX].takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+                smoothedStates[k][SPEED_IDX] = (base * ratio).coerceIn(0.0, MAX_SPEED_MPS)
+            }
+        }
     }
 
     private fun applyConservationRatio(

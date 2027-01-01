@@ -42,7 +42,8 @@ import org.robolectric.annotation.Config
 /**
  * Verifies [DeviceDataRepository.updateDevice] fresh-DB read-modify-write for BLE pedal power
  * balance scaling bits `16..17`, `_allDevices` cache coherence preserving concurrent `0x2A65`
- * hardware bits `0..15`, and package-scoped broadcast dispatch (`REQ-CON-084.3`, `TST-CON-085.3`).
+ * hardware bits `0..15`, package-scoped broadcast dispatch, and downward-safe cache sync from
+ * [BikePowerSensorsHelper.notifyPowerBalanceScalePersisted] (`REQ-CON-084.3`, `TST-CON-085.3`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -83,13 +84,19 @@ class DeviceDataRepositoryPowerBalanceScaleTest {
             85,
             true
         )
-        val initialFlags = BikePowerSensorsHelper.addPowerBalanceFlag(0)
+        val initialFlags = BikePowerSensorsHelper.withPowerBalanceScaleMode(
+            BikePowerSensorsHelper.addPowerBalanceFlag(0),
+            BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
+        )
         db.putBikePowerSensorFlags(deviceId, initialFlags)
         repository.loadAllDevices()
 
         val snapshot = repository.getDeviceSnapshotById(deviceId)
         assertNotNull(snapshot)
-        assertEquals(BlePowerBalanceScaleMode.AUTO, snapshot!!.powerFeatures?.powerBalanceScaleMode)
+        assertEquals(
+            BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT,
+            snapshot!!.powerFeatures?.powerBalanceScaleMode
+        )
 
         // Simulate concurrent 0x2A65 feature discovery writing ATT-6077 bits 13 & 14 while EditDeviceDialog is open
         val concurrentHwFlags = BikePowerSensorsHelper.addCrankLengthAdjustmentFlag(
@@ -97,15 +104,20 @@ class DeviceDataRepositoryPowerBalanceScaleTest {
         )
         db.putBikePowerSensorFlags(deviceId, concurrentHwFlags)
 
-        // Save user scale override ONE_PERCENT from the pre-discovery UI snapshot
+        // Save user opt-out (USER_OPTED_OUT_HALF_PERCENT) from pre-discovery UI snapshot
         val edited = snapshot.copy(
-            powerFeatures = snapshot.powerFeatures!!.copy(powerBalanceScaleMode = BlePowerBalanceScaleMode.ONE_PERCENT)
+            powerFeatures = snapshot.powerFeatures!!.copy(
+                powerBalanceScaleMode = BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT
+            )
         )
         repository.updateDevice(edited)
 
-        // 1. Persisted DB flags retain concurrent bits 13 & 14 AND store ONE_PERCENT in bits 16..17
+        // 1. Persisted DB flags retain concurrent bits 13 & 14 AND store USER_OPTED_OUT_HALF_PERCENT (1) in bits 16..17
         val persistedFlags = db.getBikePowerSensorFlags(deviceId)
-        assertEquals(BlePowerBalanceScaleMode.ONE_PERCENT, BikePowerSensorsHelper.getPowerBalanceScaleMode(persistedFlags))
+        assertEquals(
+            BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT,
+            BikePowerSensorsHelper.getPowerBalanceScaleMode(persistedFlags)
+        )
         assertTrue(BikePowerSensorsHelper.isPowerBalanceSupported(persistedFlags))
         assertTrue(BikePowerSensorsHelper.isOffsetCompensationSupported(persistedFlags))
         assertTrue(BikePowerSensorsHelper.isCrankLengthAdjustmentSupported(persistedFlags))
@@ -113,7 +125,7 @@ class DeviceDataRepositoryPowerBalanceScaleTest {
         // 2. _allDevices cache is coherent: powerFeaturesFlags AND powerFeatures reflect mergedFlags
         val cached = repository.getDeviceSnapshotById(deviceId)!!
         assertEquals(persistedFlags, cached.powerFeaturesFlags)
-        assertEquals(BlePowerBalanceScaleMode.ONE_PERCENT, cached.powerFeatures?.powerBalanceScaleMode)
+        assertEquals(BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT, cached.powerFeatures?.powerBalanceScaleMode)
         assertTrue(cached.powerFeatures?.offsetCompensationSupported == true)
         assertTrue(cached.powerFeatures?.crankLengthAdjustmentSupported == true)
 
@@ -125,8 +137,47 @@ class DeviceDataRepositoryPowerBalanceScaleTest {
         assertEquals(application.packageName, scaleBroadcast!!.`package`)
         assertEquals(deviceId, scaleBroadcast.getLongExtra(BANALService.DEVICE_ID, -1L))
         assertEquals(
-            BlePowerBalanceScaleMode.ONE_PERCENT.storageCode,
+            BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT.storageCode,
             scaleBroadcast.getIntExtra(BikePowerSensorsHelper.EXTRA_POWER_BALANCE_SCALE_MODE, -1)
+        )
+    }
+
+    @Test
+    @Tst("TST-CON-085.3")
+    fun autoPersistedScaleListener_updatesExistingCacheWithoutColdCreatingSingleton_tstCon085_3() = runBlocking {
+        val deviceId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.BIKE_POWER,
+            "AA:BB:CC:DD:EE:74",
+            "Legacy Power",
+            null,
+            90,
+            true
+        )
+        val initialFlags = BikePowerSensorsHelper.addPowerBalanceFlag(0)
+        db.putBikePowerSensorFlags(deviceId, initialFlags)
+        repository.loadAllDevices()
+
+        val autoCorrectedFlags = BikePowerSensorsHelper.withPowerBalanceScaleMode(
+            initialFlags,
+            BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
+        )
+
+        // 1. When singleton INSTANCE is null, listener is a safe no-op (zero cold-create)
+        DeviceDataRepository.resetForTesting(null)
+        BikePowerSensorsHelper.notifyPowerBalanceScalePersisted(deviceId, autoCorrectedFlags)
+        assertEquals(
+            BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT,
+            repository.getDeviceSnapshotById(deviceId)!!.powerFeatures?.powerBalanceScaleMode
+        )
+
+        // 2. When singleton INSTANCE is active, listener updates both powerFeaturesFlags and powerFeatures atomically
+        DeviceDataRepository.resetForTesting(repository)
+        BikePowerSensorsHelper.notifyPowerBalanceScalePersisted(deviceId, autoCorrectedFlags)
+        val synced = repository.getDeviceSnapshotById(deviceId)!!
+        assertEquals(autoCorrectedFlags, synced.powerFeaturesFlags)
+        assertEquals(
+            BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT,
+            synced.powerFeatures?.powerBalanceScaleMode
         )
     }
 }

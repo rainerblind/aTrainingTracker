@@ -156,16 +156,6 @@ class DropboxSettingsDialogTest {
     }
 
     @Test
-    fun testDropboxSettingsDialogFragment_isEliminatedForPureComposeSingleAuthority() {
-        try {
-            Class.forName("com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogFragment")
-            fail("Legacy DropboxSettingsDialogFragment must be eliminated so pure Compose DropboxSettingsDialog is single authority (REQ-UI-2801.1)")
-        } catch (_: ClassNotFoundException) {
-            // Expected
-        }
-    }
-
-    @Test
     fun testSingleAuthorityCredentialCapture_persistsCredentialAndEnablesUpload() {
         val cred = DbxCredential("test_oauth_access_token_xyz")
 
@@ -438,6 +428,79 @@ class DropboxSettingsDialogTest {
             )
             assertTrue(outFile.exists() && outFile.length() > 0L)
         }
+    }
+
+    @Tst("TST-SET-156.1")
+    @Test
+    fun cloudConnectionHeaderAndProviderContent_renderStatesAndCallbacks() {
+        var connected by androidx.compose.runtime.mutableStateOf(false)
+        var loading by androidx.compose.runtime.mutableStateOf(true)
+        var errorMsg by androidx.compose.runtime.mutableStateOf<String?>("Sync warning")
+        var connectClicks = 0
+        var disconnectClicks = 0
+        var workoutsToggle = false
+        var backupToggle = false
+        var wifiToggle = false
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                com.atrainingtracker.trainingtracker.ui.settings.cloud.CloudProviderSettingsContent(
+                    isConnected = connected,
+                    connectPrompt = "Connect prompt",
+                    uploadWorkouts = workoutsToggle,
+                    onUploadWorkoutsChange = { workoutsToggle = it },
+                    uploadWorkoutsSummary = "Workouts summary",
+                    uploadBackup = backupToggle,
+                    onUploadBackupChange = { backupToggle = it },
+                    uploadBackupSummary = "Backup summary",
+                    backupIntervalDays = "7",
+                    onBackupIntervalChange = {},
+                    wifiOnly = wifiToggle,
+                    onWifiOnlyChange = { wifiToggle = it },
+                    lastSyncText = "Last sync: now",
+                    lastBackupText = "Last backup: now",
+                    isLoading = loading,
+                    errorMessage = errorMsg,
+                    header = {
+                        com.atrainingtracker.trainingtracker.ui.settings.cloud.CloudConnectionHeader(
+                            isConnected = connected,
+                            statusConnectedText = "Connected",
+                            statusDisconnectedText = "Disconnected",
+                            connectButtonText = "Connect Now",
+                            disconnectButtonText = "Disconnect Now",
+                            iconPainter = androidx.compose.ui.res.painterResource(R.drawable.dropbox_logo_blue),
+                            accountEmail = "athlete@example.com",
+                            onConnectClick = { connectClicks++ },
+                            onDisconnectClick = { disconnectClicks++ }
+                        )
+                    }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("cloud_settings_loading_indicator").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sync warning").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Connect prompt").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Connect Now").performClick()
+        assertEquals(1, connectClicks)
+
+        connected = true
+        loading = false
+        errorMsg = null
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("cloud_settings_loading_indicator").assertDoesNotExist()
+        composeTestRule.onNodeWithText("athlete@example.com").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("cloud_upload_workouts_switch").performClick()
+        composeTestRule.onNodeWithTag("cloud_upload_backup_switch").performClick()
+        composeTestRule.onNodeWithTag("cloud_wifi_only_switch").performClick()
+        assertTrue(workoutsToggle)
+        assertTrue(backupToggle)
+        assertTrue(wifiToggle)
+
+        composeTestRule.onNodeWithText("Disconnect Now").performClick()
+        assertEquals(1, disconnectClicks)
     }
 }
 

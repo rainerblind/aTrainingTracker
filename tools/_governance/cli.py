@@ -125,7 +125,12 @@ def main(argv=None):
     parser.add_argument(
         "--weekly",
         action="store_true",
-        help="Automatically resolve --base-ref to the current ISO-week start commit (latest commit before Monday 00:00:00).",
+        help="Enable weekly multi-commit governance mode; resolves --base-ref to the target ISO-week start commit (with Monday <24h prior-week lookback) unless explicit --base-ref or --week is provided.",
+    )
+    parser.add_argument(
+        "--week",
+        default=None,
+        help="Target ISO week in YYYY-KWww format (e.g. 2026-KW52); resolves --base-ref to the latest commit strictly before Monday 00:00:00 of that week unless explicit --base-ref is provided.",
     )
     parser.add_argument(
         "--offline",
@@ -502,14 +507,32 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
     base_ref_explicit = args.base_ref is not None
-    if args.base_ref is None:
-        args.base_ref = "develop"
+    week_explicit = args.week is not None
+    if week_explicit:
+        try:
+            gov.parse_iso_week(args.week)
+        except ValueError as exc:
+            parser.error(str(exc))
 
-    if args.weekly:
+    if base_ref_explicit:
+        if (args.weekly or week_explicit) and not getattr(args, "coverage_json", False):
+            if week_explicit:
+                print(f"INFO: Explicit --base-ref '{args.base_ref}' takes precedence over --week '{args.week}'.")
+            else:
+                print(f"INFO: --weekly honoring explicit --base-ref '{args.base_ref}'.")
+    elif week_explicit:
+        weekly_ref, weekly_desc = gov.resolve_weekly_base_ref(repo_root=args.repo_root, week=args.week)
+        args.base_ref = weekly_ref
+        if not getattr(args, "coverage_json", False):
+            prefix = "--weekly" if args.weekly else f"--week {args.week}"
+            print(f"INFO: {prefix} resolved base-ref to {weekly_desc}.")
+    elif args.weekly:
         weekly_ref, weekly_desc = gov.resolve_weekly_base_ref(repo_root=args.repo_root)
         args.base_ref = weekly_ref
         if not getattr(args, "coverage_json", False):
             print(f"INFO: --weekly resolved base-ref to {weekly_desc}.")
+    else:
+        args.base_ref = "develop"
 
     if args.sync_indexes:
         gov.recalculate_master_index_tables()
@@ -596,7 +619,9 @@ def main(argv=None):
         _record_check(ok, diag, err_only_on_error=True)
 
     if args.check_req_quality:
-        run_all_quality = bool(args.all) or (diff_content is None and not base_ref_explicit and not args.weekly)
+        run_all_quality = bool(args.all) or (
+            diff_content is None and not base_ref_explicit and not week_explicit and not args.weekly
+        )
         ok, diag, _ = gov.verify_requirement_quality(
             repo_root=args.repo_root,
             diff_text=diff_content,

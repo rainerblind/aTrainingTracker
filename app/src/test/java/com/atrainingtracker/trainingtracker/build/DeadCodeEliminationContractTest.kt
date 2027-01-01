@@ -340,7 +340,9 @@ class DeadCodeEliminationContractTest {
         val retiredClasses = listOf(
             "com.atrainingtracker.trainingtracker.fragments.preferences.CloudUploadFragment",
             "com.atrainingtracker.trainingtracker.fragments.preferences.SearchSettingsFragment",
-            "com.atrainingtracker.trainingtracker.fragments.preferences.StravaUploadFragment"
+            "com.atrainingtracker.trainingtracker.fragments.preferences.StravaUploadFragment",
+            "com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialogFragment",
+            "com.atrainingtracker.trainingtracker.ui.settings.tuning.AdvancedTuningDialogFragment"
         )
         for (className in retiredClasses) {
             try {
@@ -369,5 +371,41 @@ class DeadCodeEliminationContractTest {
             "preference_slim.xml"
         ).sorted()
         assertEquals("res/layout must contain only the 6 active layouts (ATT-8130)", expectedActiveLayouts, actualLayouts)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-159.2")
+    fun testSettingsDeadIslandComposablesAndRetiredFormattersAreExcised() {
+        val formControlsMethods = Class.forName(
+            "com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningFormControlsKt"
+        ).declaredMethods.map { it.name }
+        assertFalse(
+            "TuningResetDefaultsButton must be removed (§1.12)",
+            formControlsMethods.any { it.startsWith("TuningResetDefaultsButton") }
+        )
+
+        val masksMethods = Class.forName(
+            "com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.WorkoutMasksAndCardsSectionKt"
+        ).declaredMethods.map { it.name }
+        assertFalse(
+            "WorkoutAftermathMatrixSection must be removed (§1.12)",
+            masksMethods.any { it.startsWith("WorkoutAftermathMatrixSection") }
+        )
+
+        val garageMethods = Class.forName(
+            "com.atrainingtracker.trainingtracker.ui.settings.supporter.GarageUpgradeNudgeDialogKt"
+        ).declaredMethods.map { it.name }
+        assertFalse(
+            "GarageDetectorDialog must be removed (§1.12)",
+            garageMethods.any { it.startsWith("GarageDetectorDialog") }
+        )
+
+        val formatterMethods = Class.forName(
+            "com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSubtitleFormatter"
+        ).declaredMethods.map { it.name }
+        assertFalse(
+            "TuningSubtitleFormatter.formatAutoPauseSubtitle must be removed once unused",
+            formatterMethods.any { it == "formatAutoPauseSubtitle" }
+        )
     }
 }

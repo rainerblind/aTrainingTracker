@@ -431,16 +431,47 @@ class ReleaseCiAndLintConfigContractTest {
                 ).containsMatchIn(appBuildContent)
         )
         assertTrue(
-            "app/build.gradle must define Critical Tracking rule (REQ-PRO-089, TST-PRO-089)",
-            Regex("""rule\("Critical Tracking"\)\s*\{[\s\S]*?packages\('com\.atrainingtracker\.trainingtracker\.tracker'\)[\s\S]*?minBound\(55\)[\s\S]*?minValue\s*=\s*45""").containsMatchIn(appBuildContent)
+            "app/build.gradle must isolate Critical Tracking in variant(\"criticalTracking\") without leaking filters into reports.filters (REQ-PRO-089, REQ-PRO-196.1, TST-PRO-089, TST-PRO-196.1)",
+            Regex("""copyVariant\("criticalTracking",\s*"playDebug"\)""").containsMatchIn(appBuildContent) &&
+                Regex("""variant\("criticalTracking"\)\s*\{[\s\S]*?packages\('com\.atrainingtracker\.trainingtracker\.tracker'\)[\s\S]*?rule\("Critical Tracking"\)\s*\{[\s\S]*?minBound\(55\)[\s\S]*?minValue\s*=\s*45""").containsMatchIn(appBuildContent)
         )
         assertTrue(
-            "app/build.gradle must define Critical Filters rule (REQ-PRO-089, TST-PRO-089)",
-            Regex("""rule\("Critical Filters"\)\s*\{[\s\S]*?packages\('com\.atrainingtracker\.banalservice\.filters'\)[\s\S]*?minBound\(70\)[\s\S]*?minValue\s*=\s*50""").containsMatchIn(appBuildContent)
+            "app/build.gradle must isolate Critical Filters in variant(\"criticalFilters\") (REQ-PRO-089, REQ-PRO-196.1, TST-PRO-089, TST-PRO-196.1)",
+            Regex("""copyVariant\("criticalFilters",\s*"playDebug"\)""").containsMatchIn(appBuildContent) &&
+                Regex("""variant\("criticalFilters"\)\s*\{[\s\S]*?packages\('com\.atrainingtracker\.banalservice\.filters'\)[\s\S]*?rule\("Critical Filters"\)\s*\{[\s\S]*?minBound\(70\)[\s\S]*?minValue\s*=\s*50""").containsMatchIn(appBuildContent)
         )
         assertTrue(
-            "app/build.gradle must define Critical Sensors & Protocols rule (REQ-PRO-089, TST-PRO-089)",
-            Regex("""rule\("Critical Sensors & Protocols"\)\s*\{[\s\S]*?packages\('com\.atrainingtracker\.banalservice\.devices',\s*'com\.atrainingtracker\.banalservice\.sensor'\)[\s\S]*?minBound\(60\)[\s\S]*?minValue\s*=\s*50""").containsMatchIn(appBuildContent)
+            "app/build.gradle must isolate Critical Sensors & Protocols in variant(\"criticalSensors\") (REQ-PRO-089, REQ-PRO-196.1, TST-PRO-089, TST-PRO-196.1)",
+            Regex("""copyVariant\("criticalSensors",\s*"playDebug"\)""").containsMatchIn(appBuildContent) &&
+                Regex("""variant\("criticalSensors"\)\s*\{[\s\S]*?packages\('com\.atrainingtracker\.banalservice\.devices',\s*'com\.atrainingtracker\.banalservice\.sensor'\)[\s\S]*?rule\("Critical Sensors & Protocols"\)\s*\{[\s\S]*?minBound\(60\)[\s\S]*?minValue\s*=\s*50""").containsMatchIn(appBuildContent)
+        )
+        val reportsVerifyIdx = appBuildContent.indexOf("rule(\"Global Coverage Floor\")")
+        assertTrue("app/build.gradle must define Global Coverage Floor rule", reportsVerifyIdx > 0)
+        val reportsBlockBeforeVariants = appBuildContent.substring(appBuildContent.indexOf("kover {"), reportsVerifyIdx)
+        assertFalse(
+            "kover.reports.filters / verify(\"Global Coverage Floor\") must not declare includes { packages(...) } that drops non-subsystem packages from reportDebug.xml (REQ-PRO-196.1, TST-PRO-196.1)",
+            reportsBlockBeforeVariants.contains("includes {") || reportsBlockBeforeVariants.contains("packages(")
+        )
+        assertTrue(
+            "koverVerifyDebug must enforce koverVerifyPlayDebug and all 3 critical variant verify tasks (REQ-PRO-196.1, TST-PRO-196.1)",
+            Regex("""tasks\.register\("koverVerifyDebug"\)\s*\{[\s\S]*?koverVerifyPlayDebug[\s\S]*?koverVerifyCriticalTracking[\s\S]*?koverVerifyCriticalFilters[\s\S]*?koverVerifyCriticalSensors""").containsMatchIn(appBuildContent)
+        )
+    }
+
+    /**
+     * Verifies Kover 0.9.11 isolation contract explicitly under TST-PRO-196.1.
+     */
+    @Tst("TST-PRO-196.1")
+    @Test
+    fun testBuildGradle_koverSubsystemFiltersDoNotLeakIntoGlobalXmlReport() {
+        val appBuildContent = findBuildGradleFile().readText()
+        val verifyStart = appBuildContent.indexOf("rule(\"Global Coverage Floor\")")
+        val variantStart = appBuildContent.indexOf("variant(\"criticalTracking\")")
+        assertTrue(verifyStart > 0 && variantStart > verifyStart)
+        val globalVerifySection = appBuildContent.substring(verifyStart, variantStart)
+        assertFalse(
+            "Global verify block must not nest filters { includes { ... } } inside KoverVerifyRule (ATT-11008)",
+            globalVerifySection.contains("filters {")
         )
     }
 

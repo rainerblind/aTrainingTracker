@@ -29,6 +29,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.testing.Tst
@@ -1597,62 +1598,76 @@ class BTLEMeasurementParsingTest {
     }
 
     /**
-     * TST-CON-085.1: End-to-end BLE 0x2A63 parsing for ZW73-59847 (1% active, 50% coasting neutral),
-     * out-of-spec > 200 rejection, null sensor guard, and once-loaded null identity caching (zero 1-Hz DB SELECT).
+     * TST-CON-085.1: End-to-end signal-driven BLE 0x2A63 auto-detection without name/manufacturer
+     * lookups, async DB flag persistence via injected Executor, coasting neutral sentinel, and
+     * out-of-spec > 200 rejection.
      */
     @Test
     @Tst("TST-CON-085.1")
-    fun testBikePower_zw73AutoScalingCoastingBoundsAndNullIdentityCache_tstCon085_1() {
+    fun testBikePower_signalDrivenAutoDetectionCoastingBoundsAndDiagnostics_tstCon085_1() {
         val db = DevicesDatabaseManager.getInstance(mockContext)
-        every { db.getDeviceName(601L) } returns "ZW73-59847"
-        every { db.getManufacturerName(601L) } returns "Sensitivus"
+        val initialFlags = BikePowerSensorsHelper.addOffsetCompensationFlag(
+            BikePowerSensorsHelper.addPowerBalanceFlag(0)
+        )
+        var storedFlags = initialFlags
+        every { db.getBikePowerSensorFlags(601L) } answers { storedFlags }
+        every { db.putBikePowerSensorFlags(601L, any()) } answers { storedFlags = secondArg<Int>() }
 
-        val zw73 = TestBikePowerDevice(mockContext, mockSensorManager, 601L, "AA:BB:CC:DD:EE:61")
-        // 1. Active pedaling: Left ref (0x0003), 210 W, raw=48 -> 48% L / 52.0% R
+        val device = TestBikePowerDevice(mockContext, mockSensorManager, 601L, "AA:BB:CC:DD:EE:61")
+        device.setBalanceDbExecutorForTesting(java.util.concurrent.Executor { it.run() })
+
+        // 1. 14 active packets (raw=48, Left ref 0x0003) remain 0.5% (76.0%); 15th latches 1% (52.0%)
         val activeBytes = byteArrayOf(0x03.toByte(), 0x00.toByte(), 0xD2.toByte(), 0x00.toByte(), 48.toByte())
-        zw73.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(activeBytes))
-        assertEquals(210, zw73.getPowerSensor().value)
-        assertEquals(52.0, zw73.getPowerBalanceSensor().value, 0.001)
+        repeat(14) {
+            device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(activeBytes))
+        }
+        assertEquals(BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT, device.getBalanceScaleModeForTesting())
+        assertEquals(76.0, device.getPowerBalanceSensor().value, 0.001)
+
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(activeBytes))
+        assertEquals(BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT, device.getBalanceScaleModeForTesting())
+        assertEquals(210, device.getPowerSensor().value)
+        assertEquals(52.0, device.getPowerBalanceSensor().value, 0.001)
+        assertEquals(
+            BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT,
+            BikePowerSensorsHelper.getPowerBalanceScaleMode(storedFlags)
+        )
+        assertTrue(
+            "Async DB persistence must preserve ATT-6077 bits 0..15",
+            BikePowerSensorsHelper.isOffsetCompensationSupported(storedFlags)
+        )
+
+        // Zero DB name/manufacturer lookups performed for signal-driven detection
+        verify(exactly = 0) { db.getDeviceName(601L) }
+        verify(exactly = 0) { db.getManufacturerName(601L) }
 
         // 2. Coasting sentinel: Left ref (0x0003), 0 W, raw=100 -> 50.0% neutral (NOT 0.0%)
         val coastBytes = byteArrayOf(0x03.toByte(), 0x00.toByte(), 0x00.toByte(), 0x00.toByte(), 100.toByte())
-        zw73.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(coastBytes))
-        assertEquals(0, zw73.getPowerSensor().value)
-        assertEquals(50.0, zw73.getPowerBalanceSensor().value, 0.001)
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(coastBytes))
+        assertEquals(0, device.getPowerSensor().value)
+        assertEquals(50.0, device.getPowerBalanceSensor().value, 0.001)
 
         // 3. Invalid raw > 200 (0xFF = 255) ignored without overwriting last valid 50.0%
         val invalidBytes = byteArrayOf(0x03.toByte(), 0x00.toByte(), 0xC8.toByte(), 0x00.toByte(), 0xFF.toByte())
-        zw73.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(invalidBytes))
-        assertEquals(50.0, zw73.getPowerBalanceSensor().value, 0.001)
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(invalidBytes))
+        assertEquals(50.0, device.getPowerBalanceSensor().value, 0.001)
 
-        // 4. Null identity caching: DB returns null for device 602 -> queried ONCE (zero 1-Hz SQLite queries)
-        every { db.getDeviceName(602L) } returns null
-        every { db.getManufacturerName(602L) } returns null
-        val unknown = TestBikePowerDevice(mockContext, mockSensorManager, 602L, "AA:BB:CC:DD:EE:62")
-        val compliantLeft = byteArrayOf(0x03.toByte(), 0x00.toByte(), 0xC8.toByte(), 0x00.toByte(), 96.toByte())
-        repeat(5) {
-            unknown.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(compliantLeft))
-        }
-        assertEquals(52.0, unknown.getPowerBalanceSensor().value, 0.001)
-        verify(exactly = 1) { db.getDeviceName(602L) }
-        verify(exactly = 1) { db.getManufacturerName(602L) }
-
-        // DIS 0x2A29 backfill via setManufacturerName refreshes cached identity immediately -> switches to 1%
-        unknown.setManufacturerName("Sensitivus")
-        unknown.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(activeBytes))
-        assertEquals(52.0, unknown.getPowerBalanceSensor().value, 0.001)
+        device.shutDown()
     }
 
     /**
-     * TST-CON-085.2: AUTO self-heal latch & disconnect reset + constructor-registered live broadcast
-     * update filtered strictly by DEVICE_ID.
+     * TST-CON-085.2: Async persistence generation fence against concurrent user Save/shutDown,
+     * cumulative >= 3-packet self-healing back to STANDARD_HALF_PERCENT with cache listener
+     * notification, and DEVICE_ID-filtered live broadcast updates.
      */
     @Test
     @Tst("TST-CON-085.2")
-    fun testBikePower_autoLatchResetAndLiveDeviceIdFilteredBroadcastUpdate_tstCon085_2() {
+    fun testBikePower_asyncAutoPersistGenerationFenceSelfHealAndLiveBroadcast_tstCon085_2() {
         val db = DevicesDatabaseManager.getInstance(mockContext)
-        every { db.getDeviceName(603L) } returns "ZW73-59847"
-        every { db.getManufacturerName(603L) } returns "Sensitivus"
+        val initialFlags = BikePowerSensorsHelper.addPowerBalanceFlag(0)
+        var storedFlags = initialFlags
+        every { db.getBikePowerSensorFlags(603L) } answers { storedFlags }
+        every { db.putBikePowerSensorFlags(603L, any()) } answers { storedFlags = secondArg<Int>() }
 
         val capturedReceivers = mutableListOf<android.content.BroadcastReceiver>()
         val capturedFlags = mutableListOf<Int>()
@@ -1660,53 +1675,96 @@ class BTLEMeasurementParsingTest {
             ContextCompat.registerReceiver(any(), capture(capturedReceivers), any(), capture(capturedFlags))
         } returns null
 
-        val zw73 = TestBikePowerDevice(mockContext, mockSensorManager, 603L, "AA:BB:CC:DD:EE:63")
+        val queuedDbTasks = mutableListOf<Runnable>()
+        val device = TestBikePowerDevice(mockContext, mockSensorManager, 603L, "AA:BB:CC:DD:EE:63")
+        device.setBalanceDbExecutorForTesting(java.util.concurrent.Executor { queuedDbTasks.add(it) })
         assertTrue("Balance scale receiver must be registered once in constructor", capturedReceivers.isNotEmpty())
         assertEquals(ContextCompat.RECEIVER_NOT_EXPORTED, capturedFlags.last())
         val scaleReceiver = capturedReceivers.last()
 
-        // 1. AUTO self-heal latch on rawBalance == 104 (> 100) with power > 0 -> 48.0% R
-        val highRaw = byteArrayOf(0x03.toByte(), 0x00.toByte(), 0xDC.toByte(), 0x00.toByte(), 104.toByte())
-        zw73.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(highRaw))
-        assertTrue(zw73.hasObservedHalfPercentBalanceEvidenceForTesting())
-        assertEquals(48.0, zw73.getPowerBalanceSensor().value, 0.001)
-
-        // Disconnect resets latch back to 1% AUTO; reconnect re-registers sensors
-        zw73.unregisterSensors()
-        assertTrue(!zw73.hasObservedHalfPercentBalanceEvidenceForTesting())
-        zw73.registerSensors()
+        // 1. Trigger 15-packet auto-detection, queuing async DB write
         val raw48 = byteArrayOf(0x03.toByte(), 0x00.toByte(), 0xDC.toByte(), 0x00.toByte(), 48.toByte())
-        zw73.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(raw48))
-        assertEquals(52.0, zw73.getPowerBalanceSensor().value, 0.001)
+        repeat(15) {
+            device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(raw48))
+        }
+        assertEquals(BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT, device.getBalanceScaleModeForTesting())
+        assertEquals(1, queuedDbTasks.size)
 
         // 2. Foreign DEVICE_ID broadcast ignored
         val foreignIntent = mockk<Intent>(relaxed = true)
         every { foreignIntent.getLongExtra(com.atrainingtracker.banalservice.BANALService.DEVICE_ID, -1L) } returns 999L
         every {
             foreignIntent.getIntExtra(
-                com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.EXTRA_POWER_BALANCE_SCALE_MODE,
+                BikePowerSensorsHelper.EXTRA_POWER_BALANCE_SCALE_MODE,
                 any()
             )
-        } returns BlePowerBalanceScaleMode.HALF_PERCENT.storageCode
+        } returns BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT.storageCode
         scaleReceiver.onReceive(mockContext, foreignIntent)
-        assertEquals(BlePowerBalanceScaleMode.AUTO, zw73.getBalanceScaleModeForTesting())
+        assertEquals(BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT, device.getBalanceScaleModeForTesting())
 
-        // 3. Matching DEVICE_ID broadcast updates active device immediately to HALF_PERCENT (raw=48 -> 76.0%)
-        val matchingIntent = mockk<Intent>(relaxed = true)
-        every { matchingIntent.getLongExtra(com.atrainingtracker.banalservice.BANALService.DEVICE_ID, -1L) } returns 603L
+        // 3. Matching DEVICE_ID user opt-out arrives BEFORE queued auto-detect DB task executes -> stale task aborts!
+        val optOutIntent = mockk<Intent>(relaxed = true)
+        every { optOutIntent.getLongExtra(com.atrainingtracker.banalservice.BANALService.DEVICE_ID, -1L) } returns 603L
         every {
-            matchingIntent.getIntExtra(
-                com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.EXTRA_POWER_BALANCE_SCALE_MODE,
+            optOutIntent.getIntExtra(
+                BikePowerSensorsHelper.EXTRA_POWER_BALANCE_SCALE_MODE,
                 any()
             )
-        } returns BlePowerBalanceScaleMode.HALF_PERCENT.storageCode
-        scaleReceiver.onReceive(mockContext, matchingIntent)
-        assertEquals(BlePowerBalanceScaleMode.HALF_PERCENT, zw73.getBalanceScaleModeForTesting())
-        zw73.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(raw48))
-        assertEquals(76.0, zw73.getPowerBalanceSensor().value, 0.001)
+        } returns BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT.storageCode
+        scaleReceiver.onReceive(mockContext, optOutIntent)
+        assertEquals(BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT, device.getBalanceScaleModeForTesting())
 
-        // 4. shutDown unregisters cleanly without throwing
-        zw73.shutDown()
+        // Drain stale queued task -> generation fence MUST prevent overwriting storedFlags
+        queuedDbTasks.removeAt(0).run()
+        assertEquals(
+            "Stale auto-detect DB write must abort after user opt-out broadcast",
+            BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT,
+            BikePowerSensorsHelper.getPowerBalanceScaleMode(storedFlags)
+        )
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(raw48))
+        assertEquals(76.0, device.getPowerBalanceSensor().value, 0.001)
+
+        // 4. Self-heal from AUTO_CORRECTED_ONE_PERCENT after 3 cumulative active raw > 100 packets
+        val persistedEvents = mutableListOf<Pair<Long, Int>>()
+        BikePowerSensorsHelper.setPowerBalanceScalePersistedListener { id, flags ->
+            persistedEvents.add(id to flags)
+        }
+        try {
+            storedFlags = BikePowerSensorsHelper.withPowerBalanceScaleMode(
+                initialFlags,
+                BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
+            )
+            device.setBalanceScaleModeForTesting(BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT)
+            device.setBalanceDbExecutorForTesting(java.util.concurrent.Executor { it.run() })
+
+            val highRaw = byteArrayOf(0x03.toByte(), 0x00.toByte(), 0xDC.toByte(), 0x00.toByte(), 104.toByte())
+            val normal98 = byteArrayOf(0x03.toByte(), 0x00.toByte(), 0xDC.toByte(), 0x00.toByte(), 98.toByte())
+            device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(highRaw))
+            device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(normal98))
+            device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(highRaw))
+            assertEquals(BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT, device.getBalanceScaleModeForTesting())
+
+            // 3rd active high packet self-heals to STANDARD_HALF_PERCENT in memory, DB, and listener
+            device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(highRaw))
+            assertEquals(BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT, device.getBalanceScaleModeForTesting())
+            assertTrue(device.hasObservedHalfPercentBalanceEvidenceForTesting())
+            assertEquals(48.0, device.getPowerBalanceSensor().value, 0.001)
+            assertEquals(
+                BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT,
+                BikePowerSensorsHelper.getPowerBalanceScaleMode(storedFlags)
+            )
+            assertEquals(1, persistedEvents.size)
+            assertEquals(603L, persistedEvents[0].first)
+            assertEquals(
+                BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT,
+                BikePowerSensorsHelper.getPowerBalanceScaleMode(persistedEvents[0].second)
+            )
+        } finally {
+            BikePowerSensorsHelper.setPowerBalanceScalePersistedListener(null)
+        }
+
+        // 5. shutDown unregisters cleanly and cancels executor without throwing
+        device.shutDown()
     }
 }
 

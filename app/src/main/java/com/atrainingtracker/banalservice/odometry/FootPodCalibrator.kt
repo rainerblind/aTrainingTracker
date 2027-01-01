@@ -52,6 +52,11 @@ class FootPodCalibrator(
         const val MIN_CONVERGENCE_UPDATES = 5; const val MIN_CONVERGENCE_DISTANCE_METERS = 400.0
         const val MAX_CONVERGENCE_VARIANCE = 5e-4; const val ONLINE_PERSIST_MIN_DELTA = 0.005
         const val MAX_STEP_DT_SEC = 5.0; const val COURSE_RATE_WINDOW_MS = 3_000L
+        const val MIN_SEGMENT_STRAIGHTNESS = 0.985
+        const val MAX_SEGMENT_HEADING_SPAN_DEG = 25.0
+        const val MAX_ABS_ACCEL_MPS2 = 0.45
+        const val STEADY_SPEED_SETTLE_MS = 3_000L
+        const val MAX_SEGMENT_SPEED_SPREAD_RATIO = 0.25
 
         private const val BEARING_HISTORY_CAPACITY = 16; private const val MIN_WINDOW_DT_SEC = 1e-6
         private const val MAX_STEP_DT_MS = 5_000L
@@ -60,6 +65,7 @@ class FootPodCalibrator(
         private const val MIN_COURSE_DELTA_DISTANCE_METERS = 1.0; private const val MIN_SLOPE_DISTANCE_METERS = 0.5
         private const val MS_PER_SECOND = 1000.0; private const val DEGREES_FULL_CIRCLE = 360.0
         private const val DEGREES_HALF_CIRCLE = 180.0
+        private const val HALF = 0.5
 
         fun clampFactor(factor: Double): Double =
             if (!factor.isFinite()) DEFAULT_CALIBRATION_FACTOR
@@ -115,6 +121,18 @@ class FootPodCalibrator(
     private var pendingRawPodDistanceMeters: Double = 0.0
     private var pendingWeightedAccSqSum: Double = 0.0
     private var pendingWeightSum: Double = 0.0
+    private var pendingHasStartPos: Boolean = false
+    private var pendingStartLat: Double = Double.NaN
+    private var pendingStartLon: Double = Double.NaN
+    private var pendingEndLat: Double = Double.NaN
+    private var pendingEndLon: Double = Double.NaN
+    private var pendingSumStep2dMeters: Double = 0.0
+    private var pendingMinUnwrappedBearingDeg: Double = Double.NaN
+    private var pendingMaxUnwrappedBearingDeg: Double = Double.NaN
+    private var pendingMinSpeedMps: Double = Double.POSITIVE_INFINITY
+    private var pendingMaxSpeedMps: Double = Double.NEGATIVE_INFINITY
+    private var prevStepSpeedMps: Double = Double.NaN
+    private var accelCooldownUntilMs: Long = Long.MIN_VALUE
     private var prevLat: Double? = null
     private var prevLon: Double? = null
     private var prevElevationMeters: Double? = null
@@ -157,6 +175,39 @@ class FootPodCalibrator(
         cadenceSpm: Double?,
         slopeFraction: Double,
         yawRateRadPerSec: Double
+    ): Boolean = processStepInternalLocked(
+        deltaDistance3dMeters = deltaDistance3dMeters,
+        deltaRawPodDistanceMeters = deltaRawPodDistanceMeters,
+        gnssAccuracyMeters = gnssAccuracyMeters,
+        speedMps = speedMps,
+        cadenceSpm = cadenceSpm,
+        slopeFraction = slopeFraction,
+        yawRateRadPerSec = yawRateRadPerSec,
+        hasTelemetryGeo = false,
+        stepStartLat = Double.NaN,
+        stepStartLon = Double.NaN,
+        stepEndLat = Double.NaN,
+        stepEndLon = Double.NaN,
+        stepDist2dMeters = 0.0,
+        stepUnwrappedBearingDeg = Double.NaN
+    )
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun processStepInternalLocked(
+        deltaDistance3dMeters: Double,
+        deltaRawPodDistanceMeters: Double,
+        gnssAccuracyMeters: Double,
+        speedMps: Double,
+        cadenceSpm: Double?,
+        slopeFraction: Double,
+        yawRateRadPerSec: Double,
+        hasTelemetryGeo: Boolean,
+        stepStartLat: Double,
+        stepStartLon: Double,
+        stepEndLat: Double,
+        stepEndLon: Double,
+        stepDist2dMeters: Double,
+        stepUnwrappedBearingDeg: Double
     ): Boolean {
         if (!recordAndCheckGatesLocked(
                 deltaDistance3dMeters, deltaRawPodDistanceMeters, gnssAccuracyMeters,
@@ -168,6 +219,33 @@ class FootPodCalibrator(
         }
         if (deltaDistance3dMeters <= 0.0 || deltaRawPodDistanceMeters <= 0.0) return false
 
+        if (hasTelemetryGeo) {
+            if (!pendingHasStartPos) {
+                pendingStartLat = stepStartLat
+                pendingStartLon = stepStartLon
+                pendingHasStartPos = true
+            }
+            pendingEndLat = stepEndLat
+            pendingEndLon = stepEndLon
+            if (stepDist2dMeters.isFinite() && stepDist2dMeters > 0.0) {
+                pendingSumStep2dMeters += stepDist2dMeters
+            }
+            if (stepUnwrappedBearingDeg.isFinite()) {
+                pendingMinUnwrappedBearingDeg = if (pendingMinUnwrappedBearingDeg.isFinite()) {
+                    minOf(pendingMinUnwrappedBearingDeg, stepUnwrappedBearingDeg)
+                } else {
+                    stepUnwrappedBearingDeg
+                }
+                pendingMaxUnwrappedBearingDeg = if (pendingMaxUnwrappedBearingDeg.isFinite()) {
+                    maxOf(pendingMaxUnwrappedBearingDeg, stepUnwrappedBearingDeg)
+                } else {
+                    stepUnwrappedBearingDeg
+                }
+            }
+        }
+        pendingMinSpeedMps = minOf(pendingMinSpeedMps, speedMps)
+        pendingMaxSpeedMps = maxOf(pendingMaxSpeedMps, speedMps)
+
         pendingDistance3dMeters += deltaDistance3dMeters
         pendingRawPodDistanceMeters += deltaRawPodDistanceMeters
         pendingWeightedAccSqSum += gnssAccuracyMeters * gnssAccuracyMeters * deltaDistance3dMeters
@@ -176,7 +254,64 @@ class FootPodCalibrator(
         if (pendingDistance3dMeters < MIN_INTERVAL_DISTANCE_METERS || pendingRawPodDistanceMeters <= 0.0) {
             return false
         }
+        if (!checkPendingWindowGatesLocked()) {
+            clearPendingSegmentLocked()
+            return false
+        }
         return applyKalmanMeasurementLocked(gnssAccuracyMeters)
+    }
+
+    @Suppress("ReturnCount")
+    private fun checkPendingWindowGatesLocked(): Boolean {
+        if (pendingHasStartPos && pendingSumStep2dMeters > 0.0) {
+            val chord2d = computeDistance2dMeters(pendingStartLat, pendingStartLon, pendingEndLat, pendingEndLon)
+            if (chord2d / pendingSumStep2dMeters < MIN_SEGMENT_STRAIGHTNESS) {
+                rejectedYaw++
+                return false
+            }
+        }
+        if (pendingMinUnwrappedBearingDeg.isFinite() && pendingMaxUnwrappedBearingDeg.isFinite()) {
+            if (pendingMaxUnwrappedBearingDeg - pendingMinUnwrappedBearingDeg > MAX_SEGMENT_HEADING_SPAN_DEG) {
+                rejectedYaw++
+                return false
+            }
+        }
+        if (pendingMinSpeedMps.isFinite() && pendingMaxSpeedMps.isFinite()) {
+            val midSpeed = HALF * (pendingMinSpeedMps + pendingMaxSpeedMps)
+            val spreadRatio = if (midSpeed > 0.0) (pendingMaxSpeedMps - pendingMinSpeedMps) / midSpeed else 0.0
+            if (spreadRatio > MAX_SEGMENT_SPEED_SPREAD_RATIO) {
+                rejectedSpeedCadence++
+                return false
+            }
+        }
+        return true
+    }
+
+    @Suppress("ReturnCount")
+    private fun checkLongitudinalAccelLocked(effSpeed: Double, dtSec: Double, timestampMs: Long): Boolean {
+        val prevSpd = prevStepSpeedMps
+        val finiteSpd = effSpeed.isFinite() && effSpeed >= 0.0
+        val accelExceeds = finiteSpd && prevSpd.isFinite() && dtSec > 0.0 &&
+            abs(effSpeed - prevSpd) / dtSec > MAX_ABS_ACCEL_MPS2
+        if (finiteSpd) {
+            prevStepSpeedMps = effSpeed
+        }
+        if (accelExceeds) {
+            accelCooldownUntilMs = if (timestampMs <= Long.MAX_VALUE - STEADY_SPEED_SETTLE_MS) {
+                timestampMs + STEADY_SPEED_SETTLE_MS
+            } else {
+                Long.MAX_VALUE
+            }
+            rejectedSpeedCadence++
+            clearPendingSegmentLocked()
+            return false
+        }
+        if (timestampMs < accelCooldownUntilMs) {
+            rejectedSpeedCadence++
+            clearPendingSegmentLocked()
+            return false
+        }
+        return true
     }
 
     @Suppress("CyclomaticComplexMethod", "LongParameterList")
@@ -249,6 +384,7 @@ class FootPodCalibrator(
         val hasPrevPodAndTime = pPod != null && pTime != null
         if (!hasPrevPos || !hasPrevPodAndTime) {
             prevBearingDeg = finiteBearing; clearBearingHistoryLocked()
+            prevStepSpeedMps = speedMps?.takeIf { it.isFinite() && it >= 0.0 } ?: Double.NaN
             val initSpeedOk = speedMps == null || (speedMps.isFinite() && speedMps >= MIN_RUNNING_SPEED_MPS)
             if (finiteBearing != null && initSpeedOk) appendAndComputeCourseYawRateLocked(timestampMs, finiteBearing)
             return false
@@ -258,6 +394,8 @@ class FootPodCalibrator(
         val badDt = !dtSec.isFinite() || dtSec <= 0.0 || dtSec > MAX_STEP_DT_SEC
         if (badDt || !deltaPod.isFinite() || deltaPod < 0.0) {
             clearPendingSegmentLocked(); clearBearingHistoryLocked(); prevBearingDeg = null
+            prevStepSpeedMps = Double.NaN
+            accelCooldownUntilMs = Long.MIN_VALUE
             return false
         }
         val dist2d = computeDistance2dMeters(pLat, pLon, lat, lon)
@@ -265,22 +403,31 @@ class FootPodCalibrator(
         if (deltaPod == 0.0) {
             if (effSpeed < MIN_RUNNING_SPEED_MPS) {
                 clearBearingHistoryLocked(); prevBearingDeg = null; clearPendingSegmentLocked()
+                prevStepSpeedMps = Double.NaN
+                accelCooldownUntilMs = Long.MIN_VALUE
             } else if (dist2d >= MIN_COURSE_DELTA_DISTANCE_METERS) {
                 val movingBearing = finiteBearing ?: computeBearingDegrees(pLat, pLon, lat, lon)
                 prevBearingDeg = movingBearing; appendAndComputeCourseYawRateLocked(timestampMs, movingBearing)
+                prevStepSpeedMps = effSpeed
             }
             return false
         }
         val courseYawRadPerSec = resolveCourseYawLocked(
             effSpeed, finiteBearing, dist2d, pLat, pLon, lat, lon, pBearing, timestampMs
         )
+        if (!checkLongitudinalAccelLocked(effSpeed, dtSec, timestampMs)) {
+            return false
+        }
         val effYaw = yawRateRadPerSec?.takeIf { it.isFinite() } ?: courseYawRadPerSec
         val curElev = elevationMeters?.takeIf { it.isFinite() }
         val dh = if (curElev != null && pElev != null) curElev - pElev else 0.0
         val dist3d = if (curElev != null && pElev != null) sqrt(dist2d * dist2d + dh * dh) else dist2d
         val slope = explicitSlopeFraction?.takeIf { it.isFinite() }
             ?: if (curElev != null && pElev != null && dist2d > MIN_SLOPE_DISTANCE_METERS) dh / dist2d else 0.0
-        return processStep(dist3d, deltaPod, gnssAccuracyMeters, effSpeed, cadenceSpm, slope, effYaw)
+        return processStepInternalLocked(
+            dist3d, deltaPod, gnssAccuracyMeters, effSpeed, cadenceSpm, slope, effYaw,
+            hasTelemetryGeo = true, pLat, pLon, lat, lon, dist2d, lastUnwrappedBearingDeg
+        )
     }
 
     @Suppress("LongParameterList")
@@ -342,6 +489,8 @@ class FootPodCalibrator(
         clearPendingSegmentLocked(); clearBearingHistoryLocked()
         prevLat = null; prevLon = null; prevElevationMeters = null
         prevRawPodDistanceMeters = null; prevBearingDeg = null; prevTimestampMs = null
+        prevStepSpeedMps = Double.NaN
+        accelCooldownUntilMs = Long.MIN_VALUE
     }
 
     @Synchronized
@@ -360,5 +509,15 @@ class FootPodCalibrator(
     private fun clearPendingSegmentLocked() {
         pendingDistance3dMeters = 0.0; pendingRawPodDistanceMeters = 0.0
         pendingWeightedAccSqSum = 0.0; pendingWeightSum = 0.0
+        pendingHasStartPos = false
+        pendingStartLat = Double.NaN
+        pendingStartLon = Double.NaN
+        pendingEndLat = Double.NaN
+        pendingEndLon = Double.NaN
+        pendingSumStep2dMeters = 0.0
+        pendingMinUnwrappedBearingDeg = Double.NaN
+        pendingMaxUnwrappedBearingDeg = Double.NaN
+        pendingMinSpeedMps = Double.POSITIVE_INFINITY
+        pendingMaxSpeedMps = Double.NEGATIVE_INFINITY
     }
 }

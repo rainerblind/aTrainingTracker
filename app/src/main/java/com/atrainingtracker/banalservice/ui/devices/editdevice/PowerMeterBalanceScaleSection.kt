@@ -18,123 +18,135 @@
 
 package com.atrainingtracker.banalservice.ui.devices.editdevice
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
-private val BALANCE_SCALE_OPTIONS = listOf(
-    Triple(BlePowerBalanceScaleMode.AUTO, R.string.bike_power__balance_scale_auto, "power_meter_balance_scale_auto"),
-    Triple(
-        BlePowerBalanceScaleMode.HALF_PERCENT,
-        R.string.bike_power__balance_scale_half_percent,
-        "power_meter_balance_scale_half"
-    ),
-    Triple(
-        BlePowerBalanceScaleMode.ONE_PERCENT,
-        R.string.bike_power__balance_scale_one_percent,
-        "power_meter_balance_scale_one"
-    )
-)
-
 /**
- * Material 3 per-device BLE pedal power balance scaling selector (`Auto` / `0.5%` / `1%`)
- * displayed strictly inside [EditDeviceDialog] for BLE power meters supporting pedal power
- * balance (`REQ-CON-084.5`, `docs/design_guidelines.md` §1.1, §1.4).
+ * Conditional explanatory Material 3 card with an opt-out toggle displayed inside
+ * [EditDeviceDialog] strictly when a BLE power meter's `1%`-resolution pedal power balance
+ * firmware quirk has been auto-detected ([BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT])
+ * or explicitly opted out ([BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT])
+ * (`REQ-CON-084.5`, `docs/design_guidelines.md` §5.1–§5.5, §5.20).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PowerMeterBalanceScaleSection(
     selectedMode: BlePowerBalanceScaleMode,
     onModeSelected: (BlePowerBalanceScaleMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    val isCorrectionEnabled = selectedMode == BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
+    Card(
         modifier = modifier
             .fillMaxWidth()
             .testTag("power_meter_balance_scale_section"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PowerMeterBalanceScaleHeader()
+            Text(
+                text = stringResource(R.string.bike_power__balance_scale_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("power_meter_balance_scale_subtitle")
+            )
+            AttFusedToggleRow(
+                title = stringResource(R.string.bike_power__balance_scale_toggle),
+                checked = isCorrectionEnabled,
+                enabled = true,
+                disabledHint = "",
+                showDisabledHint = false,
+                switchTestTag = "power_meter_balance_scale_switch",
+                onCheckedChange = { enabled ->
+                    onModeSelected(
+                        if (enabled) {
+                            BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
+                        } else {
+                            BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT
+                        }
+                    )
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PowerMeterBalanceScaleHeader() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Info,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.primary
+        )
         Text(
             text = stringResource(R.string.bike_power__balance_scale_title),
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("power_meter_balance_scale_row")
-        ) {
-            BALANCE_SCALE_OPTIONS.forEachIndexed { index, (mode, labelRes, tag) ->
-                SegmentedButton(
-                    selected = selectedMode == mode,
-                    onClick = { onModeSelected(mode) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = BALANCE_SCALE_OPTIONS.size),
-                    icon = {},
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.testTag(tag)
-                ) {
-                    Text(
-                        text = stringResource(labelRes),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-        Text(
-            text = stringResource(R.string.bike_power__balance_scale_subtitle),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("power_meter_balance_scale_subtitle")
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
         )
     }
 }
 
-@Preview(showBackground = true, name = "Balance Scale Light")
+@Preview(showBackground = true, name = "Balance Quirk Card Light (Auto-Corrected)")
 @Composable
 private fun PowerMeterBalanceScaleLightPreview() {
     ATrainingTrackerTheme(darkTheme = false) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
             PowerMeterBalanceScaleSection(
-                selectedMode = BlePowerBalanceScaleMode.AUTO,
+                selectedMode = BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT,
                 onModeSelected = {}
             )
         }
     }
 }
 
-@Preview(showBackground = true, name = "Balance Scale Dark")
+@Preview(showBackground = true, name = "Balance Quirk Card Dark (Opted Out)")
 @Composable
 private fun PowerMeterBalanceScaleDarkPreview() {
     ATrainingTrackerTheme(darkTheme = true) {
         Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.padding(16.dp)) {
             PowerMeterBalanceScaleSection(
-                selectedMode = BlePowerBalanceScaleMode.ONE_PERCENT,
+                selectedMode = BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT,
                 onModeSelected = {}
             )
         }

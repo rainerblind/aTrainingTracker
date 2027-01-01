@@ -38,13 +38,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.trainingtracker.ui.components.MetricItem
-import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 
 /**
@@ -123,28 +122,25 @@ fun RadarTrafficSummaryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                MetricItem(
-                    iconRes = null,
+                RadarMetricCell(
                     label = stringResource(R.string.radar_total_vehicles),
                     value = safeTotalVehicles.toString(),
-                    layout = MetricLayout.VERTICAL,
                     labelStyle = metricLabelStyle,
+                    valueStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
-                MetricItem(
-                    iconRes = null,
+                RadarMetricCell(
                     label = stringResource(R.string.radar_traffic_density_km),
                     value = String.format(locale, "%.1f", safeVehiclesPerKm),
-                    layout = MetricLayout.VERTICAL,
                     labelStyle = densityLabelStyle,
+                    valueStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
-                MetricItem(
-                    iconRes = null,
+                RadarMetricCell(
                     label = stringResource(R.string.radar_traffic_density_hour),
                     value = String.format(locale, "%.1f", safeVehiclesPerHour),
-                    layout = MetricLayout.VERTICAL,
                     labelStyle = densityLabelStyle,
+                    valueStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -154,30 +150,25 @@ fun RadarTrafficSummaryCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                MetricItem(
-                    iconRes = null,
+                RadarMetricCell(
                     label = stringResource(R.string.radar_max_closing_speed),
                     value = speedFormatter.format_with_units(safeMaxApproachSpeedMps),
-                    layout = MetricLayout.VERTICAL,
                     valueStyle = metricValueStyle,
                     labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
-                MetricItem(
-                    iconRes = null,
+                RadarMetricCell(
                     label = stringResource(R.string.radar_max_vehicle_speed),
                     value = speedFormatter.format_with_units(safeMaxVehicleSpeedMps),
-                    layout = MetricLayout.VERTICAL,
                     valueStyle = metricValueStyle,
                     labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
-                MetricItem(
-                    iconRes = null,
+                RadarMetricCell(
                     label = stringResource(R.string.radar_high_threat_passes),
                     value = safeHighThreatPassCount.toString(),
-                    layout = MetricLayout.VERTICAL,
                     labelStyle = metricLabelStyle,
+                    valueStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -190,12 +181,11 @@ fun RadarTrafficSummaryCard(
                 val minClearanceStr = summary.minPassingDistanceM?.takeIf { it.isFinite() && it >= 0.0 }?.let {
                     String.format(locale, "%.1f m", it)
                 } ?: "–"
-                MetricItem(
-                    iconRes = null,
+                RadarMetricCell(
                     label = stringResource(R.string.radar_min_passing_distance),
                     value = minClearanceStr,
-                    layout = MetricLayout.VERTICAL,
                     labelStyle = metricLabelStyle,
+                    valueStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
                 val closePassStr = if (safeClosePassCount > 0) {
@@ -203,23 +193,47 @@ fun RadarTrafficSummaryCard(
                 } else {
                     "0"
                 }
-                MetricItem(
-                    iconRes = null,
+                RadarMetricCell(
                     label = stringResource(R.string.radar_close_passes_count_label),
                     value = closePassStr,
-                    layout = MetricLayout.VERTICAL,
                     labelStyle = metricLabelStyle,
+                    valueStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
-                MetricItem(
-                    iconRes = null,
+                RadarMetricCell(
                     label = stringResource(R.string.radar_heavy_vehicle_share),
                     value = safeHeavyVehicleCount.toString(),
-                    layout = MetricLayout.VERTICAL,
                     labelStyle = metricLabelStyle,
+                    valueStyle = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f)
                 )
             }
         }
+    }
+}
+
+/**
+ * Multi-line label metric tile scoped to [RadarTrafficSummaryCard] so long localized radar labels
+ * wrap cleanly at 360 dp / 130% font scale without modifying shared single-line [MetricItem] callers.
+ */
+@Composable
+private fun RadarMetricCell(
+    label: String,
+    value: String,
+    labelStyle: TextStyle,
+    valueStyle: TextStyle,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = labelStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = valueStyle.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }

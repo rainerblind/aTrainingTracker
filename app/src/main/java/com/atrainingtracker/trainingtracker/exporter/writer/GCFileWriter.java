@@ -19,17 +19,14 @@
 package com.atrainingtracker.trainingtracker.exporter.writer;
 
 import android.content.Context;
-import android.database.Cursor;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
 
-import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
-import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager;
-import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager;
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo;
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository;
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository;
 import com.atrainingtracker.trainingtracker.domain.laps.LapData;
 
 import org.json.JSONArray;
@@ -92,12 +89,10 @@ public class GCFileWriter extends BaseFileWriter {
         final String FORMAT_qq = "    \"%s\":\"%s\",\n";
         final String FORMAT_q = "    \"%s\":%s,\n";
 
-        final String RIDE = "RIDE";
         final String STARTTIME = "STARTTIME";
         final String RECINTSECS = "RECINTSECS";
         final String DEVICETYPE = "DEVICETYPE";
         final String IDENTIFIER = "IDENTIFIER";
-        final String SAMPLES = "SAMPLES";
         final String TAGS = "TAGS";
         final String DATA = "Data";
         final String SPORT = "Sport";
@@ -156,7 +151,8 @@ public class GCFileWriter extends BaseFileWriter {
             bufferedWriter.write(String.format(FORMAT_q, TAGS, tags.toString()));
 
             // INTERVALS block (REQ-DAT-027)
-            List<LapData> laps = LapsDatabaseManager.getInstance(mContext).getLaps(workoutID);
+            WorkoutRepository workoutRepository = WorkoutRepository.getInstance(mContext);
+            List<LapData> laps = workoutRepository.getLaps(workoutID);
             if (laps != null && !laps.isEmpty()) {
                 JSONArray intervalsArray = new JSONArray();
                 int currentSec = 0;
@@ -178,103 +174,94 @@ public class GCFileWriter extends BaseFileWriter {
 
             bufferedWriter.write("    \"SAMPLES\":[\n");
 
-            WorkoutSamplesDatabaseManager databaseManager = WorkoutSamplesDatabaseManager.getInstance(mContext);
             final JSONException[] jsonErrorHolder = new JSONException[1];
-            databaseManager.<Void, IOException>queryAllSamples(exportInfo.getFileBaseName(), cursor -> {
+            final IOException[] ioErrorHolder = new IOException[1];
+            final boolean[] isFirstHolder = new boolean[]{true};
+            final double[] prevGeo = new double[]{0.0, 0.0};
+            workoutRepository.streamSamplesWhile(exportInfo.getFileBaseName(), sample -> {
+                if (isCancelled()) {
+                    throw new CancellationException("Export cancelled by WorkManager");
+                }
+                if (jsonErrorHolder[0] != null || ioErrorHolder[0] != null) {
+                    return false;
+                }
+                if (sample.getTimeTotalS() != null) {
+                    JSONObject sampleJson;
+                    try {
+                        sampleJson = new JSONObject();
+                        sampleJson.put(SECS, sample.getTimeTotalS());
 
-                if (cursor != null) {
-                    JSONObject sample;
-                    boolean isFirst = true;
-
-                    double latitude = 0.0;
-                    double longitude = 0.0;
-                    double latitudeOld;
-                    double longitudeOld;
-
-                    while (cursor.moveToNext()) {
-                        if (isCancelled()) {
-                            throw new CancellationException("Export cancelled by WorkManager");
+                        if (haveDistance && sample.getDistanceM() != null) {
+                            sampleJson.put(KM, round3(sample.getDistanceM() / 1000.0));
                         }
-                        if (dataValid(cursor, SensorType.TIME_TOTAL.name())) {
-                            try {
-                                sample = new JSONObject();
-
-                                sample.put(SECS, cursor.getInt(cursor.getColumnIndexOrThrow(SensorType.TIME_TOTAL.name())));
-
-                                if (haveDistance && dataValid(cursor, SensorType.DISTANCE_m.name())) {
-                                    sample.put(KM, round3(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.DISTANCE_m.name())) / 1000.0));
-                                }
-
-                                if (haveSpeed && dataValid(cursor, SensorType.SPEED_mps.name())) {
-                                    sample.put(KPH, round3(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.SPEED_mps.name())) * 3.6));
-                                }
-
-                                if (havePower && dataValid(cursor, SensorType.POWER.name())) {
-                                    sample.put(WATTS, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.POWER.name()))));
-                                }
-                                if (havePower && dataValid(cursor, SensorType.PEDAL_POWER_BALANCE.name())) {
-                                    sample.put(LRBALANCE, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.PEDAL_POWER_BALANCE.name()))));
-                                }
-                                if (havePower && dataValid(cursor, SensorType.TORQUE_EFFECTIVENESS_L.name())) {
-                                    sample.put(LTE, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.TORQUE_EFFECTIVENESS_L.name()))));
-                                }
-                                if (havePower && dataValid(cursor, SensorType.TORQUE_EFFECTIVENESS_R.name())) {
-                                    sample.put(RTE, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.TORQUE_EFFECTIVENESS_R.name()))));
-                                }
-                                if (havePower && dataValid(cursor, SensorType.PEDAL_SMOOTHNESS_L.name())) {
-                                    sample.put(LPS, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.PEDAL_SMOOTHNESS_L.name()))));
-                                }
-                                if (havePower && dataValid(cursor, SensorType.PEDAL_SMOOTHNESS_R.name())) {
-                                    sample.put(RPS, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.PEDAL_SMOOTHNESS_R.name()))));
-                                }
-
-                                if (haveHR && dataValid(cursor, SensorType.HR.name())) {
-                                    sample.put(HR, cursor.getInt(cursor.getColumnIndexOrThrow(SensorType.HR.name())));
-                                }
-
-                                if (haveCadence && dataValid(cursor, SensorType.CADENCE.name())) {
-                                    sample.put(CAD, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.CADENCE.name()))));
-                                }
-
-                                if (haveTorque && dataValid(cursor, SensorType.TORQUE.name())) {
-                                    sample.put(NM, round3(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.TORQUE.name()))));
-                                }
-
-                                if (haveAltitude && dataValid(cursor, SensorType.ALTITUDE.name())) {
-                                    sample.put(ALT, round1(cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.ALTITUDE.name()))));
-                                }
-
-                                // We do not write location data when it was an (indoor) trainer session.
-                                // Both LATITUDE and LONGITUDE are validated (REQ-DAT-027).
-                                if (!indoorTrainerSession && haveGeo
-                                        && dataValid(cursor, SensorType.LATITUDE.name())
-                                        && dataValid(cursor, SensorType.LONGITUDE.name())) {
-                                    latitudeOld = latitude;
-                                    longitudeOld = longitude;
-                                    latitude = cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.LATITUDE.name()));
-                                    longitude = cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.LONGITUDE.name()));
-                                    if (WRITE_ONLY_ON_NEW_GEO_DATA && latitude == latitudeOld && longitude == longitudeOld) {
-                                        // do nothing
-                                    } else {
-                                        sample.put(LAT, latitude);
-                                        sample.put(LON, longitude);
-                                    }
-                                }
-                            } catch (JSONException e) {
-                                jsonErrorHolder[0] = e;
-                                return null;
-                            }
-
-                            bufferedWriter.write(getSamplePrefix(isFirst) + sample.toString());
-                            isFirst = false;
-                            if (isCancelled()) {
-                                throw new CancellationException("Export cancelled by WorkManager");
+                        if (haveSpeed && sample.getSpeedMps() != null) {
+                            sampleJson.put(KPH, round3(sample.getSpeedMps() * 3.6));
+                        }
+                        if (havePower && sample.getPower() != null) {
+                            sampleJson.put(WATTS, round1(sample.getPower()));
+                        }
+                        if (havePower && sample.getPedalPowerBalance() != null) {
+                            sampleJson.put(LRBALANCE, round1(sample.getPedalPowerBalance()));
+                        }
+                        if (havePower && sample.getTorqueEffectivenessL() != null) {
+                            sampleJson.put(LTE, round1(sample.getTorqueEffectivenessL()));
+                        }
+                        if (havePower && sample.getTorqueEffectivenessR() != null) {
+                            sampleJson.put(RTE, round1(sample.getTorqueEffectivenessR()));
+                        }
+                        if (havePower && sample.getPedalSmoothnessL() != null) {
+                            sampleJson.put(LPS, round1(sample.getPedalSmoothnessL()));
+                        }
+                        if (havePower && sample.getPedalSmoothnessR() != null) {
+                            sampleJson.put(RPS, round1(sample.getPedalSmoothnessR()));
+                        }
+                        if (haveHR && sample.getHr() != null) {
+                            sampleJson.put(HR, sample.getHr());
+                        }
+                        if (haveCadence && sample.getCadence() != null) {
+                            sampleJson.put(CAD, round1(sample.getCadence()));
+                        }
+                        if (haveTorque && sample.getTorque() != null) {
+                            sampleJson.put(NM, round3(sample.getTorque()));
+                        }
+                        if (haveAltitude && sample.getAltitude() != null) {
+                            sampleJson.put(ALT, round1(sample.getAltitude()));
+                        }
+                        if (!indoorTrainerSession && haveGeo
+                                && sample.getLatitude() != null
+                                && sample.getLongitude() != null) {
+                            double latitude = sample.getLatitude();
+                            double longitude = sample.getLongitude();
+                            if (WRITE_ONLY_ON_NEW_GEO_DATA && latitude == prevGeo[0] && longitude == prevGeo[1]) {
+                                // do nothing
+                            } else {
+                                prevGeo[0] = latitude;
+                                prevGeo[1] = longitude;
+                                sampleJson.put(LAT, latitude);
+                                sampleJson.put(LON, longitude);
                             }
                         }
+                    } catch (JSONException e) {
+                        jsonErrorHolder[0] = e;
+                        return false;
+                    }
+
+                    try {
+                        bufferedWriter.write(getSamplePrefix(isFirstHolder[0]) + sampleJson.toString());
+                    } catch (IOException e) {
+                        ioErrorHolder[0] = e;
+                        return false;
+                    }
+                    isFirstHolder[0] = false;
+                    if (isCancelled()) {
+                        throw new CancellationException("Export cancelled by WorkManager");
                     }
                 }
-                return null;
+                return true;
             });
+            if (ioErrorHolder[0] != null) {
+                throw ioErrorHolder[0];
+            }
             if (jsonErrorHolder[0] != null) {
                 throw jsonErrorHolder[0];
             }

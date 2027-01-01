@@ -22,8 +22,6 @@ import static com.atrainingtracker.trainingtracker.exporter.ExportStatusChangedB
 
 import android.content.ContentValues;
 import android.content.Context;
-import android.database.Cursor;
-import android.database.sqlite.SQLiteDatabase;
 import android.util.Log;
 
 import androidx.work.Constraints;
@@ -41,20 +39,18 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
 import com.atrainingtracker.trainingtracker.TrainingApplication;
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager;
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries;
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager;
 import com.atrainingtracker.trainingtracker.exporter.uploader.DropboxUploader;
 import com.atrainingtracker.trainingtracker.exporter.uploader.GoogleDriveUploader;
 import com.atrainingtracker.trainingtracker.exporter.uploader.StravaUploader;
 import com.atrainingtracker.trainingtracker.exporter.writer.CSVFileWriter;
-import com.atrainingtracker.util.CursorUtils;
 import com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriter;
 import com.atrainingtracker.trainingtracker.exporter.writer.GCFileWriter;
 import com.atrainingtracker.trainingtracker.exporter.writer.GPXFileWriter;
 import com.atrainingtracker.trainingtracker.exporter.writer.RawSensorFileExporter;
 import com.atrainingtracker.trainingtracker.exporter.writer.TCXFileWriter;
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData;
+import com.atrainingtracker.trainingtracker.repositories.ExportableWorkoutSnapshot;
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository;
 
 import org.json.JSONException;
 
@@ -138,7 +134,7 @@ public class ExportManager {
         for (FileFormat fileFormat : FileFormat.values()) {
             for (ExportType exportType : ExportType.values()) {
                 values.clear();
-                values.put(WorkoutSummaries.FILE_BASE_NAME, fileBaseName);
+                values.put(WorkoutRepository.COLUMN_FILE_BASE_NAME, fileBaseName);
                 values.put(ExportStatusDatabaseManager.FORMAT, fileFormat.name());
                 values.put(ExportStatusDatabaseManager.TYPE, exportType.name());
                 values.put(ExportStatusDatabaseManager.EXPORT_STATUS, ExportStatus.UNWANTED.name());
@@ -211,7 +207,7 @@ public class ExportManager {
      *
      * @param workoutData
      */
-    public void exportWorkout(WorkoutData workoutData) {
+    public void exportWorkout(ExportableWorkoutSnapshot workoutData) {
         if (workoutData == null || !ExportStatusDatabaseManager.isValidFileBaseName(workoutData.getFileBaseName())) {
             Log.w(TAG, "Cannot exportWorkout for null or invalid workoutData");
             return;
@@ -299,7 +295,7 @@ public class ExportManager {
 
     /** Dispatches {@link #retryFailedExports} off the Main Thread ({@code REQ-EXP-060.1}). */
     public static void retryFailedExportsAsync(
-            @NonNull Context context, @NonNull WorkoutData workoutData,
+            @NonNull Context context, @NonNull ExportableWorkoutSnapshot workoutData,
             @Nullable ExportType exportType, @NonNull List<FileFormat> failedFormats) {
         final Context appContext = context.getApplicationContext() != null ? context.getApplicationContext() : context;
         final List<FileFormat> formatsCopy = new ArrayList<>(failedFormats);
@@ -315,7 +311,7 @@ public class ExportManager {
 
     /** Enqueues deduplicated failed-export retries scoped by {@code exportType} ({@code REQ-EXP-060.1}). */
     public void retryFailedExports(
-            @NonNull WorkoutData workoutData, @Nullable ExportType exportType, @NonNull List<FileFormat> failedFormats) {
+            @NonNull ExportableWorkoutSnapshot workoutData, @Nullable ExportType exportType, @NonNull List<FileFormat> failedFormats) {
         if (workoutData == null || !ExportStatusDatabaseManager.isValidFileBaseName(workoutData.getFileBaseName())
                 || failedFormats == null || failedFormats.isEmpty()) {
             Log.w(TAG, "Cannot retryFailedExports for invalid workoutData or empty formats");
@@ -659,7 +655,11 @@ public class ExportManager {
 
 
     /** simple helper method to get the baseFileName from a given workoutId */
+    @Nullable
     private String getFileBaseName(long workoutId) {
-        return WorkoutSummariesDatabaseManager.getInstance(mContext).getBaseFileName(workoutId);
+        if (mContext == null) {
+            return null;
+        }
+        return WorkoutRepository.getInstance(mContext).getBaseFileName(workoutId);
     }
 }

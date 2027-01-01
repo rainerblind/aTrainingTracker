@@ -877,4 +877,80 @@ class MorningHrvSleepViewModelTest {
                 childScope.cancel()
             }
         }
+
+    @Tst("TST-HRV-041")
+    @Test
+    fun testTodayOvernightWearableRow_excludedFromHydrationAndPreservesExternalSleepPrefillEchoGuard_tstHrv041_tstSet153_6() =
+        runTest(testDispatcher) {
+            // Re-wire repository with persistence observer to verify skipHealthConnectSleepExport
+            val persistedCalls = mutableListOf<Pair<HrvReadinessEntry, Boolean>>()
+            val dbManager = HrvReadinessDatabaseManager.getInstance(application)
+            hrvRepository = HrvReadinessRepository(
+                databaseManager = dbManager,
+                ioDispatcher = testDispatcher,
+                onEntryPersisted = { entry, skipSleep -> persistedCalls.add(entry to skipSleep) }
+            )
+            HrvReadinessRepository.resetForTesting(hrvRepository)
+
+            // Seed today's imported OVERNIGHT_WEARABLE Sleep-only row (rmssdMs == null, restingHrBpm == null)
+            val overnightId = hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1_764_570_000_000L,
+                    dateIso = fixedDate.toString(),
+                    timezoneId = "Europe/Berlin",
+                    restingHrBpm = null,
+                    rmssdMs = null,
+                    lnRmssd = null,
+                    posture = HrvPosture.OVERNIGHT_WEARABLE,
+                    isPrimaryForDay = true,
+                    notes = "HealthConnect:fi.polar.polarflow",
+                    sleepDurationMin = 440,
+                    sleepBedtimeMin = 23 * 60 + 10,
+                    sleepWakeMin = 6 * 60 + 30
+                )
+            )
+            persistedCalls.clear()
+
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns HealthConnectSleepSession(
+                durationMinutes = 440,
+                bedtimeMin = 23 * 60 + 10,
+                wakeTimeMin = 6 * 60 + 30,
+                sourcePackageName = "fi.polar.polarflow"
+            )
+
+            val vm = createViewModel(LocalTime.of(7, 15))
+            advanceUntilIdle()
+            vm.setWellnessTogglesForTesting(
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                sleepInputMode = SleepInputMode.BEDTIME_AND_WAKE
+            )
+            advanceUntilIdle()
+
+            // OVERNIGHT_WEARABLE must NOT bind as standalone waking wellness or clear external HC prefill flag
+            assertNull("OVERNIGHT_WEARABLE must not bind savedWellnessEntryId", vm.uiState.value.savedWellnessEntryId)
+            assertFalse("OVERNIGHT_WEARABLE must not mark isWellnessSaved=true", vm.uiState.value.isWellnessSaved)
+            assertTrue(
+                "External HC sleep prefill flag must stay true despite today's OVERNIGHT_WEARABLE row",
+                vm.uiState.value.isSleepPrefilledFromExternalHealthConnect
+            )
+
+            // Saving waking wellness without editing prefilled sleep must create a separate waking row & skip HC sleep export
+            vm.setMorningEnergy(5)
+            val savedWakingId = vm.saveStandaloneWellness()
+            advanceUntilIdle()
+
+            assertTrue(savedWakingId > 0L)
+            assertTrue("Must insert separate waking row rather than overwriting OVERNIGHT_WEARABLE", savedWakingId != overnightId)
+            val allToday = hrvRepository.getEntriesForDateIso(fixedDate.toString())
+            assertEquals(2, allToday.size)
+            val overnightAfter = hrvRepository.getEntryById(overnightId)!!
+            assertEquals(HrvPosture.OVERNIGHT_WEARABLE, overnightAfter.posture)
+            assertNull(overnightAfter.morningEnergy1To5)
+            assertEquals(1, persistedCalls.size)
+            assertEquals(HrvPosture.SUPINE, persistedCalls[0].first.posture)
+            assertTrue("Unedited external HC sleep prefill must skip SleepSessionRecord export", persistedCalls[0].second)
+            vm.onCleared()
+        }
 }

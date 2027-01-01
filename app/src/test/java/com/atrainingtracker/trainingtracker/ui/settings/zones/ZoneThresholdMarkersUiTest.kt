@@ -391,4 +391,41 @@ class ZoneThresholdMarkersUiTest {
             vm.uiState.value.fields.first { it.sensorFieldId == 101L }.zoneGaugeState!!.thresholdMarkers.map { it.label }
         )
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-137.3")
+    fun zoneDisplayConfigSection_profileSwitchToggleAndApplyToAll_tstSet137_3() {
+        var selectedProfile by mutableStateOf(com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget.HR_RUN)
+        var options by mutableStateOf(ZoneDisplayOptions())
+        var applyToAllClicks = 0
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayConfigSection(
+                    selectedProfile = selectedProfile,
+                    displayOptions = options,
+                    onUpdateDisplayOptions = { options = it },
+                    onApplyToAll = { applyToAllClicks++ },
+                    onProfileSelected = { selectedProfile = it }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // HR_RUN shows Threshold Markers toggle and omits Gauge toggle
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_threshold_markers)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_gauge)).assertDoesNotExist()
+
+        // Switch profile to HRV_DFA_A1 -> Gauge toggle appears and Threshold Markers hides
+        composeTestRule.onNodeWithText(context.getString(R.string.tab_hrv_dfa_a1)).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget.HRV_DFA_A1, selectedProfile)
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_gauge)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_threshold_markers)).assertDoesNotExist()
+
+        // Apply to All triggers callback
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_display_apply_all)).performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, applyToAllClicks)
+    }
 }

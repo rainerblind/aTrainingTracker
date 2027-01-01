@@ -43,6 +43,39 @@ public class BikePowerSensorsHelper {
     public static final String EXTRA_POWER_BALANCE_SCALE_MODE =
             "com.atrainingtracker.banalservice.POWER_BALANCE_SCALE_MODE";
 
+    /**
+     * Shared monitor serializing read-modify-write updates to `bikePowerSensorFlags` across
+     * `BTLEBikePowerDevice` (`0x2A65` feature reads & async balance auto-persistence) and
+     * `DeviceDataRepository` user Saves so bits `0..15` and `16..17` never interleave (`REQ-CON-084.3`).
+     */
+    public static final Object BIKE_POWER_SENSOR_FLAGS_LOCK = new Object();
+
+    /**
+     * Downward-safe listener notifying cache layers (e.g. `DeviceDataRepository`) when
+     * `BTLEBikePowerDevice` asynchronously persists an auto-detected or self-healed scaling mode
+     * (`REQ-CON-084.3`, zero upward `ui.*` dependency).
+     */
+    public interface PowerBalanceScalePersistedListener {
+        void onPowerBalanceScalePersisted(long deviceId, int mergedFlags);
+    }
+
+    private static volatile PowerBalanceScalePersistedListener sPowerBalanceScalePersistedListener;
+
+    public static void setPowerBalanceScalePersistedListener(@Nullable PowerBalanceScalePersistedListener listener) {
+        sPowerBalanceScalePersistedListener = listener;
+    }
+
+    public static void notifyPowerBalanceScalePersisted(long deviceId, int mergedFlags) {
+        PowerBalanceScalePersistedListener listener = sPowerBalanceScalePersistedListener;
+        if (listener != null) {
+            try {
+                listener.onPowerBalanceScalePersisted(deviceId, mergedFlags);
+            } catch (Exception ignored) {
+                // Isolate cache-listener failures from BLE/DB persistence paths.
+            }
+        }
+    }
+
     private static final int POWER_BALANCE = 1;
     private static final int WHEEL_REVOLUTION_DATA = 1 << 1;
     private static final int CRANK_REVOLUTION_DATA = 1 << 2;
@@ -214,7 +247,8 @@ public class BikePowerSensorsHelper {
      * (including hardware capability bits `0..15` such as `ATT-6077` bits `13..15`) (`REQ-CON-084.2`).
      */
     public static int withPowerBalanceScaleMode(int sensorFlags, @Nullable BlePowerBalanceScaleMode mode) {
-        BlePowerBalanceScaleMode resolved = (mode != null) ? mode : BlePowerBalanceScaleMode.AUTO;
+        BlePowerBalanceScaleMode resolved =
+                (mode != null) ? mode : BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT;
         int cleared = sensorFlags & ~POWER_BALANCE_SCALE_MASK;
         return cleared | ((resolved.getStorageCode() << POWER_BALANCE_SCALE_SHIFT) & POWER_BALANCE_SCALE_MASK);
     }

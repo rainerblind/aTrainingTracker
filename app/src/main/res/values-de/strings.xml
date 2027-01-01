@@ -262,11 +262,9 @@
     <string name="bike_power__pedal_smoothness">&#8226; Glattheit</string>
     <string name="bike_power__torque_effectiveness">&#8226; Effizienz</string>
     <string name="bike_power__torque_data">&#8226; Kraft</string>
-    <string name="bike_power__balance_scale_title">Skalierung der Leistungsbalance</string>
-    <string name="bike_power__balance_scale_subtitle" formatted="false">Auto nutzt 0,5% (BLE-Standard) und 1% für bekannte ältere Sensoren wie Team Zwatt / Sensitivus.</string>
-    <string name="bike_power__balance_scale_auto">Auto</string>
-    <string name="bike_power__balance_scale_half_percent" formatted="false">0,5%</string>
-    <string name="bike_power__balance_scale_one_percent" formatted="false">1%</string>
+    <string name="bike_power__balance_scale_title" formatted="false">1%-Balance: Firmware-Abweichung</string>
+    <string name="bike_power__balance_scale_subtitle" formatted="false">Dieser Leistungsmesser sendet die Pedalbalance in 1%-Schritten statt im BLE-Standard von 0,5% (~25% bzw. ~75% statt ~50%). Die automatische Korrektur lässt sich unten umschalten.</string>
+    <string name="bike_power__balance_scale_toggle" formatted="false">1%-Balance-Korrektur anwenden</string>
 
     <string name="slope">Steigung</string>
     <string name="slope_short">Steigung</string>

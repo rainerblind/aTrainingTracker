@@ -3521,6 +3521,288 @@ class TestAtt10279BerlinDstAndVendorImport(unittest.TestCase):
             self.assertIn("PLANNED_ABSENCE", md)
             self.assertNotIn("OPEN DEVIATION", md)
 
+    @tst("TST-PRO-197.1", "TST-PRO-197.2")
+    def test_aggregate_process_metrics_merges_post_cutover_cache_to_21_schichten(self):
+        """TST-PRO-197.1/.2 / ATT-11007: Merges 13 process_metrics.jsonl + 8 cached shifts to 21/21 Schichten & MAN.3.BP8 timebox stats."""
+        import datetime as dt
+        import sprint_metrics as sm
+
+        slots = [
+            ("01_Früh", "14:15:00Z", 10.0),
+            ("02_Spät", "21:50:00Z", 7.0),
+            ("03_Nacht", "04:15:00Z", 7.0),
+        ]
+        all_shifts = []
+        base_day = dt.date(2026, 12, 21)
+        for day_offset in range(7):
+            d = base_day + dt.timedelta(days=day_offset)
+            for slot_name, utc_t, _wh in slots:
+                rec_day = d + dt.timedelta(days=1) if slot_name == "03_Nacht" else d
+                all_shifts.append((f"{d.isoformat()}_{slot_name}", f"{rec_day.isoformat()}T{utc_t}"))
+        self.assertEqual(len(all_shifts), 21)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pm_path = os.path.join(tmp, "process_metrics.jsonl")
+            cache_path = os.path.join(tmp, "schicht_metrics_cache.jsonl")
+            # First 13 shifts in process_metrics.jsonl (pre-cutover)
+            with open(pm_path, "w", encoding="utf-8") as fh:
+                for idx, (sname, ts) in enumerate(all_shifts[:13], start=590):
+                    row = {
+                        "process_version": "aaa-v2",
+                        "sprint_id": idx,
+                        "sprint_name": sname,
+                        "recorded_at": ts,
+                        "throughput": {"completed_tickets": 5, "completed_story_points": 10.0},
+                        "quality_gates": {"gates": {}},
+                        "schedule_timebox": sm.evaluate_schicht_timebox(sname, recorded_at=ts),
+                    }
+                    fh.write(json.dumps(row) + "\n")
+            # Duplicate of 13th shift + remaining 8 post-cutover shifts in host-local cache
+            with open(cache_path, "w", encoding="utf-8") as cf:
+                dup_rec = sm.build_lightweight_schicht_metrics_record(
+                    schicht_name=all_shifts[12][0], delivered=["ATT-DUP"], delivered_sp="99.0", recorded_at=all_shifts[12][1],
+                )
+                cf.write(json.dumps(dup_rec) + "\n")
+                for sname, ts in all_shifts[13:]:
+                    rec = sm.build_lightweight_schicht_metrics_record(
+                        schicht_name=sname, delivered=["ATT-1", "ATT-2", "ATT-3"], delivered_sp="6.0", recorded_at=ts,
+                    )
+                    cf.write(json.dumps(rec) + "\n")
+
+            # Without cache_path -> only 13 shifts (temp-dir isolation verified)
+            agg_only_pm = method_scorecard.aggregate_process_metrics(pm_path, dt.date(2026, 12, 21), dt.date(2026, 12, 27))
+            self.assertEqual(agg_only_pm["schichten_completed"], 13)
+            self.assertEqual(agg_only_pm["cache_merged_schichten"], 0)
+
+            # With cache_path -> all 21 shifts, duplicate ignored, MAN.3.BP8 timebox counted
+            agg_full = method_scorecard.aggregate_process_metrics(
+                pm_path, dt.date(2026, 12, 21), dt.date(2026, 12, 27), cache_path=cache_path,
+            )
+            self.assertEqual(agg_full["schichten_completed"], 21)
+            self.assertEqual(agg_full["cache_merged_schichten"], 8)
+            self.assertEqual(agg_full["throughput"]["completed_tickets"], 13 * 5 + 8 * 3)
+            self.assertEqual(agg_full["throughput"]["completed_story_points"], 13 * 10.0 + 8 * 6.0)
+            self.assertEqual(agg_full["throughput"]["estimated_schicht_wall_hours_total"], 168.0)
+            self.assertEqual(agg_full["timebox_summary"]["evaluated_schichten"], 21)
+            self.assertEqual(agg_full["timebox_summary"]["deviations"], 7)  # all 7 02_Spät at +50m
+            self.assertEqual(agg_full["timebox_summary"]["within_timebox"], 14)
+
+
+class TestATT11006WeeklyVerdictFailPreservation(unittest.TestCase):
+    """ATT-11006 (C52-02 / TST-PRO-199.1-.2): Preserve FAIL over PASS (reconciled) on raw FAIL, lint, instrumented, and critical-floor failures."""
+
+    def _write_weekly(self, tmp, iso_week, payload):
+        ev_dir = os.path.join(tmp, "docs", "engineering", "test_evidence")
+        os.makedirs(ev_dir, exist_ok=True)
+        path = os.path.join(ev_dir, f"weekly_{iso_week.replace('-', '_')}.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh)
+        return path
+
+    @tst("TST-PRO-199.1")
+    def test_raw_fail_and_non_unit_failures_never_downgraded_to_pass_reconciled(self):
+        """TST-PRO-199.1 / ATT-11006: raw FAIL, lint_status=FAIL/lint_errors>0, instrumented failures, and critical_floors_status=FAIL all force FAIL."""
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. raw_verdict == FAIL with first_run_failures > 0 and single_full_green_run == False -> stays FAIL
+            self._write_weekly(tmp, "2026-KW52", {
+                "target": "weekly_2026_KW52",
+                "overall_result": "FAIL",
+                "unit_tests": {"total": 12923, "passed": 12923, "failures": 0, "errors": 0},
+                "rerun_provenance": {
+                    "had_first_run_failures": True,
+                    "first_run_failures": 1,
+                    "single_full_green_run": False,
+                },
+            })
+            wte_raw = method_scorecard.summarize_weekly_test_evidence("2026-KW52", repo_root=tmp)
+            self.assertEqual(wte_raw["overall_result"], method_scorecard.WEEKLY_VERDICT_FAIL)
+            self.assertFalse(wte_raw["is_reconciled"])
+
+            # 2a. top-level lint_status == FAIL with passing unit tests and raw PASS -> FAIL
+            self._write_weekly(tmp, "2026-KW51", {
+                "target": "weekly_2026_KW51",
+                "overall_result": "PASS",
+                "unit_tests": {"total": 500, "passed": 500, "failures": 0, "errors": 0},
+                "lint_status": "FAIL",
+                "lint_errors": 3,
+                "rerun_provenance": {"had_first_run_failures": True, "first_run_failures": 2},
+            })
+            wte_lint = method_scorecard.summarize_weekly_test_evidence("2026-KW51", repo_root=tmp)
+            self.assertEqual(wte_lint["overall_result"], method_scorecard.WEEKLY_VERDICT_FAIL)
+            self.assertFalse(wte_lint["is_reconciled"])
+            self.assertEqual(wte_lint["lint_status"], "FAIL")
+            self.assertEqual(wte_lint["lint_errors"], 3)
+
+            # 2b. nested lint.lint_errors > 0 even when lint_status omitted -> FAIL
+            self._write_weekly(tmp, "2026-KW50", {
+                "target": "weekly_2026_KW50",
+                "overall_result": "PASS",
+                "unit_tests": {"total": 500, "passed": 500, "failures": 0, "errors": 0},
+                "lint": {"lint_errors": 1},
+            })
+            wte_lint_nested = method_scorecard.summarize_weekly_test_evidence("2026-KW50", repo_root=tmp)
+            self.assertEqual(wte_lint_nested["overall_result"], method_scorecard.WEEKLY_VERDICT_FAIL)
+            self.assertEqual(wte_lint_nested["lint_errors"], 1)
+
+            # 3a. instrumented androidTest failures > 0 -> FAIL
+            self._write_weekly(tmp, "2026-KW49", {
+                "target": "weekly_2026_KW49",
+                "overall_result": "PASS (reconciled)",
+                "unit_tests": {"total": 500, "passed": 500, "failures": 0, "errors": 0},
+                "instrumented_tests": {"total": 18, "passed": 17, "failures": 1, "errors": 0},
+                "rerun_provenance": {"had_first_run_failures": True, "first_run_failures": 1},
+            })
+            wte_inst = method_scorecard.summarize_weekly_test_evidence("2026-KW49", repo_root=tmp)
+            self.assertEqual(wte_inst["overall_result"], method_scorecard.WEEKLY_VERDICT_FAIL)
+            self.assertFalse(wte_inst["is_reconciled"])
+            self.assertEqual(wte_inst["instrumented_failures"], 1)
+
+            # 3b. connected_android_test_summary passed=False (auto_gate shape) -> FAIL
+            self._write_weekly(tmp, "2026-KW48", {
+                "target": "weekly_2026_KW48",
+                "overall_result": "PASS",
+                "unit_tests": {"total": 500, "passed": 500, "failures": 0, "errors": 0},
+                "connected_android_test_summary": {"passed": False, "ran": 18, "failures": 1, "errors": 0},
+            })
+            wte_conn = method_scorecard.summarize_weekly_test_evidence("2026-KW48", repo_root=tmp)
+            self.assertEqual(wte_conn["overall_result"], method_scorecard.WEEKLY_VERDICT_FAIL)
+            self.assertEqual(wte_conn["instrumented_failures"], 1)
+            self.assertEqual(wte_conn["instrumented_status"], "FAIL")
+
+            # 3c. flat instrumented_errors combined with flat failures (Bounce 1 Finding #1) -> FAIL with full count
+            self._write_weekly(tmp, "2026-KW46", {
+                "target": "weekly_2026_KW46",
+                "overall_result": "PASS",
+                "unit_tests": {"total": 500, "passed": 500, "failures": 0, "errors": 0},
+                "instrumented_failures": 1,
+                "instrumented_errors": 2,
+            })
+            wte_flat_err = method_scorecard.summarize_weekly_test_evidence("2026-KW46", repo_root=tmp)
+            self.assertEqual(wte_flat_err["overall_result"], method_scorecard.WEEKLY_VERDICT_FAIL)
+            self.assertEqual(wte_flat_err["instrumented_failures"], 3)
+            self.assertEqual(wte_flat_err["instrumented_status"], "FAIL")
+
+            # 3d. string-encoded total/passed counts ("18"/"17") -> FAIL with count=1 (Bounce 1 Finding #2)
+            self._write_weekly(tmp, "2026-KW45", {
+                "target": "weekly_2026_KW45",
+                "overall_result": "PASS",
+                "unit_tests": {"total": 500, "passed": 500, "failures": 0, "errors": 0},
+                "instrumented_tests": {"total": "18", "passed": "17"},
+            })
+            wte_str_passed = method_scorecard.summarize_weekly_test_evidence("2026-KW45", repo_root=tmp)
+            self.assertEqual(wte_str_passed["overall_result"], method_scorecard.WEEKLY_VERDICT_FAIL)
+            self.assertEqual(wte_str_passed["instrumented_failures"], 1)
+            self.assertEqual(wte_str_passed["instrumented_status"], "FAIL")
+
+            # 4. measured coverage critical_floors_status == FAIL -> FAIL
+            self._write_weekly(tmp, "2026-KW47", {
+                "target": "weekly_2026_KW47",
+                "overall_result": "PASS",
+                "unit_tests": {"total": 500, "passed": 500, "failures": 0, "errors": 0},
+                "coverage": {"measured": True, "critical_floors_status": "FAIL"},
+                "rerun_provenance": {"had_first_run_failures": True, "first_run_failures": 1},
+            })
+            wte_floor = method_scorecard.summarize_weekly_test_evidence("2026-KW47", repo_root=tmp)
+            self.assertEqual(wte_floor["overall_result"], method_scorecard.WEEKLY_VERDICT_FAIL)
+            self.assertFalse(wte_floor["is_reconciled"])
+            self.assertEqual(wte_floor["critical_floors_status"], "FAIL")
+
+    @tst("TST-PRO-199.2")
+    def test_legitimate_pass_reconciled_preserved_and_fail_reasons_rendered(self):
+        """TST-PRO-199.2 / ATT-11006: Clean reconciled run stays PASS (reconciled) and markdown surfaces FAIL reasons."""
+        with tempfile.TemporaryDirectory() as tmp:
+            # Legitimate PASS (reconciled): raw PASS, clean lint/instrumented/floors, first_run_failures > 0
+            self._write_weekly(tmp, "2026-KW50", {
+                "target": "weekly_2026_KW50",
+                "overall_result": "PASS",
+                "unit_tests": {"total": 1000, "passed": 1000, "failures": 0, "errors": 0},
+                "lint_status": "PASS",
+                "lint_errors": 0,
+                "instrumented_tests": {"total": 18, "passed": 18, "failures": 0, "errors": 0},
+                "coverage": {"measured": True, "critical_floors_status": "PASS"},
+                "rerun_provenance": {
+                    "had_first_run_failures": True,
+                    "first_run_failures": 2,
+                    "single_full_green_run": False,
+                },
+            })
+            wte_ok = method_scorecard.summarize_weekly_test_evidence("2026-KW50", repo_root=tmp)
+            self.assertEqual(wte_ok["overall_result"], method_scorecard.WEEKLY_VERDICT_PASS_RECONCILED)
+            self.assertTrue(wte_ok["is_reconciled"])
+            self.assertEqual(wte_ok["lint_errors"], 0)
+            self.assertEqual(wte_ok["instrumented_failures"], 0)
+
+            # Markdown rendering surfaces FAIL with lint + instrumented reasons (and never PASS (reconciled))
+            self._write_weekly(tmp, "2026-KW52", {
+                "target": "weekly_2026_KW52",
+                "overall_result": "FAIL",
+                "unit_tests": {"total": 12923, "passed": 12923, "failures": 0, "errors": 0},
+                "lint_status": "FAIL",
+                "lint_errors": 3,
+                "instrumented_tests": {"total": 18, "passed": 17, "failures": 1, "errors": 0},
+                "rerun_provenance": {
+                    "had_first_run_failures": True,
+                    "first_run_failures": 1,
+                    "single_full_green_run": False,
+                },
+            })
+            wte_fail = method_scorecard.summarize_weekly_test_evidence("2026-KW52", repo_root=tmp)
+            self.assertEqual(wte_fail["overall_result"], method_scorecard.WEEKLY_VERDICT_FAIL)
+            fake_git = {
+                "commits": {
+                    "total_commits": 1,
+                    "commits_touching_production_code": 0,
+                    "commits_touching_production_code_percent": 0.0,
+                },
+                "effort_split": {
+                    "total_lines_added": 10,
+                    "classes": {
+                        "production_code": {"lines_added": 0, "share_percent": 0.0},
+                        "tests": {"lines_added": 10, "share_percent": 100.0},
+                        "per_ticket_docs": {"lines_added": 0, "share_percent": 0.0},
+                        "living_specs": {"lines_added": 0, "share_percent": 0.0},
+                        "process_tooling_and_other_docs": {"lines_added": 0, "share_percent": 0.0},
+                    },
+                },
+            }
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW52",
+                    repo_root=tmp,
+                    query_jira=False,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                )
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("**Weekly Test Suite (`weekly_2026_KW52`)**: `FAIL`", md)
+            self.assertIn("lint FAIL (3 error(s))", md)
+            self.assertIn("1 instrumented failure(s)", md)
+            self.assertNotIn("PASS (reconciled)", md)
+
+            # Status-only instrumented failure (instrumented_failures == 0, status=FAIL) renders "instrumented FAIL"
+            self._write_weekly(tmp, "2026-KW44", {
+                "target": "weekly_2026_KW44",
+                "overall_result": "PASS",
+                "unit_tests": {"total": 500, "passed": 500, "failures": 0, "errors": 0},
+                "instrumented_status": "FAIL",
+            })
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card_status_only = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW44",
+                    repo_root=tmp,
+                    query_jira=False,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                )
+            self.assertEqual(card_status_only["weekly_test_evidence"]["overall_result"], "FAIL")
+            self.assertEqual(card_status_only["weekly_test_evidence"]["instrumented_status"], "FAIL")
+            self.assertEqual(card_status_only["weekly_test_evidence"]["instrumented_failures"], 0)
+            md_status_only = method_scorecard.render_scorecard_markdown(card_status_only)
+            self.assertIn("**Weekly Test Suite (`weekly_2026_KW44`)**: `FAIL`", md_status_only)
+            self.assertIn("instrumented FAIL", md_status_only)
+
 
 if __name__ == "__main__":
     unittest.main()

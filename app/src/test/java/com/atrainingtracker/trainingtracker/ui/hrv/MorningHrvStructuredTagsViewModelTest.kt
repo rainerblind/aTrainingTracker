@@ -272,6 +272,41 @@ class MorningHrvStructuredTagsViewModelTest {
             vm.uiState.value.effectiveInjuredDetails
         )
 
+        // Passive OVERNIGHT_WEARABLE entry on yesterday must NOT break waking Injured carry-over
+        val overnightCarried = MorningHrvContextTagCoordinator.resolvePriorCarryOver(
+            entries = listOf(
+                HrvReadinessEntry(
+                    id = 10L,
+                    timestampMs = 1_764_560_000_000L,
+                    dateIso = twoDaysAgo.toString(),
+                    timezoneId = "Europe/Berlin",
+                    posture = HrvPosture.SUPINE,
+                    contextTags = HrvContextTagCodec.encode(
+                        selectedTags = setOf(HrvContextTagCodec.TAG_INJURED),
+                        injuredDetails = StructuredHrvTagDetails(
+                            severity = HrvContextTagCodec.SEVERITY_SEVERE,
+                            detailKeys = setOf(HrvContextTagCodec.REGION_ACHILLES)
+                        )
+                    )
+                ),
+                HrvReadinessEntry(
+                    id = 11L,
+                    timestampMs = 1_764_650_000_000L,
+                    dateIso = yesterday.toString(),
+                    timezoneId = "Europe/Berlin",
+                    posture = HrvPosture.OVERNIGHT_WEARABLE,
+                    restingHrBpm = 50,
+                    sleepDurationMin = 450,
+                    contextTags = null
+                )
+            ),
+            todayDateIso = today.toString()
+        )
+        assertEquals(
+            HrvContextTagCodec.SEVERITY_SEVERE,
+            overnightCarried.injured?.severity
+        )
+
         // Loading an existing entry hydrates its persisted structured tags directly
         val existingDetails = StructuredHrvTagDetails(
             severity = HrvContextTagCodec.SEVERITY_MODERATE,

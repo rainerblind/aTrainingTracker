@@ -184,6 +184,117 @@ class ErtsFootPodOdometryHelperTest {
         assertEquals(speedMps, pass2Rows[150].footPodSpeedMps!!, 0.05)
     }
 
+    @Tst("TST-SEN-047.3")
+    @Test
+    fun testMaybeBuildPass2Rows_respectsConvergedShoePriorAndRejectsStridesAndBends_tstSen047_3() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        DevicesDatabaseManager.resetForTesting()
+        EquipmentRepository.resetForTesting()
+        EquipmentDbHelper.resetForTesting()
+        context.deleteDatabase(DevicesDatabaseManager.DevicesDbHelper.DB_NAME)
+        context.deleteDatabase(EquipmentDbHelper.DB_NAME)
+
+        val devicesDb = DevicesDatabaseManager.getInstance(context)
+        val equipRepo = EquipmentRepository.getInstance(context)
+        val podId = devicesDb.insertNewAntDeviceIntoDB(DeviceType.RUN_SPEED, "Run Pod 1", 60847, true, "Garmin", 90)
+        devicesDb.setCalibrationFactor(podId, 1.0207)
+        devicesDb.setFootPodAutoCalibrateEnabled(podId, true)
+        val shoeId = equipRepo.addEquipment("Saucony Trail", 0, listOf(podId))
+        val startMs = 1_767_006_961_000L
+        equipRepo.recordFootPodCalibration(
+            deviceId = podId, equipmentId = shoeId, calibrationFactor = 1.0207,
+            timestampMs = startMs - 86_400_000L, source = FootPodCalibrationSource.POST_WORKOUT_ERTS,
+            workoutId = 8509L, qualifiedDistanceMeters = 3_780.8, updateActiveFactor = true
+        )
+
+        // 480 s run: 0..299 s straight steady Z2 (2.2 m/s, trueRatio=1.010),
+        // 300..389 s gentle 3.5 deg/s bend (biased ratio 0.94),
+        // 390..479 s 4 fast strides 2.2->4.0->1.6 m/s (biased ratio 0.8656)
+        val durationSec = 480
+        val metersPerDegLat = 111_132.0
+        val metersPerDegLon = 111_132.0 * kotlin.math.cos(Math.toRadians(48.1))
+        val rawRows = ArrayList<ErtsPostWorkoutRecomputer.RawSampleRow>(durationSec + 1)
+        val odom = ArrayList<SmoothedOdometryPoint>(durationSec + 1)
+        val alt = ArrayList<SmoothedAltitudeSlopePoint>(durationSec + 1)
+        val speeds = mutableListOf<Double>(); val dists = mutableListOf<Double>(); val cads = mutableListOf<Double>()
+
+        var lat = 48.1000; var lon = 9.0500; var headingDeg = 0.0; var gpsDist = 0.0; var podCalDist = 0.0
+        for (sec in 0..durationSec) {
+            val ts = startMs + sec * 1_000L
+            val inCurve = sec in 300..389
+            val inStrides = sec >= 390
+            val spd = if (inStrides) {
+                val c = (sec - 390) % 22
+                when {
+                    c < 4 -> 2.2
+                    c in 4..6 -> 2.2 + (c - 3) * 0.6
+                    c in 7..14 -> 4.0
+                    c in 15..18 -> 4.0 - (c - 14) * 0.6
+                    else -> 1.6
+                }
+            } else 2.2
+            if (inCurve) headingDeg = (headingDeg + 3.5) % 360.0
+            val ratio = when {
+                inStrides -> 0.8656
+                inCurve -> 0.94
+                else -> 1.010
+            }
+            if (sec > 0) {
+                val rad = Math.toRadians(headingDeg)
+                lat += (spd * kotlin.math.cos(rad)) / metersPerDegLat
+                lon += (spd * kotlin.math.sin(rad)) / metersPerDegLon
+                gpsDist += spd
+                podCalDist += (spd / ratio) * 1.0207
+            }
+            speeds.add((spd / ratio) * 1.0207)
+            dists.add(podCalDist)
+            cads.add(168.0)
+            rawRows.add(
+                ErtsPostWorkoutRecomputer.RawSampleRow(
+                    sec.toLong() + 1L, ts, lat, lon, spd, headingDeg, 4.0, 0.0,
+                    500.0, 500.0, null, gpsDist, 1L
+                )
+            )
+            odom.add(
+                SmoothedOdometryPoint(
+                    ts, 0.0, gpsDist, spd, Math.toRadians(90.0 - headingDeg), 0.0,
+                    lat, lon, headingDeg, if (sec == 0) 0.0 else spd
+                )
+            )
+            alt.add(SmoothedAltitudeSlopePoint(ts, 500.0, 0.0, 0.0, 0.0, 0.0))
+        }
+
+        val capture = ErtsFootPodOdometryHelper.FootPodDeviceCapture(
+            deviceId = podId, deviceName = "Run Pod 1", speedIdx = 0, distIdx = 1, cadenceIdx = 2,
+            speeds = speeds, distances = dists, cadences = cads
+        )
+        val est = FootPodPostWorkoutCalibrator.estimateRefinedFactorInMemory(
+            context, 8577L, podId, capture.toDeviceSampleSeries(), rawRows, odom, alt, BooleanArray(durationSec + 1)
+        )
+        assertNotNull("Steady straight sections must still converge Pass-2 estimate", est)
+        assertTrue(
+            "Pass-2 refined factor must stay consistent with ~1.010-1.021 (never < 0.985; was ${est!!.refinedFactor})",
+            est.refinedFactor in 1.005..1.022
+        )
+        val plan = ErtsFootPodOdometryHelper.FootPodDeviceCalibrationPlan(
+            capture = capture,
+            timeline = listOf(FootPodPostWorkoutCalibrator.FactorTimelineEntry(Long.MIN_VALUE, 1.0207)),
+            preWorkoutFallback = 1.0207,
+            activeTargetFactor = 1.0207,
+            hasConvergedCalibration = true
+        )
+        val pass2Rows = ErtsFootPodOdometryHelper.maybeBuildPass2Rows(
+            context, 8577L, listOf(plan), rawRows, odom, alt, BooleanArray(durationSec + 1)
+        )
+        // Because converged-prior shift (1.0207 -> ~1.017) is < 0.005, Pass-2 either skips (null) or keeps speed ~2.2 m/s
+        if (pass2Rows != null) {
+            assertTrue(
+                "Pass-2 speed must not under-scale below 2.15 m/s (was ${pass2Rows[150].footPodSpeedMps})",
+                pass2Rows[150].footPodSpeedMps!! >= 2.15
+            )
+        }
+    }
+
     @Tst("TST-FIL-088.3")
     @Test
     fun testRawGnssColumnResolutionGpsFusedFallbackAndPairedSafety_tstFil088_3() {

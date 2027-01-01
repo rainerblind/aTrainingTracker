@@ -26,9 +26,13 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.dropbox.core.DbxRequestConfig
 import com.dropbox.core.oauth.DbxCredential
 import com.dropbox.core.v2.DbxClientV2
+import com.dropbox.core.v2.files.CommitInfo
+import com.dropbox.core.v2.files.UploadSessionCursor
 import com.dropbox.core.v2.files.WriteMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -38,12 +42,19 @@ import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 /**
- * Handles backup operations specifically for Dropbox (`REQ-MIG-065.4`, `REQ-MIG-065.5`).
+ * Handles backup operations specifically for Dropbox (`REQ-MIG-065.4`, `REQ-MIG-065.5`, `REQ-MIG-074`).
  */
 object DropboxBackupManager {
     private const val TAG = "DropboxBackupManager"
-    private const val DROPBOX_BACKUP_PATH = "/Backups/aTrainingTracker_backup.attbackup"
+    internal const val DROPBOX_BACKUP_PATH = "/Backups/aTrainingTracker_backup.attbackup"
     private const val PART_UUID_LENGTH = 8
+    private const val BYTES_PER_KIB = 1024L
+    private const val BYTES_PER_MIB = BYTES_PER_KIB * BYTES_PER_KIB
+    internal const val DEFAULT_UPLOAD_CHUNK_SIZE_BYTES = 8L * BYTES_PER_MIB
+    internal const val MAX_UPLOAD_CHUNK_SIZE_BYTES = 150L * BYTES_PER_MIB
+
+    @VisibleForTesting
+    internal var uploadChunkSizeBytes: Long = DEFAULT_UPLOAD_CHUNK_SIZE_BYTES
 
     @VisibleForTesting
     internal var clientProvider: (DbxCredential) -> DbxClientV2 = { credential ->
@@ -52,8 +63,31 @@ object DropboxBackupManager {
 
     @VisibleForTesting
     fun resetForTesting() {
+        uploadChunkSizeBytes = DEFAULT_UPLOAD_CHUNK_SIZE_BYTES
         clientProvider = { credential ->
             DbxClientV2(DbxRequestConfig(BuildConfig.DROPBOX_APP_KEY), credential)
+        }
+    }
+
+    @VisibleForTesting
+    internal fun computeUploadChunkSizes(totalSize: Long, chunkSizeBytes: Long): List<Long> {
+        val effectiveChunk = chunkSizeBytes.coerceIn(1L, MAX_UPLOAD_CHUNK_SIZE_BYTES)
+        return when {
+            totalSize <= 0L -> emptyList()
+            totalSize <= effectiveChunk -> listOf(totalSize)
+            else -> {
+                val chunkCount = ((totalSize + effectiveChunk - 1L) / effectiveChunk).toInt()
+                val chunks = ArrayList<Long>(chunkCount)
+                var remaining = totalSize
+                while (remaining > effectiveChunk) {
+                    chunks.add(effectiveChunk)
+                    remaining -= effectiveChunk
+                }
+                if (remaining > 0L) {
+                    chunks.add(remaining)
+                }
+                chunks
+            }
         }
     }
 
@@ -66,15 +100,21 @@ object DropboxBackupManager {
 
         val initialAccessToken = credential.accessToken
         val initialExpiresAt = credential.expiresAt
+        val effectiveChunkSize = uploadChunkSizeBytes.coerceIn(1L, MAX_UPLOAD_CHUNK_SIZE_BYTES)
         try {
             val client = clientProvider(credential)
-            FileInputStream(backupFile).use { inputStream ->
-                client.files().uploadBuilder(DROPBOX_BACKUP_PATH)
-                    .withMode(WriteMode.OVERWRITE)
-                    .uploadAndFinish(inputStream)
+            val totalSize = backupFile.length()
+            if (totalSize <= effectiveChunkSize) {
+                FileInputStream(backupFile).use { inputStream ->
+                    client.files().uploadBuilder(DROPBOX_BACKUP_PATH)
+                        .withMode(WriteMode.OVERWRITE)
+                        .uploadAndFinish(inputStream)
+                }
+            } else {
+                uploadInSession(client, backupFile, totalSize, effectiveChunkSize)
             }
             TrainingApplication.setDropboxLastSyncTimestamp(System.currentTimeMillis())
-            Log.i(TAG, "Successfully uploaded backup to Dropbox")
+            Log.i(TAG, "Successfully uploaded backup to Dropbox ($totalSize bytes)")
             true
         } catch (e: CancellationException) {
             throw e
@@ -83,6 +123,41 @@ object DropboxBackupManager {
             false
         } finally {
             persistCredentialIfRefreshed(credential, initialAccessToken, initialExpiresAt)
+        }
+    }
+
+    private suspend fun uploadInSession(
+        client: DbxClientV2,
+        backupFile: File,
+        totalSize: Long,
+        chunkSizeBytes: Long
+    ) {
+        val chunkSizes = computeUploadChunkSizes(totalSize, chunkSizeBytes)
+        FileInputStream(backupFile).use { inputStream ->
+            currentCoroutineContext().ensureActive()
+            val firstChunk = chunkSizes.first()
+            val sessionId = client.files().uploadSessionStart()
+                .uploadAndFinish(inputStream, firstChunk)
+                .sessionId
+            var offset = firstChunk
+
+            for (i in 1 until chunkSizes.lastIndex) {
+                currentCoroutineContext().ensureActive()
+                val appendSize = chunkSizes[i]
+                val cursor = UploadSessionCursor(sessionId, offset)
+                client.files().uploadSessionAppendV2(cursor)
+                    .uploadAndFinish(inputStream, appendSize)
+                offset += appendSize
+            }
+
+            currentCoroutineContext().ensureActive()
+            val finalChunk = chunkSizes.last()
+            val finishCursor = UploadSessionCursor(sessionId, offset)
+            val commitInfo = CommitInfo.newBuilder(DROPBOX_BACKUP_PATH)
+                .withMode(WriteMode.OVERWRITE)
+                .build()
+            client.files().uploadSessionFinish(finishCursor, commitInfo)
+                .uploadAndFinish(inputStream, finalChunk)
         }
     }
 

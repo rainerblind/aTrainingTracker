@@ -16,9 +16,8 @@ import android.util.Log
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
 import com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles
-import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
-import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.repositories.RawSampleValueType
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -62,7 +61,7 @@ object SensorDiagnosticBundlePackager {
             val workoutData = if (workoutId > 0) workoutRepo.getWorkoutDataDirect(workoutId) else null
 
             val laps = if (workoutId > 0) {
-                LapsDatabaseManager.getInstance(context).getLaps(workoutId)
+                workoutRepo.getLaps(workoutId)
             } else {
                 emptyList()
             }
@@ -181,18 +180,17 @@ object SensorDiagnosticBundlePackager {
 
     private fun buildSamplesCsv(context: Context, fileBaseName: String, includeGps: Boolean): String {
         return try {
-            val dbManager = WorkoutSamplesDatabaseManager.getInstance(context)
-            dbManager.queryAllSamples<String, RuntimeException>(fileBaseName) { cursor ->
-                if (cursor == null || cursor.columnCount == 0) return@queryAllSamples ""
+            var csv = ""
+            WorkoutRepository.getInstance(context).streamRawSampleTable(fileBaseName) { columnNames, rows ->
+                if (columnNames.isEmpty()) return@streamRawSampleTable
 
-                val columnNames = cursor.columnNames
                 val includedColumnIndices = mutableListOf<Int>()
                 val headerBuilder = StringBuilder()
 
                 for (i in columnNames.indices) {
                     val colName = columnNames[i]
                     val isGpsCol = colName.contains("LATITUDE", ignoreCase = true) ||
-                                   colName.contains("LONGITUDE", ignoreCase = true)
+                        colName.contains("LONGITUDE", ignoreCase = true)
                     if (!includeGps && isGpsCol) {
                         continue
                     }
@@ -203,24 +201,26 @@ object SensorDiagnosticBundlePackager {
                 headerBuilder.append("\n")
 
                 val bodyBuilder = StringBuilder()
-                while (cursor.moveToNext()) {
+                rows.forEach { row ->
                     var first = true
                     for (colIdx in includedColumnIndices) {
                         if (!first) bodyBuilder.append(",")
                         first = false
-                        val value = when (cursor.getType(colIdx)) {
-                            android.database.Cursor.FIELD_TYPE_NULL -> ""
-                            android.database.Cursor.FIELD_TYPE_FLOAT -> cursor.getDouble(colIdx).toString()
-                            android.database.Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(colIdx).toString()
-                            else -> cursor.getString(colIdx) ?: ""
+                        val value = when (row.getType(colIdx)) {
+                            RawSampleValueType.NULL -> ""
+                            RawSampleValueType.DOUBLE -> row.getDouble(colIdx).toString()
+                            RawSampleValueType.INTEGER -> row.getLong(colIdx).toString()
+                            RawSampleValueType.STRING -> row.getString(colIdx) ?: ""
                         }
                         bodyBuilder.append(escapeCsv(value))
                     }
                     bodyBuilder.append("\n")
+                    true
                 }
 
-                headerBuilder.toString() + bodyBuilder.toString()
+                csv = headerBuilder.toString() + bodyBuilder.toString()
             }
+            csv
         } catch (e: Exception) {
             Log.w(TAG, "Error building samples CSV for $fileBaseName: ${e.message}")
             ""

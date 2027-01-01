@@ -727,9 +727,10 @@ def post_schicht_handoff(
     schicht_name, develop_sha="", tier2_mode="merge-safety", tier2_status="PASS",
     delivered=None, delivered_sp=None, wip=None, apk_status="N/A",
     archived_453=0, blockers=None, target_week=None, role="coordinator",
-    po_sessions_path=None,
+    po_sessions_path=None, sprint_id=None, metrics_cache_path=None,
+    recorded_at=None, write_default_cache=False,
 ):
-    """ATT-10664 / REQ-PRO-177.1 & ATT-10665 / REQ-PRO-190.2: Posts idempotent <= 15-line handoff onto rolling Wochen Review & Retro (paginated dedup)."""
+    """ATT-10664 / REQ-PRO-177.1, ATT-10665 & ATT-11007 / REQ-PRO-197.1: Posts <= 15-line handoff & caches lightweight telemetry."""
     s_name = str(schicht_name or "").strip()
     if not s_name:
         raise ValueError("Error: --schicht is required for post-schicht-handoff.")
@@ -737,9 +738,41 @@ def post_schicht_handoff(
     weekly_key = ju.ensure_weekly_retro_ticket(role=role, sprint_name=s_name, target_week=target_week)
     if not weekly_key:
         raise RuntimeError(f"Error: Could not resolve rolling Wochen Review & Retro ticket for '{s_name}'.")
-    if ju.find_weekly_rollup_comment(weekly_key, marker, role=role) is not None:
+    already_posted = ju.find_weekly_rollup_comment(weekly_key, marker, role=role) is not None
+
+    metrics_record = None
+    persisted_cache_path = None
+    try:
+        import sprint_metrics as _sm
+        resolved_cache, is_explicit_cache = _sm.resolve_schicht_metrics_cache_path(metrics_cache_path)
+        should_persist = is_explicit_cache or write_default_cache
+        existing_cached = None
+        if already_posted and should_persist:
+            for rec in _sm.load_schicht_metrics_cache(cache_path=resolved_cache):
+                if str(rec.get("sprint_name") or "").strip().lower() == s_name.lower():
+                    existing_cached = rec
+                    break
+        if already_posted and existing_cached is not None:
+            # Preserve authentic original close timestamp on idempotent duplicate retries (ATT-11007 Stage 6)
+            metrics_record = existing_cached
+            persisted_cache_path = resolved_cache
+        else:
+            metrics_record = _sm.build_lightweight_schicht_metrics_record(
+                schicht_name=s_name, delivered=delivered, delivered_sp=delivered_sp, wip=wip,
+                develop_sha=develop_sha, tier2_mode=tier2_mode, tier2_status=tier2_status,
+                archived_453=archived_453, sprint_id=sprint_id, recorded_at=recorded_at,
+            )
+            if should_persist:
+                persisted_cache_path, _ = _sm.record_lightweight_schicht_metrics(metrics_record, cache_path=resolved_cache)
+    except Exception as _exc:
+        _log_swallowed_exception("weekly_retro.post_schicht_handoff:metrics_cache", _exc)
+
+    if already_posted:
         print(f"Schicht handoff for '{s_name}' already posted to {weekly_key}; skipping duplicate.")
-        return {"weekly_key": weekly_key, "posted": False, "marker": marker}
+        return {
+            "weekly_key": weekly_key, "posted": False, "marker": marker,
+            "metrics_record": metrics_record, "metrics_cache_path": persisted_cache_path,
+        }
     po_absence = None
     try:
         import po_weekly_session as _pws
@@ -756,7 +789,10 @@ def post_schicht_handoff(
     )
     ju.add_comment(weekly_key, body, role=role)
     print(f"Posted lightweight Schicht handoff for '{s_name}' to {weekly_key}.")
-    return {"weekly_key": weekly_key, "posted": True, "marker": marker, "body": body, "po_absence": po_absence}
+    return {
+        "weekly_key": weekly_key, "posted": True, "marker": marker, "body": body,
+        "po_absence": po_absence, "metrics_record": metrics_record, "metrics_cache_path": persisted_cache_path,
+    }
 
 
 def _extract_sprint_name_from_retro_issue(fields, summary, base, sprint_arg=None, role="coordinator"):

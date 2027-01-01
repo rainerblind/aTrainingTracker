@@ -52,6 +52,7 @@ import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
 import com.atrainingtracker.trainingtracker.climbs.LiveClimbData
 import com.atrainingtracker.trainingtracker.climbs.LiveClimbStatus
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.components.core.LiveTrackingEntitySheet
 import com.atrainingtracker.trainingtracker.ui.components.MetricBadge
 import com.atrainingtracker.trainingtracker.ui.map.ElevationProfile
@@ -61,7 +62,6 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.google.android.gms.maps.model.LatLng
-import java.util.Locale
 
 /**
  * Real-time Climb Cockpit Bottom Sheet for active route climbs and free-riding ascents (REQ-MAP-027, REQ-UI-383).
@@ -129,7 +129,7 @@ fun ClimbHeader(
     altitudeFormatter: AltitudeFormatter,
     modifier: Modifier = Modifier
 ) {
-    val currentLocale = LocalConfiguration.current.locales[0]
+    val currentLocale = LocalConfiguration.current.safePrimaryLocale()
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -153,7 +153,7 @@ fun ClimbHeader(
                     climbTitlePrefix = stringResource(R.string.climb_title),
                     distanceFormatter = distanceFormatter,
                     gradeFormatter = gradeFormatter,
-                    locale = currentLocale ?: java.util.Locale.getDefault()
+                    locale = currentLocale
                 ),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
@@ -203,7 +203,7 @@ fun ClimbLiveDetails(
     altitudeFormatter: AltitudeFormatter,
     modifier: Modifier = Modifier
 ) {
-    val currentLocale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val currentLocale = LocalConfiguration.current.safePrimaryLocale()
     val remDistStr = if (liveClimb.status == LiveClimbStatus.FINISHED) {
         distanceFormatter.format_with_units(0)
     } else {

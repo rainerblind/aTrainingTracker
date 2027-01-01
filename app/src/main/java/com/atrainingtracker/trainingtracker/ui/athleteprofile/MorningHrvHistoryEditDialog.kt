@@ -523,8 +523,11 @@ internal fun HrvEntryReadOnlyHeaderCard(
 
 @Composable
 private fun HrvReadOnlyMetricsSummary(entry: HrvReadinessEntry) {
-    val hasMeasuredHrv = entry.rmssdMs != null || entry.lnRmssd != null || entry.restingHrBpm != null
-    if (hasMeasuredHrv) {
+    val hasMeasuredBiometrics =
+        entry.rmssdMs?.let { it.isFinite() && it > 0.0 } == true ||
+            entry.lnRmssd?.isFinite() == true ||
+            (entry.restingHrBpm ?: 0) > 0
+    if (hasMeasuredBiometrics) {
         Text(
             text = formatHrvHistoryMetricsSummary(entry),
             style = MaterialTheme.typography.bodySmall,
@@ -680,9 +683,11 @@ private fun HrvHistoryEntryDetailsColumn(
 @Composable
 private fun formatHrvHistoryMetricsSummary(entry: HrvReadinessEntry): String {
     val locale = LocalConfiguration.current.safePrimaryLocale()
-    val lnStr = entry.lnRmssd?.let { String.format(locale, "%.2f", it) } ?: "--"
-    val rmssdStr = entry.rmssdMs?.let { stringResource(R.string.hrv_value_ms_fmt, it) } ?: "--"
-    val hrStr = entry.restingHrBpm?.let { stringResource(R.string.hrv_value_bpm_fmt, it) } ?: "--"
+    val lnStr = entry.lnRmssd?.takeIf { it.isFinite() }?.let { String.format(locale, "%.2f", it) } ?: "--"
+    val rmssdStr = entry.rmssdMs?.takeIf { it.isFinite() && it > 0.0 }
+        ?.let { stringResource(R.string.hrv_value_ms_fmt, it) } ?: "--"
+    val hrStr = entry.restingHrBpm?.takeIf { it > 0 }
+        ?.let { stringResource(R.string.hrv_value_bpm_fmt, it) } ?: "--"
     return stringResource(R.string.hrv_history_metrics_summary_fmt, lnStr, rmssdStr, hrStr)
 }
 

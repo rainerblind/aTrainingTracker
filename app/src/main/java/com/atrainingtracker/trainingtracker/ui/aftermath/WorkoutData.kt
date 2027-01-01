@@ -30,6 +30,7 @@ import com.atrainingtracker.trainingtracker.settings.FilterableWorkout
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
 import com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad
 import com.atrainingtracker.trainingtracker.repositories.DeletableWorkoutSnapshot
+import com.atrainingtracker.trainingtracker.repositories.ExportableWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvProtocolType
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusGroupData
 import com.atrainingtracker.trainingtracker.ui.components.workoutdescription.DescriptionData
@@ -102,7 +103,7 @@ data class WorkoutData(
     override val totalDistance: Double,
     val maxDisplacement: Double?,
     override val activeTimeSec: Long,
-    val totalTimeSec: Long,
+    override val totalTimeSec: Long,
     override val avgSpeedMps: Double,
     override val ascentMeters: Long,
     val descentMeters: Long,
@@ -117,7 +118,7 @@ data class WorkoutData(
     override val description: String?,
     override val goal: String?,
     override val method: String?,
-    val calories: Int? = null,
+    override val calories: Int? = null,
 
     val stravaSportName: String?,
 
@@ -172,8 +173,13 @@ data class WorkoutData(
     val laps: List<LapData> = emptyList(),
 
     // Per-workout transient Health Connect sync flag (REQ-REV-014.1 / ATT-7669)
-    val syncToHealthConnect: Boolean? = null
-) : WorkoutSummaryUpdate, CorridorWorkoutInput, DeletableWorkoutSnapshot, PhotoOverlayWorkoutInfo, FilterableWorkout {
+    override val syncToHealthConnect: Boolean? = null
+) : WorkoutSummaryUpdate,
+    CorridorWorkoutInput,
+    DeletableWorkoutSnapshot,
+    ExportableWorkoutSnapshot,
+    PhotoOverlayWorkoutInfo,
+    FilterableWorkout {
 
     override fun toClusterWorkoutSnapshot(): ClusterWorkoutSnapshot = ClusterWorkoutSnapshot(
         id = id,

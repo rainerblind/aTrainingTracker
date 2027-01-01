@@ -496,10 +496,14 @@ class HrvReadinessDatabaseManager private constructor(context: Context) {
     }
 
     /**
-     * Checks whether at least one morning HRV readiness entry exists for the given [dateIso] (ATT-7532 / REQ-UI-525.3).
+     * Checks whether at least one waking morning HRV/wellness entry exists for the given [dateIso]
+     * (`ATT-7532` / `REQ-UI-525.3`, refined in `ATT-11026` / `REQ-PER-031.3`).
+     *
+     * Excludes passive Health Connect overnight wearable imports ([HrvPosture.OVERNIGHT_WEARABLE])
+     * so overnight Sleep/Resting HR sync never falsely hides the athlete's waking Morning Check prompt.
      *
      * @param dateIso ISO-8601 calendar date ("YYYY-MM-DD").
-     * @return true if at least one entry has been recorded for [dateIso], false otherwise.
+     * @return true if at least one waking Morning Check entry has been recorded for [dateIso], false otherwise.
      */
     @Synchronized
     fun hasCompletedMorningCheck(dateIso: String): Boolean {
@@ -508,10 +512,11 @@ class HrvReadinessDatabaseManager private constructor(context: Context) {
         val query = """
             SELECT ${HrvReadinessDbHelper.COLUMN_ID} FROM ${HrvReadinessDbHelper.TABLE_HRV_READINESS}
             WHERE ${HrvReadinessDbHelper.COLUMN_DATE_ISO} = ?
+              AND ${HrvReadinessDbHelper.COLUMN_POSTURE} != ?
             LIMIT 1
         """
-        db.rawQuery(query, arrayOf(dateIso)).use { cursor ->
-            return cursor != null && cursor.moveToFirst()
+        db.rawQuery(query, arrayOf(dateIso, HrvPosture.OVERNIGHT_WEARABLE.name)).use { cursor ->
+            return cursor.moveToFirst()
         }
     }
 

@@ -492,4 +492,118 @@ class FootPodCalibratorTest {
         assertEquals(0, snapAfterReset.rejectedYaw)
         assertEquals(0, snapAfterReset.rejectedOutlier)
     }
+
+    @Test
+    @Tst("TST-SEN-044.1", "TST-SEN-047.1")
+    fun gentleCurvesAndFastStrideBursts_rejectedByStraightnessHeadingSpanAndSteadySpeedGates_tstSen044_1() {
+        val metersPerDegLat = 111_132.0
+        val metersPerDegLon = 111_132.0 * kotlin.math.cos(Math.toRadians(48.0))
+
+        // 1. Sustained gentle 3.5 deg/s circular curve at 2.2 m/s (~72 deg bend over 45 m, chord/arc ~ 0.94 < 0.985)
+        val calGentleCurve = FootPodCalibrator(initialFactor = 1.02)
+        var lat = 48.0; var lon = 11.0; var rawPodM = 0.0; var headingDeg = 0.0
+        for (sec in 0..240) {
+            if (sec > 0) {
+                headingDeg = (headingDeg + 3.5) % 360.0
+                val rad = Math.toRadians(headingDeg)
+                lat += (2.2 * kotlin.math.cos(rad)) / metersPerDegLat
+                lon += (2.2 * kotlin.math.sin(rad)) / metersPerDegLon
+                rawPodM += 2.2 / 0.95
+            }
+            calGentleCurve.processTelemetry(
+                lat = lat, lon = lon, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 3.0, speedMps = 2.2, cadenceSpm = 166.0,
+                yawRateRadPerSec = null, bearingDeg = headingDeg, timestampMs = 10_000L + sec * 1_000L
+            )
+        }
+        assertEquals("Gentle 3.5 deg/s curve (~72 deg / 45 m) must yield 0 updates", 0, calGentleCurve.updateCount)
+        assertTrue("Curved window rejection must increment rejectedYaw", calGentleCurve.getDiagnosticsSnapshot().rejectedYaw > 0)
+        assertEquals(1.02, calGentleCurve.calibrationFactor, 1e-9)
+
+        // 2. Gentle S-bend (+15 deg then -15 deg => 30 deg heading span > 25 deg despite 0 deg net delta)
+        val calSBend = FootPodCalibrator(initialFactor = 1.02)
+        lat = 48.0; lon = 11.0; rawPodM = 0.0
+        for (sec in 0..240) {
+            val phase = sec % 20
+            val bDeg = when {
+                phase < 10 -> -15.0 + phase * 3.0
+                else -> 15.0 - (phase - 10) * 3.0
+            }
+            if (sec > 0) {
+                val rad = Math.toRadians(bDeg)
+                lat += (2.2 * kotlin.math.cos(rad)) / metersPerDegLat
+                lon += (2.2 * kotlin.math.sin(rad)) / metersPerDegLon
+                rawPodM += 2.2 / 0.96
+            }
+            calSBend.processTelemetry(
+                lat = lat, lon = lon, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 3.0, speedMps = 2.2, cadenceSpm = 166.0,
+                yawRateRadPerSec = null, bearingDeg = (bDeg + 360.0) % 360.0, timestampMs = 10_000L + sec * 1_000L
+            )
+        }
+        assertEquals("S-bend exceeding 25 deg heading span must yield 0 updates", 0, calSBend.updateCount)
+        assertTrue(calSBend.getDiagnosticsSnapshot().rejectedYaw > 0)
+
+        // 3. Fast-stride bursts (2.2 -> 4.0 -> 1.6 m/s with 0.8656 pod over-read) -> rejected by |dv/dt| & settle cooldown
+        val calStrides = FootPodCalibrator(initialFactor = 1.02)
+        lat = 48.0; rawPodM = 0.0
+        for (sec in 0..200) {
+            val cycle = sec % 22
+            val spd = when {
+                cycle < 4 -> 2.2
+                cycle in 4..6 -> 2.2 + (cycle - 3) * 0.6 // +0.6 m/s^2 > 0.45
+                cycle in 7..14 -> 4.0 // 8 s plateau (32 m after 3 s cooldown = 20 m < 45 m)
+                cycle in 15..18 -> 4.0 - (cycle - 14) * 0.6 // -0.6 m/s^2 > 0.45
+                else -> 1.6
+            }
+            if (sec > 0) {
+                lat += spd / metersPerDegLat
+                rawPodM += spd / 0.8656
+            }
+            calStrides.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 3.0, speedMps = spd, cadenceSpm = 178.0,
+                yawRateRadPerSec = null, bearingDeg = 0.0, timestampMs = 10_000L + sec * 1_000L
+            )
+        }
+        assertEquals("Fast-stride bursts must yield 0 updates", 0, calStrides.updateCount)
+        assertTrue(calStrides.getDiagnosticsSnapshot().rejectedSpeedCadence > 0)
+
+        // 4. Smooth sub-threshold speed ramp (2.2 -> 3.8 m/s at 0.20 m/s^2) -> rejected by > 25% speed spread gate
+        val calRamp = FootPodCalibrator(initialFactor = 1.02)
+        lat = 48.0; rawPodM = 0.0
+        for (sec in 0..160) {
+            val p = sec % 16
+            val spd = if (p <= 8) 2.2 + p * 0.20 else 3.8 - (p - 8) * 0.20
+            if (sec > 0) {
+                lat += spd / metersPerDegLat
+                rawPodM += spd / 0.90
+            }
+            calRamp.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 3.0, speedMps = spd, cadenceSpm = 170.0,
+                yawRateRadPerSec = null, bearingDeg = 0.0, timestampMs = 10_000L + sec * 1_000L
+            )
+        }
+        assertEquals("Smooth speed ramp exceeding 25% spread must yield 0 updates", 0, calRamp.updateCount)
+        assertTrue(calRamp.getDiagnosticsSnapshot().rejectedSpeedCadence > 0)
+
+        // 5. Steady straight flat Z2 run (2.2 +/- 0.12 m/s, straightness == 1.0) converges cleanly
+        val calSteady = FootPodCalibrator(initialFactor = 1.0)
+        lat = 48.0; rawPodM = 0.0
+        for (sec in 0..420) {
+            val spd = 2.2 + if (sec % 2 == 0) 0.10 else -0.10
+            if (sec > 0) {
+                lat += spd / metersPerDegLat
+                rawPodM += spd / 1.015
+            }
+            calSteady.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 3.0, speedMps = spd, cadenceSpm = 166.0,
+                yawRateRadPerSec = null, bearingDeg = 0.0, timestampMs = 10_000L + sec * 1_000L
+            )
+        }
+        assertTrue("Steady straight Z2 run must converge cleanly", calSteady.isConverged)
+        assertEquals(1.015, calSteady.calibrationFactor, 0.005)
+    }
 }

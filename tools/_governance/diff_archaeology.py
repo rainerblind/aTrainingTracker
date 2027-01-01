@@ -863,23 +863,79 @@ def verify_sensor_type_javadocs(repo_root=None, require_file=False):
     ]
 
 
-def resolve_weekly_base_ref(repo_root=None, now=None):
+_ISO_WEEK_RE = re.compile(r"^(\d{4})-KW(\d{2})\Z")
+
+
+def parse_iso_week(week_str):
     """
-    REQ-PRO-154.2 (C49-01):
-    Resolves the ISO-week start commit SHA for `--weekly` governance checks by selecting the
-    latest commit on HEAD strictly before Monday 00:00:00 of the current ISO week.
-    Falls back cleanly to the repository root commit (or 'develop' / 'HEAD' if unavailable)
-    when no pre-week commit exists.
+    REQ-PRO-198.2 (ATT-11005 / G52-01):
+    Parses and validates a canonical ISO week label in `YYYY-KWww` format (e.g. `2026-KW52`).
+    Rejects non-strings, trailing newlines (`\\Z`), and non-existent ISO weeks (e.g. `2025-KW53`,
+    `2026-KW00`, `2026-KW54`) via `datetime.date.fromisocalendar(year, week, 1)`.
+    Returns `(iso_year: int, iso_week: int)`.
+    """
+    if not isinstance(week_str, str):
+        raise ValueError(
+            f"Invalid ISO week '{week_str}'; expected string in YYYY-KWww format (e.g. 2026-KW52)."
+        )
+    m = _ISO_WEEK_RE.match(week_str)
+    if not m:
+        raise ValueError(
+            f"Invalid ISO week '{week_str}'; expected YYYY-KWww (e.g. 2026-KW52)."
+        )
+    iso_year, iso_week = int(m.group(1)), int(m.group(2))
+    try:
+        datetime.date.fromisocalendar(iso_year, iso_week, 1)
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid ISO week '{week_str}': {exc} (expected valid YYYY-KWww)."
+        ) from exc
+    return iso_year, iso_week
+
+
+def resolve_weekly_base_ref(repo_root=None, now=None, week=None):
+    """
+    REQ-PRO-154.2 (C49-01) / REQ-PRO-198.2-.3 (ATT-11005 / G52-01):
+    Resolves the ISO-week start commit SHA for `--weekly` / `--week` governance checks by selecting
+    the latest commit on HEAD strictly before Monday 00:00:00 of the target ISO week.
+    - When `week` (`YYYY-KWww`) is provided, resolves that exact ISO week without Monday lookback.
+    - When `week` is None and `now` (or current time) falls within the first 24 hours of a new ISO
+      week (Monday 00:00:00 through 23:59:59.999999), shifts back 7 days to the completed prior ISO week.
+    - Preserves naive local vs tz-aware UTC/offset cutoffs and uses `-1s` (Sunday 23:59:59) so
+      `git log --before=` is strictly `< Monday 00:00:00`.
+    Falls back cleanly to the repository root commit (or 'develop' / 'HEAD' if unavailable).
     Returns (resolved_ref: str, description: str).
     """
     cwd = repo_root if repo_root else os.getcwd()
-    ref_dt = now if now is not None else datetime.datetime.now()
-    iso_year, iso_week, _ = ref_dt.isocalendar()
-    week_start = datetime.datetime.fromisocalendar(iso_year, iso_week, 1).replace(
-        hour=0, minute=0, second=0, microsecond=0
+    lookback_applied = False
+    if week is not None:
+        iso_year, iso_week = parse_iso_week(week)
+        tzinfo = now.tzinfo if now is not None else None
+        week_start = datetime.datetime.fromisocalendar(iso_year, iso_week, 1).replace(
+            hour=0, minute=0, second=0, microsecond=0, tzinfo=tzinfo
+        )
+    else:
+        ref_dt = now if now is not None else datetime.datetime.now()
+        cur_year, cur_week, _ = ref_dt.isocalendar()
+        cur_week_start = datetime.datetime.fromisocalendar(cur_year, cur_week, 1).replace(
+            hour=0, minute=0, second=0, microsecond=0, tzinfo=ref_dt.tzinfo
+        )
+        if datetime.timedelta(0) <= (ref_dt - cur_week_start) < datetime.timedelta(hours=24):
+            week_start = cur_week_start - datetime.timedelta(days=7)
+            iso_year, iso_week, _ = week_start.isocalendar()
+            lookback_applied = True
+        else:
+            week_start = cur_week_start
+            iso_year, iso_week = cur_year, cur_week
+
+    cutoff_dt = week_start - datetime.timedelta(seconds=1)
+    cutoff_str = (
+        cutoff_dt.isoformat()
+        if week_start.tzinfo is not None
+        else cutoff_dt.strftime("%Y-%m-%d %H:%M:%S")
     )
-    cutoff_str = week_start.strftime("%Y-%m-%d 00:00:00")
     week_label = f"{iso_year}-KW{iso_week:02d}"
+    lookback_tag = "Monday lookback; " if lookback_applied else ""
 
     try:
         sha = subprocess.check_output(
@@ -889,7 +945,7 @@ def resolve_weekly_base_ref(repo_root=None, now=None):
             timeout=30,
         ).decode("utf-8", errors="replace").strip()
         if sha:
-            return sha, f"{week_label} (pre-{week_start.strftime('%Y-%m-%d')} commit {sha[:8]})"
+            return sha, f"{week_label} ({lookback_tag}pre-{week_start.strftime('%Y-%m-%d')} commit {sha[:8]})"
     except Exception as _exc:
         _log_swallowed_exception("diff_archaeology.resolve_weekly_base_ref:876", _exc)
 
@@ -903,7 +959,7 @@ def resolve_weekly_base_ref(repo_root=None, now=None):
         if roots and roots[0].strip():
             root_sha = roots[0].strip()
             return root_sha, (
-                f"{week_label} fallback (no pre-{week_start.strftime('%Y-%m-%d')} commit; "
+                f"{week_label} fallback ({lookback_tag}no pre-{week_start.strftime('%Y-%m-%d')} commit; "
                 f"using root {root_sha[:8]})"
             )
     except Exception as _exc:
@@ -918,10 +974,10 @@ def resolve_weekly_base_ref(repo_root=None, now=None):
             timeout=30,
         )
         if ret == 0:
-            return "develop", f"{week_label} fallback (using develop)"
+            return "develop", f"{week_label} fallback ({lookback_tag}using develop)"
     except Exception as _exc:
         _log_swallowed_exception("diff_archaeology.resolve_weekly_base_ref:905", _exc)
 
-    return "HEAD", f"{week_label} fallback (using HEAD)"
+    return "HEAD", f"{week_label} fallback ({lookback_tag}using HEAD)"
 
 

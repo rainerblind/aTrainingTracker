@@ -37,7 +37,7 @@ USAGE_TEXT = (
     "                                                        Close a per-Schicht Review & Retro ticket to Erledigt after verifying rollup evidence (coordinator only)\n"
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
     "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>] [--weekly-key <KEY>] [--no-scorecard]\n"
-    "  post-schicht-handoff --schicht <NAME> [--sha <SHA>] [--tier2-mode <MODE>] [--tier2-status <STATUS>] [--delivered <CSV>] [--sp <N>] [--wip <CSV>] [--apk <STATUS>] [--archived-453 <N>] [--blockers <CSV>] [--week <YYYY-KWww>]\n"
+    "  post-schicht-handoff --schicht <NAME> [--sha <SHA>] [--tier2-mode <MODE>] [--tier2-status <STATUS>] [--delivered <CSV>] [--sp <N>] [--wip <CSV>] [--apk <STATUS>] [--archived-453 <N>] [--blockers <CSV>] [--week <YYYY-KWww>] [--sprint-id <ID>] [--metrics-cache <PATH>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
     "  ensure-weekly-reviews [--force] [--claude-completion]\n"
     "                                                        Check/create mandatory 8-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta, Reddit Community Scan & PO Decision Session tickets\n"
@@ -86,7 +86,7 @@ USAGE_TEXT = (
     "  clear-fixversion KEY                                  Clear Lösungsversion on issue\n"
     "  rank-top KEY                                          Rank issue at the very top of the backlog\n"
     "  create-subtask PARENT_KEY SUMMARY DESC [--add-to-sprint]\n"
-    "  sprint-metrics [--sprint <ID|NAME>] [--record] [--post-to-retro] [--no-weekly-rollup] [--backfill=N] [--repo-root <DIR>] [--allow-detached]\n"
+    "  sprint-metrics [--sprint <ID|NAME>] [--record] [--post-to-retro] [--no-weekly-rollup] [--backfill=N] [--backfill-week <YYYY-KWww>] [--force] [--repo-root <DIR>] [--allow-detached]\n"
     "                                                        Calculate PA 4.1 sprint metrics and PA 4.2 SPC control limits (auto-rolls up to Wochen Review & Retro with --post-to-retro)\n"
     "  export-gates [--sprint <ID|NAME>] [--out <FILE>]\n"
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
@@ -280,7 +280,7 @@ def main(argv=None, facade=None):
                     role=active_role, sync_scorecard=(not no_scorecard), weekly_key=opts["weekly-key"],
                 )
             elif cmd in ("post-schicht-handoff", "post_schicht_handoff"):
-                opts = {"schicht": None, "sha": "", "tier2-mode": "merge-safety", "tier2-status": "PASS", "sp": None, "apk": "N/A", "archived-453": "0", "week": None}
+                opts = {"schicht": None, "sha": "", "tier2-mode": "merge-safety", "tier2-status": "PASS", "sp": None, "apk": "N/A", "archived-453": "0", "week": None, "sprint-id": None, "metrics-cache": None}
                 lists = {"delivered": [], "wip": [], "blockers": []}
                 idx = 1
                 while idx < len(remaining_argv):
@@ -305,6 +305,8 @@ def main(argv=None, facade=None):
                     tier2_status=opts["tier2-status"], delivered=lists["delivered"], delivered_sp=opts["sp"],
                     wip=lists["wip"], apk_status=opts["apk"], archived_453=int(opts["archived-453"] or 0),
                     blockers=lists["blockers"], target_week=opts["week"], role=active_role,
+                    sprint_id=opts["sprint-id"], metrics_cache_path=opts["metrics-cache"],
+                    write_default_cache=True,
                 )
             elif cmd in ("ensure-weekly-reviews", "ensure_weekly_reviews", "ensure-weekly-review", "ensure_weekly_review"):
                 force = "--force" in remaining_argv
@@ -644,6 +646,8 @@ def main(argv=None, facade=None):
                 post_to_retro = False
                 weekly_rollup = True
                 backfill = None
+                backfill_week = None
+                force_backfill = False
                 refresh_ha = False
                 repo_root_arg = None
                 allow_detached_arg = False
@@ -675,6 +679,13 @@ def main(argv=None, facade=None):
                     elif a == "--backfill" and idx + 1 < len(remaining_argv):
                         backfill = remaining_argv[idx + 1]
                         idx += 1
+                    elif a.startswith("--backfill-week="):
+                        backfill_week = a.split("=", 1)[1]
+                    elif a == "--backfill-week" and idx + 1 < len(remaining_argv):
+                        backfill_week = remaining_argv[idx + 1]
+                        idx += 1
+                    elif a == "--force":
+                        force_backfill = True
                     elif not a.startswith("--") and not sprint_arg:
                         sprint_arg = a
                     idx += 1
@@ -684,6 +695,8 @@ def main(argv=None, facade=None):
                         record=record,
                         post_to_retro=post_to_retro,
                         backfill=backfill,
+                        backfill_week=backfill_week,
+                        force=force_backfill,
                         role=active_role,
                         weekly_rollup=weekly_rollup,
                         refresh_human_acceptance=refresh_ha,

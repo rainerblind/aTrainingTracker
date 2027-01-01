@@ -111,6 +111,7 @@ class InterfaceSignatureDriftContractTest {
             "TrackingMapState" to "com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingMapState",
             "AftermathMapUIState" to "com.atrainingtracker.trainingtracker.ui.map.AftermathMapUIState",
             "WorkoutData" to "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData",
+            "ExportableWorkoutSnapshot" to "com.atrainingtracker.trainingtracker.repositories.ExportableWorkoutSnapshot",
             "WorkoutSummaryUpdate" to "com.atrainingtracker.trainingtracker.database.WorkoutSummaryUpdate",
             "SensorType" to "com.atrainingtracker.banalservice.sensor.SensorType",
             "SensorData" to "com.atrainingtracker.banalservice.sensor.SensorData",

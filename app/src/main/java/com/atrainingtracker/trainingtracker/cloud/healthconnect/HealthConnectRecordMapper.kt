@@ -38,7 +38,8 @@ import androidx.health.connect.client.units.Power
 import androidx.health.connect.client.units.Velocity
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.database.WorkoutTelemetrySample
+import com.atrainingtracker.trainingtracker.repositories.ExportableWorkoutSnapshot
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
 import java.time.LocalDateTime
@@ -54,6 +55,17 @@ import java.time.format.DateTimeParseException
 object HealthConnectRecordMapper {
 
     private const val MAX_CHUNK_SIZE = 2000
+    private const val MAX_SAMPLE_SPAN_SECONDS = 86400L * 7
+    private const val MIN_LAT = -90.0
+    private const val MAX_LAT = 90.0
+    private const val MIN_LON = -180.0
+    private const val MAX_LON = 180.0
+    private const val MIN_ALT_M = -500.0
+    private const val MAX_ALT_M = 9000.0
+    private const val MAX_HEART_RATE_BPM = 299
+    private const val MAX_POWER_WATTS = 4000.0
+    private const val MAX_SPEED_MPS = 150.0
+    private const val MAX_CADENCE_RPM = 300.0
     private val DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
     /**
@@ -77,7 +89,7 @@ object HealthConnectRecordMapper {
      * Builds the main [ExerciseSessionRecord] for Health Connect.
      */
     fun buildExerciseSessionRecord(
-        workoutData: WorkoutData,
+        workoutData: ExportableWorkoutSnapshot,
         route: ExerciseRoute? = null
     ): ExerciseSessionRecord {
         val startTime = Instant.ofEpochSecond(workoutData.startTimeS)
@@ -109,9 +121,18 @@ object HealthConnectRecordMapper {
      */
     fun extractRecords(
         context: Context,
-        workoutData: WorkoutData
+        workoutData: ExportableWorkoutSnapshot
     ): Pair<ExerciseSessionRecord, List<Record>> = runBlocking {
         extractRecords(context, workoutData, hasRoutePermission = true)
+    }
+
+    private class ExtractedSampleBuffers {
+        val routeLocations = mutableListOf<ExerciseRoute.Location>()
+        val hrSamples = mutableListOf<HeartRateRecord.Sample>()
+        val powerSamples = mutableListOf<PowerRecord.Sample>()
+        val speedSamples = mutableListOf<SpeedRecord.Sample>()
+        val cyclingCadenceSamples = mutableListOf<CyclingPedalingCadenceRecord.Sample>()
+        val stepsCadenceSamples = mutableListOf<StepsCadenceRecord.Sample>()
     }
 
     /**
@@ -121,83 +142,23 @@ object HealthConnectRecordMapper {
      */
     suspend fun extractRecords(
         context: Context,
-        workoutData: WorkoutData,
+        workoutData: ExportableWorkoutSnapshot,
         hasRoutePermission: Boolean = true,
         repository: WorkoutSamplesRepository = WorkoutSamplesRepository.getInstance(context)
     ): Pair<ExerciseSessionRecord, List<Record>> {
         val startTime = Instant.ofEpochSecond(workoutData.startTimeS)
         val durationSec = maxOf(1L, workoutData.totalTimeSec)
-        val endTime = startTime.plusSeconds(durationSec)
         val zoneOffset = ZoneId.systemDefault().rules.getOffset(startTime)
         val baseId = "workout_${workoutData.fileBaseName ?: workoutData.id}"
 
-        val routeLocations = mutableListOf<ExerciseRoute.Location>()
-        val hrSamples = mutableListOf<HeartRateRecord.Sample>()
-        val powerSamples = mutableListOf<PowerRecord.Sample>()
-        val speedSamples = mutableListOf<SpeedRecord.Sample>()
-        val cyclingCadenceSamples = mutableListOf<CyclingPedalingCadenceRecord.Sample>()
-        val stepsCadenceSamples = mutableListOf<StepsCadenceRecord.Sample>()
-
-        val fileBaseName = workoutData.fileBaseName
-        if (!fileBaseName.isNullOrBlank()) {
-            val samples = repository.getSamples(fileBaseName)
-            for (sample in samples) {
-                val sampleTime = parseSampleTime(sample.timeString, startTime, sample.sampleIdx)
-                if (sampleTime.isBefore(startTime) || sampleTime.isAfter(startTime.plusSeconds(maxOf(durationSec, 86400L * 7)))) {
-                    continue
-                }
-
-                // GPS Route (only for non-trainer outdoor sessions when route permission is granted)
-                if (hasRoutePermission && !workoutData.trainer) {
-                    val lat = sample.latitude
-                    val lon = sample.longitude
-                    if (lat != null && lon != null && !lat.isNaN() && !lon.isNaN() &&
-                        lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0 &&
-                        (lat != 0.0 || lon != 0.0)
-                    ) {
-                        val alt = sample.altitude?.takeIf { !it.isNaN() && it in -500.0..9000.0 }?.let { Length.meters(it) }
-                        routeLocations.add(
-                            ExerciseRoute.Location(
-                                time = sampleTime,
-                                latitude = lat,
-                                longitude = lon,
-                                altitude = alt
-                            )
-                        )
-                    }
-                }
-
-                // Heart Rate
-                sample.heartRate?.takeIf { it in 1..299 }?.let { hr ->
-                    hrSamples.add(HeartRateRecord.Sample(time = sampleTime, beatsPerMinute = hr.toLong()))
-                }
-
-                // Power
-                sample.powerWatts?.takeIf { !it.isNaN() && it in 0.0..4000.0 }?.let { pwr ->
-                    powerSamples.add(PowerRecord.Sample(time = sampleTime, power = Power.watts(pwr)))
-                }
-
-                // Speed
-                sample.speedMps?.takeIf { !it.isNaN() && it in 0.0..150.0 }?.let { spd ->
-                    speedSamples.add(SpeedRecord.Sample(time = sampleTime, speed = Velocity.metersPerSecond(spd)))
-                }
-
-                // Cadence
-                sample.cadenceRpm?.takeIf { !it.isNaN() && it in 0.0..300.0 }?.let { cad ->
-                    if (workoutData.bSportType == BSportType.BIKE) {
-                        cyclingCadenceSamples.add(
-                            CyclingPedalingCadenceRecord.Sample(time = sampleTime, revolutionsPerMinute = cad)
-                        )
-                    } else if (workoutData.bSportType == BSportType.RUN) {
-                        stepsCadenceSamples.add(
-                            StepsCadenceRecord.Sample(time = sampleTime, rate = cad)
-                        )
-                    }
-                }
-            }
-        }
-
-        val distinctRouteLocations = routeLocations.distinctBy { it.time }.sortedBy { it.time }
+        val buffers = collectWorkoutSeriesSamples(
+            workoutData = workoutData,
+            hasRoutePermission = hasRoutePermission,
+            repository = repository,
+            startTime = startTime,
+            durationSec = durationSec
+        )
+        val distinctRouteLocations = buffers.routeLocations.distinctBy { it.time }.sortedBy { it.time }
         val route = if (hasRoutePermission && distinctRouteLocations.isNotEmpty()) {
             ExerciseRoute(distinctRouteLocations)
         } else {
@@ -205,134 +166,179 @@ object HealthConnectRecordMapper {
         }
 
         val sessionRecord = buildExerciseSessionRecord(workoutData, route)
-        val effectiveEndTime = sessionRecord.endTime
         val seriesRecords = mutableListOf<Record>()
+        appendSeriesRecords(buffers, baseId, zoneOffset, seriesRecords)
+        appendScalarRecords(workoutData, baseId, startTime, sessionRecord.endTime, zoneOffset, seriesRecords)
+        return Pair(sessionRecord, seriesRecords)
+    }
 
-        // Series records partitioned into chunks of <= 2,000 samples (REQ-SET-101.3)
-        val distinctHrSamples = hrSamples.distinctBy { it.time }.sortedBy { it.time }
-        addChunkedSeries(
-            samples = distinctHrSamples,
-            chunkSize = MAX_CHUNK_SIZE,
-            target = seriesRecords
-        ) { chunk, chunkStart, chunkEnd, idSuffix ->
-            HeartRateRecord(
-                startTime = chunkStart,
-                startZoneOffset = zoneOffset,
-                endTime = chunkEnd,
-                endZoneOffset = zoneOffset,
-                samples = chunk,
-                metadata = createMetadata("${baseId}_hr$idSuffix")
-            )
+    private suspend fun collectWorkoutSeriesSamples(
+        workoutData: ExportableWorkoutSnapshot,
+        hasRoutePermission: Boolean,
+        repository: WorkoutSamplesRepository,
+        startTime: Instant,
+        durationSec: Long
+    ): ExtractedSampleBuffers {
+        val buffers = ExtractedSampleBuffers()
+        val fileBaseName = workoutData.fileBaseName
+        if (fileBaseName.isNullOrBlank()) return buffers
+
+        val maxEndTime = startTime.plusSeconds(maxOf(durationSec, MAX_SAMPLE_SPAN_SECONDS))
+        val includeRoute = hasRoutePermission && !workoutData.trainer
+        for (sample in repository.getSamples(fileBaseName)) {
+            val sampleTime = parseSampleTime(sample.timeString, startTime, sample.sampleIdx)
+            if (sampleTime.isBefore(startTime) || sampleTime.isAfter(maxEndTime)) continue
+            if (includeRoute) {
+                appendRouteLocation(sample, sampleTime, buffers.routeLocations)
+            }
+            appendTelemetrySample(sample, sampleTime, workoutData.bSportType, buffers)
         }
+        return buffers
+    }
 
-        val distinctPowerSamples = powerSamples.distinctBy { it.time }.sortedBy { it.time }
-        addChunkedSeries(
-            samples = distinctPowerSamples,
-            chunkSize = MAX_CHUNK_SIZE,
-            target = seriesRecords
-        ) { chunk, chunkStart, chunkEnd, idSuffix ->
-            PowerRecord(
-                startTime = chunkStart,
-                startZoneOffset = zoneOffset,
-                endTime = chunkEnd,
-                endZoneOffset = zoneOffset,
-                samples = chunk,
-                metadata = createMetadata("${baseId}_power$idSuffix")
-            )
+    private fun appendRouteLocation(
+        sample: WorkoutTelemetrySample,
+        sampleTime: Instant,
+        target: MutableList<ExerciseRoute.Location>
+    ) {
+        val lat = sample.latitude
+        val lon = sample.longitude
+        val validCoords = lat != null && lon != null && !lat.isNaN() && !lon.isNaN() &&
+            lat in MIN_LAT..MAX_LAT && lon in MIN_LON..MAX_LON && (lat != 0.0 || lon != 0.0)
+        if (validCoords && lat != null && lon != null) {
+            val alt = sample.altitude?.takeIf { !it.isNaN() && it in MIN_ALT_M..MAX_ALT_M }?.let { Length.meters(it) }
+            target.add(ExerciseRoute.Location(time = sampleTime, latitude = lat, longitude = lon, altitude = alt))
         }
+    }
 
-        val distinctSpeedSamples = speedSamples.distinctBy { it.time }.sortedBy { it.time }
-        addChunkedSeries(
-            samples = distinctSpeedSamples,
-            chunkSize = MAX_CHUNK_SIZE,
-            target = seriesRecords
-        ) { chunk, chunkStart, chunkEnd, idSuffix ->
-            SpeedRecord(
-                startTime = chunkStart,
-                startZoneOffset = zoneOffset,
-                endTime = chunkEnd,
-                endZoneOffset = zoneOffset,
-                samples = chunk,
-                metadata = createMetadata("${baseId}_speed$idSuffix")
-            )
+    private fun appendTelemetrySample(
+        sample: WorkoutTelemetrySample,
+        sampleTime: Instant,
+        sportType: BSportType,
+        buffers: ExtractedSampleBuffers
+    ) {
+        sample.heartRate?.takeIf { it in 1..MAX_HEART_RATE_BPM }?.let {
+            buffers.hrSamples.add(HeartRateRecord.Sample(time = sampleTime, beatsPerMinute = it.toLong()))
         }
+        sample.powerWatts?.takeIf { !it.isNaN() && it in 0.0..MAX_POWER_WATTS }?.let {
+            buffers.powerSamples.add(PowerRecord.Sample(time = sampleTime, power = Power.watts(it)))
+        }
+        sample.speedMps?.takeIf { !it.isNaN() && it in 0.0..MAX_SPEED_MPS }?.let {
+            buffers.speedSamples.add(SpeedRecord.Sample(time = sampleTime, speed = Velocity.metersPerSecond(it)))
+        }
+        sample.cadenceRpm?.takeIf { !it.isNaN() && it in 0.0..MAX_CADENCE_RPM }?.let { cad ->
+            if (sportType == BSportType.BIKE) {
+                buffers.cyclingCadenceSamples.add(
+                    CyclingPedalingCadenceRecord.Sample(time = sampleTime, revolutionsPerMinute = cad)
+                )
+            } else if (sportType == BSportType.RUN) {
+                buffers.stepsCadenceSamples.add(StepsCadenceRecord.Sample(time = sampleTime, rate = cad))
+            }
+        }
+    }
 
-        val distinctCyclingCadenceSamples = cyclingCadenceSamples.distinctBy { it.time }.sortedBy { it.time }
+    private fun appendSeriesRecords(
+        buffers: ExtractedSampleBuffers,
+        baseId: String,
+        zoneOffset: java.time.ZoneOffset,
+        seriesRecords: MutableList<Record>
+    ) {
         addChunkedSeries(
-            samples = distinctCyclingCadenceSamples,
-            chunkSize = MAX_CHUNK_SIZE,
-            target = seriesRecords
-        ) { chunk, chunkStart, chunkEnd, idSuffix ->
+            buffers.hrSamples.distinctBy { it.time }.sortedBy { it.time },
+            MAX_CHUNK_SIZE,
+            seriesRecords
+        ) { chunk, start, end, suffix ->
+            HeartRateRecord(start, zoneOffset, end, zoneOffset, chunk, createMetadata("${baseId}_hr$suffix"))
+        }
+        addChunkedSeries(
+            buffers.powerSamples.distinctBy { it.time }.sortedBy { it.time },
+            MAX_CHUNK_SIZE,
+            seriesRecords
+        ) { chunk, start, end, suffix ->
+            PowerRecord(start, zoneOffset, end, zoneOffset, chunk, createMetadata("${baseId}_power$suffix"))
+        }
+        addChunkedSeries(
+            buffers.speedSamples.distinctBy { it.time }.sortedBy { it.time },
+            MAX_CHUNK_SIZE,
+            seriesRecords
+        ) { chunk, start, end, suffix ->
+            SpeedRecord(start, zoneOffset, end, zoneOffset, chunk, createMetadata("${baseId}_speed$suffix"))
+        }
+        addChunkedSeries(
+            buffers.cyclingCadenceSamples.distinctBy { it.time }.sortedBy { it.time },
+            MAX_CHUNK_SIZE,
+            seriesRecords
+        ) { chunk, start, end, suffix ->
             CyclingPedalingCadenceRecord(
-                startTime = chunkStart,
-                startZoneOffset = zoneOffset,
-                endTime = chunkEnd,
-                endZoneOffset = zoneOffset,
-                samples = chunk,
-                metadata = createMetadata("${baseId}_cadence$idSuffix")
+                start,
+                zoneOffset,
+                end,
+                zoneOffset,
+                chunk,
+                createMetadata("${baseId}_cadence$suffix")
             )
         }
-
-        val distinctStepsCadenceSamples = stepsCadenceSamples.distinctBy { it.time }.sortedBy { it.time }
         addChunkedSeries(
-            samples = distinctStepsCadenceSamples,
-            chunkSize = MAX_CHUNK_SIZE,
-            target = seriesRecords
-        ) { chunk, chunkStart, chunkEnd, idSuffix ->
+            buffers.stepsCadenceSamples.distinctBy { it.time }.sortedBy { it.time },
+            MAX_CHUNK_SIZE,
+            seriesRecords
+        ) { chunk, start, end, suffix ->
             StepsCadenceRecord(
-                startTime = chunkStart,
-                startZoneOffset = zoneOffset,
-                endTime = chunkEnd,
-                endZoneOffset = zoneOffset,
-                samples = chunk,
-                metadata = createMetadata("${baseId}_step_cadence$idSuffix")
+                start,
+                zoneOffset,
+                end,
+                zoneOffset,
+                chunk,
+                createMetadata("${baseId}_step_cadence$suffix")
             )
         }
+    }
 
-        // Distance record
+    private fun appendScalarRecords(
+        workoutData: ExportableWorkoutSnapshot,
+        baseId: String,
+        startTime: Instant,
+        effectiveEndTime: Instant,
+        zoneOffset: java.time.ZoneOffset,
+        seriesRecords: MutableList<Record>
+    ) {
         if (workoutData.totalDistance > 0.0) {
             seriesRecords.add(
                 DistanceRecord(
-                    startTime = startTime,
-                    startZoneOffset = zoneOffset,
-                    endTime = effectiveEndTime,
-                    endZoneOffset = zoneOffset,
-                    distance = Length.meters(workoutData.totalDistance),
-                    metadata = createMetadata("${baseId}_distance")
+                    startTime,
+                    zoneOffset,
+                    effectiveEndTime,
+                    zoneOffset,
+                    Length.meters(workoutData.totalDistance),
+                    createMetadata("${baseId}_distance")
                 )
             )
         }
-
-        // Elevation gained record
         if (workoutData.ascentMeters > 0) {
             seriesRecords.add(
                 ElevationGainedRecord(
-                    startTime = startTime,
-                    startZoneOffset = zoneOffset,
-                    endTime = effectiveEndTime,
-                    endZoneOffset = zoneOffset,
-                    elevation = Length.meters(workoutData.ascentMeters.toDouble()),
-                    metadata = createMetadata("${baseId}_elevation")
+                    startTime,
+                    zoneOffset,
+                    effectiveEndTime,
+                    zoneOffset,
+                    Length.meters(workoutData.ascentMeters.toDouble()),
+                    createMetadata("${baseId}_elevation")
                 )
             )
         }
-
-        // Total calories burned record (numeric primitive from WorkoutData, REQ-SET-101.2)
         val calories = extractCalories(workoutData)
         if (calories > 0.0) {
             seriesRecords.add(
                 TotalCaloriesBurnedRecord(
-                    startTime = startTime,
-                    startZoneOffset = zoneOffset,
-                    endTime = effectiveEndTime,
-                    endZoneOffset = zoneOffset,
-                    energy = Energy.kilocalories(calories),
-                    metadata = createMetadata("${baseId}_calories")
+                    startTime,
+                    zoneOffset,
+                    effectiveEndTime,
+                    zoneOffset,
+                    Energy.kilocalories(calories),
+                    createMetadata("${baseId}_calories")
                 )
             )
         }
-
-        return Pair(sessionRecord, seriesRecords)
     }
 
     private fun createMetadata(clientRecordId: String): Metadata {
@@ -381,7 +387,7 @@ object HealthConnectRecordMapper {
         return fallbackStartTime.plusSeconds(sampleIdx)
     }
 
-    private fun extractCalories(workoutData: WorkoutData): Double {
+    private fun extractCalories(workoutData: ExportableWorkoutSnapshot): Double {
         return workoutData.calories?.takeIf { it > 0 }?.toDouble() ?: 0.0
     }
 }

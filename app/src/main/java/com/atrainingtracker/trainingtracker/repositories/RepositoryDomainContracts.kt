@@ -19,11 +19,15 @@
 package com.atrainingtracker.trainingtracker.repositories
 
 import android.content.Context
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.database.DevicesDatabaseMigrationV20Helper
+import com.atrainingtracker.database.DatabaseConstants
 import com.atrainingtracker.trainingtracker.database.ClusterWorkoutSnapshot
+import com.atrainingtracker.trainingtracker.exporter.ExportInfo
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
+import com.google.android.gms.maps.model.LatLng
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
@@ -312,3 +316,228 @@ private class DirectSqliteCrankLengthPort(private val appContext: Context) : Cra
             DevicesDatabaseMigrationV20Helper.setCrankLengthMm(dbManager, deviceId, normalized)
         }
 }
+
+/**
+ * Covariant domain snapshot of a workout for export & Health Connect sync, decoupling
+ * `ExportManager`, `HealthConnectManager`, and `HealthConnectRecordMapper` from
+ * `ui.aftermath.WorkoutData` (`REQ-ARC-015.1`).
+ */
+interface ExportableWorkoutSnapshot {
+    val id: Long
+    val fileBaseName: String?
+    val workoutName: String
+    val bSportType: BSportType
+    val startTimeS: Long
+    val totalTimeSec: Long
+    val trainer: Boolean
+    val totalDistance: Double
+    val ascentMeters: Long
+    val calories: Int?
+    val uploadToStrava: Int
+    val syncToHealthConnect: Boolean?
+}
+
+/**
+ * Dependency-inversion port allowing `ExportWorker` to update export notifications without
+ * importing `ui.components.export.ExportNotificationManager` (`REQ-ARC-015.1`).
+ */
+object ExportNotificationPort {
+    @Volatile
+    private var handler: ((Context, ExportInfo, Boolean) -> Unit)? = null
+
+    fun register(notificationHandler: ((Context, ExportInfo, Boolean) -> Unit)?) {
+        handler = notificationHandler
+    }
+
+    fun updateNotification(context: Context, exportInfo: ExportInfo, isFinished: Boolean) {
+        handler?.invoke(context, exportInfo, isFinished)
+    }
+}
+
+/**
+ * Dependency-inversion port allowing `StravaUploader` to query and update Strava upload state
+ * without importing `ui.components.export.ExportStatusRepository` (`REQ-ARC-015.1`).
+ */
+interface StravaUploadPersistencePort {
+    fun getStravaActivityId(fileBaseName: String): String?
+    fun deleteStravaWorkout(fileBaseName: String): Int
+    fun updateStravaAll(
+        fileBaseName: String,
+        uploadId: String?,
+        activityId: String?,
+        status: String?,
+        activityData: String?
+    )
+    fun updateStravaUploadId(fileBaseName: String, uploadId: String)
+    fun updateStravaStatus(fileBaseName: String, status: String)
+    fun updateStravaActivityId(fileBaseName: String, activityId: String)
+    fun updateStravaActivityData(fileBaseName: String, activityData: String?)
+
+    companion object {
+        @Volatile
+        private var provider: ((Context) -> StravaUploadPersistencePort)? = null
+
+        fun registerProvider(portProvider: ((Context) -> StravaUploadPersistencePort)?) {
+            provider = portProvider
+        }
+
+        fun resolve(context: Context): StravaUploadPersistencePort {
+            val appCtx = runCatching { context.applicationContext ?: context }.getOrDefault(context)
+            return provider?.invoke(appCtx) ?: DirectSqliteStravaUploadPort(appCtx)
+        }
+    }
+}
+
+private class DirectSqliteStravaUploadPort(private val appContext: Context) : StravaUploadPersistencePort {
+    private val db get() = StravaUploadDbHelper.getInstance(appContext)
+    override fun getStravaActivityId(fileBaseName: String): String? = db.getActivityId(fileBaseName)
+    override fun deleteStravaWorkout(fileBaseName: String): Int = db.deleteWorkout(fileBaseName)
+    override fun updateStravaAll(
+        fileBaseName: String,
+        uploadId: String?,
+        activityId: String?,
+        status: String?,
+        activityData: String?
+    ) = db.updateAll(fileBaseName, uploadId, activityId, status, activityData)
+    override fun updateStravaUploadId(fileBaseName: String, uploadId: String) =
+        db.updateUploadId(fileBaseName, uploadId)
+    override fun updateStravaStatus(fileBaseName: String, status: String) =
+        db.updateStatus(fileBaseName, status)
+    override fun updateStravaActivityId(fileBaseName: String, activityId: String) =
+        db.updateActivityId(fileBaseName, activityId)
+    override fun updateStravaActivityData(fileBaseName: String, activityData: String?) =
+        db.updateStravaActivityData(fileBaseName, activityData)
+}
+
+/** Encapsulated domain DTO for workout export headers (`REQ-DAT-042.3`, `REQ-ARC-015.1`). */
+data class WorkoutExportHeader(
+    val workoutId: Long = DatabaseConstants.INVALID_ID,
+    val fileBaseName: String = "",
+    val startTime: String = "",
+    val totalTime: String = "0",
+    val data: String = "--------",
+    val goal: String = "",
+    val method: String = "",
+    val totalDistance: String = "0",
+    val description: String = "",
+    val workoutName: String = "",
+    val sportTypeId: Long = DatabaseConstants.INVALID_ID,
+    val indoorTrainerSession: Boolean = false,
+    val calories: Int? = null,
+    val totalAscent: Int? = null,
+    val totalDescent: Int? = null,
+    val avgSpeedMps: Double? = null,
+    val rpe: Int? = null,
+    val feel: Int? = null,
+    val commute: Boolean = false,
+    val race: Boolean = false,
+    val epic: Boolean = false,
+    val equipmentId: Long? = null,
+    val equipmentName: String? = null,
+    val normalizedPower: Double? = null,
+    val intensityFactor: Double? = null,
+    val tss: Double? = null,
+    val workKj: Double? = null
+)
+
+/** Domain record representing an individual sample during workout stream export (`REQ-DAT-042.2`, `REQ-ARC-015.1`). */
+data class WorkoutSampleRecord(
+    val time: String? = null,
+    val lapNr: Int = 0,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val altitude: Double? = null,
+    val distanceM: Double? = null,
+    val speedMps: Double? = null,
+    val hr: Int? = null,
+    val cadence: Double? = null,
+    val power: Double? = null,
+    val temperature: Double? = null,
+    val radarThreatCount: Int? = null,
+    val radarClosestDistanceM: Double? = null,
+    val radarApproachSpeedMps: Double? = null,
+    val radarVehicleCount: Int? = null,
+    val radarPassingDistanceM: Double? = null,
+    val radarLargeVehicleCount: Int? = null,
+    val pedalPowerBalance: Double? = null,
+    val torqueEffectivenessL: Double? = null,
+    val torqueEffectivenessR: Double? = null,
+    val pedalSmoothnessL: Double? = null,
+    val pedalSmoothnessR: Double? = null,
+    val pedalSmoothnessCombined: Double? = null,
+    val verticalOscillationCm: Double? = null,
+    val groundContactTimeMs: Double? = null,
+    val groundContactBalancePct: Double? = null,
+    val stepLengthM: Double? = null,
+    val verticalRatioPct: Double? = null,
+    val timeTotalS: Int? = null,
+    val torque: Double? = null
+)
+
+/** Functional streaming consumer for sample iteration (`REQ-DAT-042.2`, `REQ-ARC-015.1`). */
+fun interface SampleConsumer {
+    fun accept(sample: WorkoutSampleRecord)
+}
+
+/** Abortable streaming consumer returning `true` to continue or `false` to stop the cursor scan early. */
+fun interface AbortableSampleConsumer {
+    fun accept(sample: WorkoutSampleRecord): Boolean
+}
+
+/** Column field type abstraction for raw sample table streaming without exposing `Cursor` (`§2.5`). */
+typealias RawSampleValueType = com.atrainingtracker.trainingtracker.database.RawSampleValueType
+
+/**
+ * Cursor-free read-only row view for dynamic-column raw sample exports
+ * (`CSVFileWriter`, `SensorDiagnosticBundlePackager`).
+ */
+typealias RawSampleRowView = com.atrainingtracker.trainingtracker.database.RawSampleRowView
+
+/** Lazy forward iterator over [RawSampleRowView] entries backed by an open database cursor (`§2.5`). */
+typealias RawSampleRowIterator = com.atrainingtracker.trainingtracker.database.RawSampleRowIterator
+
+/** Functional callback invoked once with ordered table column names and a lazy row iterator (`§2.5`). */
+typealias RawSampleTableConsumer = com.atrainingtracker.trainingtracker.database.RawSampleTableConsumer
+
+/** Encapsulated metadata DTO for workout summary updates (`REQ-DAT-042.3`, `REQ-ARC-015.1`). */
+data class WorkoutSummaryUpdateData(
+    val sportId: Long,
+    val workoutName: String,
+    val description: String,
+    val trainer: Boolean,
+    val commute: Boolean,
+    val race: Boolean,
+    val bSportString: String,
+    val bSportType: BSportType,
+    val equipmentId: Long?
+)
+
+/** Encapsulated metadata DTO for workout duplicate checks (`REQ-DAT-042.3`, `REQ-ARC-015.1`). */
+data class WorkoutDuplicateMetadata(
+    val timeStartStr: String?,
+    val startEpochSeconds: Long?,
+    val bSportType: BSportType?,
+    val durationSeconds: Long?
+)
+
+/** Encapsulated sample data collections for physiology computation (`REQ-DAT-042.4`, `REQ-WKO-044.3`). */
+data class PowerSpeedHrSamples(
+    val powerSamples: List<Double?>,
+    val speedSamples: List<Double?>,
+    val hrSamples: List<Double?>,
+    val timestampsSec: List<Long?> = emptyList(),
+    val positions: List<LatLng?> = emptyList()
+)
+
+/** Encapsulated domain model representing post-workout traffic and cycling rearview radar analytics (`REQ-RAD-005`). */
+data class RadarTrafficSummary(
+    val totalVehicles: Int = 0,
+    val vehiclesPerKm: Double = 0.0,
+    val vehiclesPerHour: Double = 0.0,
+    val maxApproachSpeedMps: Double = 0.0,
+    val maxVehicleSpeedMps: Double = 0.0,
+    val highThreatPassCount: Int = 0,
+    val closePassCount: Int = 0,
+    val minPassingDistanceM: Double? = null,
+    val heavyVehicleCount: Int = 0
+)

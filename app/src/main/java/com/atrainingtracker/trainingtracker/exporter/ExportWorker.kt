@@ -27,7 +27,7 @@ import androidx.work.WorkerParameters
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.domain.crop.CropCoordinator
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
-import com.atrainingtracker.trainingtracker.ui.components.export.ExportNotificationManager
+import com.atrainingtracker.trainingtracker.repositories.ExportNotificationPort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -45,7 +45,6 @@ class ExportWorker(
     private lateinit var mExportInfo: ExportInfo
     private lateinit var mExporter: BaseExporter
 
-    private val mExportNotificationManager = ExportNotificationManager.getInstance(context)
     private val repository = ExportStatusDatabaseManager.getInstance(applicationContext)
 
     @SuppressLint("MissingPermission")
@@ -146,7 +145,7 @@ class ExportWorker(
     private fun informOthersStarted() {
         Log.i(TAG, "Export started: $mExportInfo")
         updateStatus(mExportInfo.fileBaseName, ExportStatus.PROCESSING, "Export is being prepared...")
-        mExportNotificationManager.updateNotification(mExportInfo, false)
+        ExportNotificationPort.updateNotification(context, mExportInfo, false)
     }
 
     private fun informOthersWaiting(answer: String?) {
@@ -157,13 +156,13 @@ class ExportWorker(
     private fun informOthersSuccess(answer: String?) {
         Log.i(TAG, "Export successful: $mExportInfo Answer: $answer")
         updateStatus(mExportInfo.fileBaseName, ExportStatus.FINISHED_SUCCESS, answer)
-        mExportNotificationManager.updateNotification(mExportInfo, true)
+        ExportNotificationPort.updateNotification(context, mExportInfo, true)
     }
 
     private fun informOthersFailed(answer: String?) {
         Log.i(TAG, "Export failed: $mExportInfo Answer: $answer")
         updateStatus(mExportInfo.fileBaseName, ExportStatus.FINISHED_FAILED, answer)
-        mExportNotificationManager.updateNotification(mExportInfo, true)
+        ExportNotificationPort.updateNotification(context, mExportInfo, true)
     }
 
     private fun updateStatus(fileBaseName: String, status: ExportStatus, answer: String?) {

@@ -31,6 +31,7 @@ import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.repositories.ExportDeletionPort
+import com.atrainingtracker.trainingtracker.repositories.StravaUploadPersistencePort
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.atrainingtracker.util.safeUnregisterReceiver
 import kotlinx.coroutines.CoroutineDispatcher
@@ -58,7 +59,7 @@ class ExportStatusRepository private constructor(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val stopTimeoutMillis: Long = DEFAULT_STOP_TIMEOUT_MS,
     private val maxCachedFlows: Int = DEFAULT_MAX_CACHED_FLOWS
-) {
+) : StravaUploadPersistencePort {
     private val appContext: Context = context.applicationContext ?: context
     private val dataProvider = ExportStatusDataProvider(appContext)
     private val dbManager get() = ExportStatusDatabaseManager.getInstance(appContext)
@@ -88,22 +89,27 @@ class ExportStatusRepository private constructor(
         synchronized(statusFlows) { statusFlows.remove(fileBaseName) }
     }
 
-    fun getStravaActivityId(fileBaseName: String): String? = stravaUploadDbHelper.getActivityId(fileBaseName)
-    fun deleteStravaWorkout(fileBaseName: String): Int = stravaUploadDbHelper.deleteWorkout(fileBaseName)
-    fun updateStravaAll(
+    override fun getStravaActivityId(fileBaseName: String): String? {
+        return stravaUploadDbHelper.getActivityId(fileBaseName)
+    }
+
+    override fun deleteStravaWorkout(fileBaseName: String): Int {
+        return stravaUploadDbHelper.deleteWorkout(fileBaseName)
+    }
+    override fun updateStravaAll(
         fileBaseName: String,
         uploadId: String?,
         activityId: String?,
         status: String?,
         activityData: String?
     ) = stravaUploadDbHelper.updateAll(fileBaseName, uploadId, activityId, status, activityData)
-    fun updateStravaUploadId(fileBaseName: String, uploadId: String) =
+    override fun updateStravaUploadId(fileBaseName: String, uploadId: String) =
         stravaUploadDbHelper.updateUploadId(fileBaseName, uploadId)
-    fun updateStravaStatus(fileBaseName: String, status: String) =
+    override fun updateStravaStatus(fileBaseName: String, status: String) =
         stravaUploadDbHelper.updateStatus(fileBaseName, status)
-    fun updateStravaActivityId(fileBaseName: String, activityId: String) =
+    override fun updateStravaActivityId(fileBaseName: String, activityId: String) =
         stravaUploadDbHelper.updateActivityId(fileBaseName, activityId)
-    fun updateStravaActivityData(fileBaseName: String, activityData: String?) =
+    override fun updateStravaActivityData(fileBaseName: String, activityData: String?) =
         stravaUploadDbHelper.updateStravaActivityData(fileBaseName, activityData)
 
     /** Returns a bounded, auto-evicting reactive [StateFlow] whose SQLite reads run on [ioDispatcher]. */
@@ -213,6 +219,9 @@ class ExportStatusRepository private constructor(
         init {
             ExportDeletionPort.register { ctx, fileBaseName ->
                 getInstance(ctx).deleteExportWorkout(fileBaseName)
+            }
+            StravaUploadPersistencePort.registerProvider { ctx ->
+                getInstance(ctx)
             }
         }
 

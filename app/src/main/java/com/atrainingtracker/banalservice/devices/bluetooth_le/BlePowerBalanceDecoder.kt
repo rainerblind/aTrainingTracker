@@ -19,159 +19,209 @@
 package com.atrainingtracker.banalservice.devices.bluetooth_le
 
 /**
- * Per-device BLE Cycling Power Measurement (`0x2A63`) pedal power balance scaling mode
- * persisted in unused bits `16..17` of `bikePowerSensorFlags` (`REQ-CON-084.2`).
+ * Per-device BLE Cycling Power Measurement (`0x2A63`) pedal power balance scaling state persisted
+ * in unused bits `16..17` of `bikePowerSensorFlags` (`REQ-CON-084.2`).
+ * Preserves `V5.0.0` (`ATT-10989`) storage codes (`0`, `1`, `2`) with zero migration/inversion:
+ * `0` = [STANDARD_HALF_PERCENT] (default `0.5%` + signal detection, UI hidden),
+ * `1` = [USER_OPTED_OUT_HALF_PERCENT] (user opt-out `0.5%`, suppresses latching, UI visible),
+ * `2` = [AUTO_CORRECTED_ONE_PERCENT] (`1%` correction + `0.5%` self-heal, UI visible).
  */
 enum class BlePowerBalanceScaleMode(val storageCode: Int) {
-    AUTO(0),
-    HALF_PERCENT(1),
-    ONE_PERCENT(2);
+    STANDARD_HALF_PERCENT(0),
+    USER_OPTED_OUT_HALF_PERCENT(1),
+    AUTO_CORRECTED_ONE_PERCENT(2);
 
     companion object {
         @JvmStatic
         fun fromStorageCode(code: Int): BlePowerBalanceScaleMode = when (code) {
-            HALF_PERCENT.storageCode -> HALF_PERCENT
-            ONE_PERCENT.storageCode -> ONE_PERCENT
-            else -> AUTO
+            USER_OPTED_OUT_HALF_PERCENT.storageCode -> USER_OPTED_OUT_HALF_PERCENT
+            AUTO_CORRECTED_ONE_PERCENT.storageCode -> AUTO_CORRECTED_ONE_PERCENT
+            else -> STANDARD_HALF_PERCENT
         }
     }
 }
 
-/**
- * Effective resolution applied when decoding a single BLE `0x2A63` pedal power balance byte.
- */
-enum class BlePowerBalanceResolution {
-    HALF_PERCENT,
-    ONE_PERCENT
-}
+/** Effective resolution applied when decoding a single BLE `0x2A63` pedal power balance byte. */
+enum class BlePowerBalanceResolution { HALF_PERCENT, ONE_PERCENT }
 
-/**
- * Pure-JVM decoding outcome for a BLE `0x2A63` pedal power balance sample (`REQ-CON-084.1`, `.4`).
- */
+/** Pure-JVM decoding outcome for a BLE `0x2A63` pedal power balance sample (`REQ-CON-084.1`, `.4`). */
 data class BlePowerBalanceDecodeResult(
     val rightPedalPercentage: Double,
     val effectiveResolution: BlePowerBalanceResolution,
     val isLeftReference: Boolean,
     val shouldLogDiagnostic: Boolean,
-    val diagnosticReason: String?
+    val diagnosticReason: String?,
+    val persistedModeTransition: BlePowerBalanceScaleMode? = null
 )
 
 /**
- * Thread-safe (leaf-`@Synchronized`, zero I/O, zero Android coupling) decoder for BLE Cycling Power
- * Measurement (`0x2A63`) pedal power balance bytes (`REQ-CON-084.1`, `REQ-CON-084.4`, `REQ-CON-022.1`,
- * `REQ-UI-377.1`).
- *
- * Handles:
- * - Bluetooth SIG CPS 1.1 `0.5%` resolution (`raw / 2.0`, valid raw range `0..200`).
- * - Known legacy `1%`-resolution firmware quirks (Team Zwatt `ZW73-*` / `Zpider` / `Sensitivus`) in
- *   `AUTO` mode, with per-session self-healing to `0.5%` whenever `powerWatts > 0 && rawBalance > 100`.
- * - Neutral coasting sentinel `powerWatts == 0 && rawBalance == 100 -> 50.0%` under `1%` resolution
- *   (preventing `ZW73-59847` coasting rows from emitting `0%` / `100%`).
- * - Automatic `Bit 1` (`PEDAL_POWER_BALANCE_REFERENCE_MASK`) Left-to-Right pedal inversion.
- * - Bounded diagnostic logging budget per connection session.
+ * Thread-safe (leaf-`@Synchronized`, zero I/O, zero Android coupling) signal-driven decoder for
+ * BLE `0x2A63` pedal power balance bytes (`REQ-CON-084.1`, `.4`, `REQ-CON-022.1`, `REQ-UI-377.1`):
+ * `0.5%` CPS standard (`0..200`), 15-sample sliding ring-buffer `1%` auto-detection (`>= 25 W`,
+ * zero `> 100`, mean in `[35, 65]`, `>= 12/15` in `[25, 75]`), cumulative `>= 3` active `> 100`
+ * self-healing, `power == 0 && raw == 100 -> 50.0%` coasting neutral, `Bit 1` L/R inversion, and
+ * bounded per-session diagnostics.
  */
 class BlePowerBalanceDecoder {
 
-    private var observedHalfPercentEvidence: Boolean = false
+    private val detectionWindow = IntArray(DETECTION_WINDOW_SIZE)
+    private var detectionWindowHead: Int = 0
+    private var detectionSampleCount: Int = 0
+    private var detectionRawSum: Int = 0
+    private var detectionInBandCount: Int = 0
+    private var observedHalfPercentProof: Boolean = false
+    private var halfPercentSelfHealCount: Int = 0
     private var activeDiagnosticBudget: Int = MAX_ACTIVE_DIAGNOSTIC_LOGS
     private var coastingDiagnosticBudget: Int = MAX_COASTING_DIAGNOSTIC_LOGS
     private var lastLoggedMode: BlePowerBalanceScaleMode? = null
 
     /**
-     * Resets per-connection session state (self-heal latch and bounded diagnostic counters).
-     * Safe to invoke from any thread (`unregisterSensors`, `onGattTeardownCleanup`,
-     * `pauseGattOperations`, `shutDown`, or live mode-change broadcast).
+     * Resets per-connection session state (detection ring buffer, self-heal counter, `0.5%` veto,
+     * and bounded diagnostic budgets). Safe to invoke from any thread (`unregisterSensors`,
+     * `onGattTeardownCleanup`, `pauseGattOperations`, `shutDown`, or live mode-change broadcast).
      */
     @Synchronized
     fun resetSession() {
-        observedHalfPercentEvidence = false
+        clearDetectionWindow()
+        observedHalfPercentProof = false
+        halfPercentSelfHealCount = 0
         activeDiagnosticBudget = MAX_ACTIVE_DIAGNOSTIC_LOGS
         coastingDiagnosticBudget = MAX_COASTING_DIAGNOSTIC_LOGS
         lastLoggedMode = null
     }
 
-    /**
-     * Returns whether this connection session has observed `powerWatts > 0 && rawBalance > 100`,
-     * proving `0.5%` Bluetooth SIG CPS firmware under [BlePowerBalanceScaleMode.AUTO].
-     */
+    /** Returns whether this session observed active (`>= 25 W`) `rawBalance > 100` `0.5%` proof. */
     @Synchronized
-    fun hasObservedHalfPercentEvidence(): Boolean = observedHalfPercentEvidence
+    fun hasObservedHalfPercentEvidence(): Boolean = observedHalfPercentProof
 
-    /**
-     * Decodes a raw `0x2A63` pedal power balance byte into Right-pedal percentage `P_R in [0.0, 100.0]`.
-     * Returns `null` when [rawBalance] is outside Bluetooth SIG valid bounds (`0..200`).
-     */
+    /** Decodes a `0x2A63` balance byte into Right-pedal `P_R in [0.0, 100.0]`, or `null` if invalid. */
     @Synchronized
     fun decode(
         flags: Int,
         powerWatts: Int,
         rawBalance: Int,
-        configuredMode: BlePowerBalanceScaleMode,
-        deviceName: String?,
-        manufacturerName: String?
+        configuredMode: BlePowerBalanceScaleMode
     ): BlePowerBalanceDecodeResult? {
-        if (rawBalance < 0 || rawBalance > MAX_VALID_RAW_BALANCE) {
-            return null
-        }
+        if (rawBalance < 0 || rawBalance > MAX_VALID_RAW_BALANCE) return null
 
-        val isAutoHalfPercentProof = configuredMode == BlePowerBalanceScaleMode.AUTO &&
-            powerWatts > 0 &&
-            rawBalance > MAX_ONE_PERCENT_RAW_BALANCE
-        val latchedNow = if (isAutoHalfPercentProof && !observedHalfPercentEvidence) {
-            observedHalfPercentEvidence = true
-            true
+        val transition = evaluateModeTransition(configuredMode, powerWatts >= MIN_ACTIVE_POWER_WATTS, rawBalance)
+        val effectiveMode = transition ?: configuredMode
+        val effectiveResolution = if (effectiveMode == BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT) {
+            BlePowerBalanceResolution.ONE_PERCENT
         } else {
-            false
+            BlePowerBalanceResolution.HALF_PERCENT
         }
 
-        val effectiveResolution = when (configuredMode) {
-            BlePowerBalanceScaleMode.HALF_PERCENT -> BlePowerBalanceResolution.HALF_PERCENT
-            BlePowerBalanceScaleMode.ONE_PERCENT -> BlePowerBalanceResolution.ONE_PERCENT
-            BlePowerBalanceScaleMode.AUTO -> {
-                if (isKnownOnePercentDevice(deviceName, manufacturerName) && !observedHalfPercentEvidence) {
-                    BlePowerBalanceResolution.ONE_PERCENT
-                } else {
-                    BlePowerBalanceResolution.HALF_PERCENT
-                }
-            }
-        }
-
-        val scaledPct = when (effectiveResolution) {
-            BlePowerBalanceResolution.HALF_PERCENT -> rawBalance / 2.0
-            BlePowerBalanceResolution.ONE_PERCENT -> when {
-                powerWatts == 0 && rawBalance == COASTING_NEUTRAL_RAW_BALANCE -> NEUTRAL_BALANCE_PERCENT
-                rawBalance > MAX_ONE_PERCENT_RAW_BALANCE -> rawBalance / 2.0
-                else -> rawBalance.toDouble()
-            }
-        }
-
+        val scaledPct = computeScaledPercentage(effectiveResolution, powerWatts, rawBalance)
         val isLeftReference = (flags and PEDAL_POWER_BALANCE_REFERENCE_MASK) != 0
         val rightPct = (if (isLeftReference) FULL_BALANCE_PERCENT - scaledPct else scaledPct)
             .coerceIn(0.0, FULL_BALANCE_PERCENT)
 
-        val diagnosticReason = selectDiagnosticReason(
-            latchedNow = latchedNow,
-            configuredMode = configuredMode,
-            powerWatts = powerWatts
-        )
-        lastLoggedMode = configuredMode
+        val diagnosticReason = selectDiagnosticReason(transition, effectiveMode, powerWatts)
+        lastLoggedMode = effectiveMode
 
         return BlePowerBalanceDecodeResult(
             rightPedalPercentage = rightPct,
             effectiveResolution = effectiveResolution,
             isLeftReference = isLeftReference,
             shouldLogDiagnostic = diagnosticReason != null,
-            diagnosticReason = diagnosticReason
+            diagnosticReason = diagnosticReason,
+            persistedModeTransition = transition
         )
     }
 
-    private fun selectDiagnosticReason(
-        latchedNow: Boolean,
+    private fun evaluateModeTransition(
         configuredMode: BlePowerBalanceScaleMode,
+        isActivePedaling: Boolean,
+        rawBalance: Int
+    ): BlePowerBalanceScaleMode? {
+        if (!isActivePedaling) return null
+        return when (configuredMode) {
+            BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT -> evaluateStandardTransition(rawBalance)
+            BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT -> evaluateSelfHealTransition(rawBalance)
+            BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT -> null
+        }
+    }
+
+    private fun evaluateStandardTransition(rawBalance: Int): BlePowerBalanceScaleMode? = when {
+        rawBalance > MAX_ONE_PERCENT_RAW_BALANCE -> {
+            observedHalfPercentProof = true
+            clearDetectionWindow()
+            null
+        }
+        !observedHalfPercentProof && recordActiveOnePercentCandidate(rawBalance) -> {
+            clearDetectionWindow()
+            halfPercentSelfHealCount = 0
+            BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
+        }
+        else -> null
+    }
+
+    private fun evaluateSelfHealTransition(rawBalance: Int): BlePowerBalanceScaleMode? {
+        if (rawBalance <= MAX_ONE_PERCENT_RAW_BALANCE) return null
+        halfPercentSelfHealCount++
+        return if (halfPercentSelfHealCount >= SELF_HEAL_REQUIRED_PACKETS) {
+            halfPercentSelfHealCount = 0
+            observedHalfPercentProof = true
+            clearDetectionWindow()
+            BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT
+        } else {
+            null
+        }
+    }
+
+    private fun computeScaledPercentage(
+        effectiveResolution: BlePowerBalanceResolution,
+        powerWatts: Int,
+        rawBalance: Int
+    ): Double = when (effectiveResolution) {
+        BlePowerBalanceResolution.HALF_PERCENT -> rawBalance / 2.0
+        BlePowerBalanceResolution.ONE_PERCENT -> when {
+            powerWatts == 0 && rawBalance == COASTING_NEUTRAL_RAW_BALANCE -> NEUTRAL_BALANCE_PERCENT
+            rawBalance > MAX_ONE_PERCENT_RAW_BALANCE -> rawBalance / 2.0
+            else -> rawBalance.toDouble()
+        }
+    }
+
+    private fun clearDetectionWindow() {
+        detectionWindowHead = 0
+        detectionSampleCount = 0
+        detectionRawSum = 0
+        detectionInBandCount = 0
+    }
+
+    private fun recordActiveOnePercentCandidate(rawBalance: Int): Boolean {
+        val inBand = rawBalance in ONE_PERCENT_SAMPLE_MIN..ONE_PERCENT_SAMPLE_MAX
+        if (detectionSampleCount < DETECTION_WINDOW_SIZE) {
+            detectionWindow[detectionWindowHead] = rawBalance
+            detectionRawSum += rawBalance
+            if (inBand) detectionInBandCount++
+            detectionSampleCount++
+        } else {
+            val evicted = detectionWindow[detectionWindowHead]
+            detectionRawSum -= evicted
+            if (evicted in ONE_PERCENT_SAMPLE_MIN..ONE_PERCENT_SAMPLE_MAX) detectionInBandCount--
+            detectionWindow[detectionWindowHead] = rawBalance
+            detectionRawSum += rawBalance
+            if (inBand) detectionInBandCount++
+        }
+        detectionWindowHead = (detectionWindowHead + 1) % DETECTION_WINDOW_SIZE
+        if (detectionSampleCount < DETECTION_WINDOW_SIZE) {
+            return false
+        }
+        val mean = detectionRawSum.toDouble() / DETECTION_WINDOW_SIZE
+        return mean in ONE_PERCENT_MEAN_MIN..ONE_PERCENT_MEAN_MAX &&
+            detectionInBandCount >= ONE_PERCENT_MIN_IN_BAND_SAMPLES
+    }
+
+    private fun selectDiagnosticReason(
+        transition: BlePowerBalanceScaleMode?,
+        effectiveMode: BlePowerBalanceScaleMode,
         powerWatts: Int
     ): String? = when {
-        latchedNow -> REASON_AUTO_LATCH_HALF_PERCENT
-        lastLoggedMode != null && lastLoggedMode != configuredMode -> REASON_MODE_CHANGED
+        transition == BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT -> REASON_AUTO_DETECTED_ONE_PERCENT
+        transition == BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT -> REASON_SELF_HEALED_HALF_PERCENT
+        lastLoggedMode != null && lastLoggedMode != effectiveMode -> REASON_MODE_CHANGED
         powerWatts > 0 && activeDiagnosticBudget > 0 -> {
             activeDiagnosticBudget--
             REASON_INITIAL_ACTIVE
@@ -190,37 +240,21 @@ class BlePowerBalanceDecoder {
         const val COASTING_NEUTRAL_RAW_BALANCE: Int = 100
         const val NEUTRAL_BALANCE_PERCENT: Double = 50.0
         const val FULL_BALANCE_PERCENT: Double = 100.0
+        const val MIN_ACTIVE_POWER_WATTS: Int = 25
+        const val DETECTION_WINDOW_SIZE: Int = 15
+        const val ONE_PERCENT_MEAN_MIN: Double = 35.0
+        const val ONE_PERCENT_MEAN_MAX: Double = 65.0
+        const val ONE_PERCENT_SAMPLE_MIN: Int = 25
+        const val ONE_PERCENT_SAMPLE_MAX: Int = 75
+        const val ONE_PERCENT_MIN_IN_BAND_SAMPLES: Int = 12
+        const val SELF_HEAL_REQUIRED_PACKETS: Int = 3
         const val MAX_ACTIVE_DIAGNOSTIC_LOGS: Int = 3
         const val MAX_COASTING_DIAGNOSTIC_LOGS: Int = 1
 
         const val REASON_INITIAL_ACTIVE: String = "initial_active"
         const val REASON_INITIAL_COASTING: String = "initial_coasting"
-        const val REASON_AUTO_LATCH_HALF_PERCENT: String = "auto_latch_half_percent"
+        const val REASON_AUTO_DETECTED_ONE_PERCENT: String = "auto_detected_one_percent"
+        const val REASON_SELF_HEALED_HALF_PERCENT: String = "self_healed_half_percent"
         const val REASON_MODE_CHANGED: String = "mode_changed"
-
-        private val ZW_NUMERIC_PREFIX_REGEX = Regex("^ZW\\d", RegexOption.IGNORE_CASE)
-
-        /**
-         * Returns `true` iff [deviceName] or [manufacturerName] matches a known legacy
-         * `1%`-resolution BLE cycling power meter (Team Zwatt `ZW73-*` / `Zpider` / `Sensitivus`).
-         * Deliberately excludes unrelated `Zw*` trainers such as `"Zwift Hub"`.
-         */
-        @JvmStatic
-        fun isKnownOnePercentDevice(deviceName: String?, manufacturerName: String?): Boolean {
-            val name = deviceName?.trim().orEmpty()
-            val mfg = manufacturerName?.trim().orEmpty()
-            if (name.isNotEmpty()) {
-                if (ZW_NUMERIC_PREFIX_REGEX.containsMatchIn(name) ||
-                    name.contains("zpider", ignoreCase = true) ||
-                    name.contains("zwatt", ignoreCase = true)
-                ) {
-                    return true
-                }
-            }
-            return mfg.isNotEmpty() && (
-                mfg.contains("sensitivus", ignoreCase = true) ||
-                    mfg.contains("zwatt", ignoreCase = true)
-                )
-        }
     }
 }

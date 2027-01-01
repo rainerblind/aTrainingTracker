@@ -1188,7 +1188,7 @@ private fun buildUnsavedCompletedState(
 
 private fun selectLatestTodayWellnessEntry(entries: List<HrvReadinessEntry>): HrvReadinessEntry? =
     entries
-        .filter { it.hasAnyWellnessData() }
+        .filter { it.posture != HrvPosture.OVERNIGHT_WEARABLE && it.hasAnyWellnessData() }
         .sortedWith(
             compareByDescending<HrvReadinessEntry> { it.timestampMs }
                 .thenByDescending { it.id }
@@ -1205,4 +1205,8 @@ private fun HrvReadinessEntry.hasAnyWellnessData(): Boolean =
         !contextTags.isNullOrBlank()
 
 private fun HrvReadinessEntry.isStandaloneWellnessEntry(): Boolean =
-    rmssdMs == null && lnRmssd == null && restingHrBpm == null && hrvScore100 == null
+    posture != HrvPosture.OVERNIGHT_WEARABLE &&
+        rmssdMs == null &&
+        lnRmssd == null &&
+        restingHrBpm == null &&
+        hrvScore100 == null

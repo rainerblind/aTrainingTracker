@@ -272,6 +272,9 @@ object HrvReadinessTrendMath {
     private const val RHR_QUARTILE_DIVISOR = 4
     private const val RHR_UPPER_QUARTILE_NUMERATOR = 3
 
+    private fun HrvReadinessEntry.hasValidHrvMetrics(): Boolean =
+        rmssdMs != null && rmssdMs > 0.0 && rmssdMs.isFinite() && lnRmssd != null && lnRmssd.isFinite()
+
     /**
      * Resolves all postures with valid readings and identifies the default posture
      * (the posture possessing the highest count of valid readings, defaulting to `SUPINE`).
@@ -279,8 +282,7 @@ object HrvReadinessTrendMath {
     fun resolveAvailablePostures(entries: List<HrvReadinessEntry>): Pair<HrvPosture, List<HrvPosture>> {
         val validEntries = entries.filter {
             (it.artifactRatePct == null || it.artifactRatePct <= MAX_VALID_ARTIFACT_RATE_PCT) &&
-                it.rmssdMs != null &&
-                it.lnRmssd != null
+                it.hasValidHrvMetrics()
         }
         val countsByPosture = validEntries.groupBy { it.posture }
             .mapValues { it.value.size }
@@ -313,11 +315,11 @@ object HrvReadinessTrendMath {
             availablePostures.firstOrNull() ?: defaultPosture
         }
 
-        // 1. Filter by active posture, artifact gate, and non-null HRV metrics
+        // 1. Filter by active posture, artifact gate, and valid positive finite HRV metrics
         val postureEntries = entries.filter {
             it.posture == activePosture &&
                 (it.artifactRatePct == null || it.artifactRatePct <= MAX_VALID_ARTIFACT_RATE_PCT) &&
-                it.rmssdMs != null && it.lnRmssd != null
+                it.hasValidHrvMetrics()
         }
 
         val countsByModality = postureEntries.groupBy { it.sensorModality }.mapValues { it.value.size }

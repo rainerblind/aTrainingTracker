@@ -22,7 +22,7 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.exporter.BaseExporter.ExportResult
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSummaryUpdateData
+import com.atrainingtracker.trainingtracker.repositories.WorkoutSummaryUpdateData
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request

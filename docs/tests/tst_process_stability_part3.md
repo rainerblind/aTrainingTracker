@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.15  
+**Version**: 1.0.24  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 8
+**Total Tests**: 13
 
 ---
 
@@ -88,6 +88,24 @@
   4. *Detekt & PMD Baseline Monotonic Ratchet Verification (`TST-ARC-012.4`, `:app:detekt`, `:app:pmdMain`, `tools/check_static_analysis_baselines.py`, `tools/test_check_static_analysis_baselines.py`)*:
      • Verify `:app:detekt` (`0` unbaselined issues) with strictly reduced `app/detekt-baseline.xml` (`4,989 -> 4,613`, `-376`), `0` PMD violations across all slice Java files (`TrainingApplication.java`, `TrainingLegacyPrefsDelegate.java`, `MyHelper.java`) with `app/pmd-baseline.xml` reduced by `-3` (`50 -> 47`), `python3 tools/check_static_analysis_baselines.py --require-pmd --base-ref sprint/2026-12-31_01_Früh` exit `0`, and `python3 -m unittest tools/test_check_static_analysis_baselines.py` (`9/9`) PASS. Tag `@Tst("TST-ARC-012.4")`.
 
+### TST-ARC-015: **`exporter/`, `cloud/` & `onlinecommunities/` Upward `ui.*` Decoupling, `§2.5` File-Writer Repository Encapsulation, Dead Strava Island Excision & PMD Clearance Verification Suite (`ATT-10197`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-ARC-015` (`REQ-ARC-015.1`, `REQ-ARC-015.2`, `REQ-ARC-015.3`, `REQ-ARC-015.4`)
+- **Component**: `ExporterCloudArchitectureHardeningTest.kt`, `ArchitectureConformanceContractTest.kt`, `RepositoryEngineCleanlinessContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `CSVFileWriterTest.kt`, `GCFileWriterTest.kt`, `GPXFileWriterTest.kt`, `ExportWorkerTest.kt`, `ExportManagerTest.kt`, `StravaAuthCustomTabsFlowTest.kt`, `SensorDiagnosticBundlePackagerTest.kt`
+- **Jira**: `ATT-10197`
+- **Test Description**:
+  1. *Upward `ui.*` Layer Inversion Elimination & Port Dispatch Verification (`TST-ARC-015.1`, `ArchitectureConformanceContractTest.kt`, `ExporterCloudArchitectureHardeningTest.kt`, `InterfaceSignatureDriftContractTest.kt`)*:
+     • Verify `ArchitectureConformanceContractTest` enforces zero `com.atrainingtracker.*.ui.*` imports or FQCN references across `exporter/`, `cloud/`, and `onlinecommunities/`; verify via pure-JVM tests in `ExporterCloudArchitectureHardeningTest` that `ExportNotificationPort`, `StravaUploadPersistencePort` (fallback and registered delegate), `ExportableWorkoutSnapshot`, `StravaActivityParser`, and `RadarTrafficSummaryFormatter` preserve behavioral parity and `InterfaceSignatureDriftContractTest` passes against `docs/architecture/interfaces.md`. Tag `@Tst("TST-ARC-015.1")`.
+  2. *`§2.5` File-Writer & Packager Repository Encapsulation Verification (`TST-ARC-015.2`, `RepositoryEngineCleanlinessContractTest.kt`, `ExporterCloudArchitectureHardeningTest.kt`, `CSVFileWriterTest.kt`, `GCFileWriterTest.kt`, `GPXFileWriterTest.kt`, `SensorDiagnosticBundlePackagerTest.kt`)*:
+     • Verify `RepositoryEngineCleanlinessContractTest` enforces zero `*DatabaseManager`/`*DbHelper` `getInstance(...)` calls and zero prohibited DB imports across `ExportManager.java`, `CSVFileWriter.java`, `GCFileWriter.java`, `GPXFileWriter.java`, and `SensorDiagnosticBundlePackager.kt`; verify `ExportManager.exportWorkoutTo(long, FileFormat)`, `CSVFileWriter`, `GCFileWriter`, `GPXFileWriter`, and `SensorDiagnosticBundlePackager` route cleanly through `WorkoutRepository` (`getBaseFileName`, `getLaps`, `streamSamples`, `streamRawSampleTable`) with identical output fidelity. Tag `@Tst("TST-ARC-015.2")`.
+  3. *Dead Island Excision Verification (`TST-ARC-015.3`, `ExporterCloudArchitectureHardeningTest.kt`, `StravaAuthCustomTabsFlowTest.kt`)*:
+     • Verify via JVM classpath reflection (`Class.forName`) that `StravaDeauthorizationThread`, `StravaAuthViewModel`, and `StreamType` are absent, and `BaseExporter` no longer declares `getContentValues` or `getRelativePath`; verify `StravaAuthCustomTabsFlowTest` exercises `StravaAuthRepository` directly. Tag `@Tst("TST-ARC-015.3")`.
+  4. *PMD Clearance & Monotonic Baseline Ratchet Verification (`TST-ARC-015.4`, `:app:pmdMain`, `tools/check_static_analysis_baselines.py`)*:
+     • Verify `:app:pmdMain` reports `0` violations across `exporter/`, `cloud/`, and `onlinecommunities/`, `app/pmd-baseline.xml` is monotonically ratcheted (`47 -> 37`, `-10`), and `python3 tools/check_static_analysis_baselines.py --require-pmd --base-ref sprint/2027-01-01_01_Früh` exits `0`. Tag `@Tst("TST-ARC-015.4")`.
+
 ---
 
 ### TST-PRO-194: **Per-Ticket Slow-Corpus Replay Deferral, Daily Tier-2 Slow-Corpus Trigger & Non-UI Transitive `ui/**` Robolectric Cap Verification Suite (`ATT-11087`)** [Verified]
@@ -164,6 +182,76 @@
 
 ---
 
+### TST-PRO-196: **Unfiltered Kover XML Package Coverage & Fail-Closed Critical Floor Verification Suite (`ATT-11008`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-196` (`REQ-PRO-196.1`, `REQ-PRO-196.2`, `REQ-PRO-196.3`)
+- **Component**: `app/build.gradle`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `tools/generate_test_evidence.py`, `tools/test_generate_test_evidence.py`
+- **Jira**: `ATT-11008`
+- **Test Description**:
+  1. *Kover 0.9.11 Isolated `copyVariant` Rules & Unfiltered Report Contract (`TST-PRO-196.1`, `ReleaseCiAndLintConfigContractTest.kt` & `:app:koverXmlReportDebug`)*:
+     • Assert `app/build.gradle` keeps `reports.filters` free of `includes`, defines `copyVariant` rules for `Critical Tracking`, `Critical Filters`, and `Critical Sensors & Protocols` with `REQ-PRO-089` thresholds (`55/45`, `70/50`, `60/50`), wires them into `koverVerifyDebug`, and generates/configures Kover tasks cleanly.
+  2. *All Critical Subsystems & Subpackage Matching Verification (`TST-PRO-196.2`, `tools/test_generate_test_evidence.py`)*:
+     • Assert `parse_kover_xml_report()` matches and computes exact line/branch percentages and `PASS` verdicts for all declared `CRITICAL_SUBSYSTEMS` entries (`tracking`, `filters`, `sensors`, `physiology`, `geo`, `elevation`, `segments`, `climbs`, `ui_map`, `database`, `repositories`), nested subpackages (`tracker.autopause`, `ui.map.offline`, `database.hrv`, `devices.*`), and `<group>/<package>` XML layouts without double-counting. Tag `@tst("TST-PRO-196.2")`.
+  3. *Unmatched Critical Floor Failure & Documented Exemption Verification (`TST-PRO-196.3`, `tools/test_generate_test_evidence.py`)*:
+     • Assert `parse_kover_xml_report()` and `generate_test_evidence()` emit `status="FAIL"`, `line_status="FAIL"`, `branch_status="FAIL"`, `critical_floors_status="FAIL"`, and `overall_result="FAIL"` when any declared critical subsystem has `matched=false` without an exemption (or with a blank exemption reason), while explicit documented exemptions yield `status="EXEMPT"` without failing `critical_floors_status`. Tag `@tst("TST-PRO-196.3")`.
+
+---
+
+### TST-PRO-197: **Post-`ATT-10664` Lightweight `Schicht` Telemetry, `2026-KW52` Backfill & Automated Monday Weekly Closeout Verification Suite (`ATT-11007`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-197` (`REQ-PRO-197.1`, `REQ-PRO-197.2`, `REQ-PRO-197.3`)
+- **Component**: `tools/test_sprint_metrics.py`, `tools/test_method_scorecard.py`, `tools/test_jira_util.py`, `tools/test_baseline_manager.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`
+- **Jira**: `ATT-11007`
+- **Test Description**:
+  1. *Zero-Commit Lightweight `Schicht` Cache Capture, Deduplicating Scorecard Merge & `completeDate`-Anchored Backfill (`TST-PRO-197.1`, `tools/test_sprint_metrics.py`, `tools/test_method_scorecard.py`, `tools/test_jira_util.py`)*:
+     • Using synthetic tempdirs and mocked Jira responses (`Rule 8.10.3`), assert `post_schicht_handoff()` writes a lightweight `throughput` + `MAN.3.BP8` `schedule_timebox` JSONL record to explicit `metrics_cache_path` (without mutating git or host defaults), `aggregate_process_metrics()` merges non-duplicate in-window cache shifts across all 21 weekly Schichten while letting `process_metrics.jsonl` take precedence and aggregating `timebox_summary`, and `backfill_week_process_metrics()` backfills missing closed ISO-week shifts anchored on Jira `completeDate` without duplicating already-recorded shifts. Tag `@tst("TST-PRO-197.1")`.
+  2. *`2026-KW52` 21-`Schicht` Completeness & `--check-metrics` Verification (`TST-PRO-197.2`, `tools/test_method_scorecard.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify synthetic 21-shift weekly aggregation completeness (13 full + 8 post-cutover shifts = 21 Schichten, `168.0` wall hours, exact ticket/SP/timebox totals) in `tools/test_method_scorecard.py` and confirm live `docs/engineering/metrics/process_metrics.jsonl` contains all 21 authentic `2026-KW52` shifts (`603..610` backfilled) and passes `verify_requirement_governance.py --check-metrics`. Tag `@tst("TST-PRO-197.2")`.
+  3. *Composite `baseline_manager.py weekly-closeout` Orchestration, Idempotency & Skill Verification (`TST-PRO-197.3`, `tools/test_baseline_manager.py`, `tools/verify_skills.py`)*:
+     • Using an isolated temp git repository and injected synthetic step seams (`Rule 8.10.3`), assert `run_weekly_closeout()` / `weekly-closeout` executes metrics backfill, `qa-audit --weekly`, `method_scorecard` rollup, and immutable `weekly/<YYYY-KWww>` annotated tag + `docs/releases/weekly_<YYYY-KWww>/manifest.md` creation in order, supports `--dry-run` with zero mutations, handles idempotent re-runs cleanly without overwriting existing annotated tags, fails closed when a required step fails, and keeps `verify_skills.py` passing (`13/13`). Tag `@tst("TST-PRO-197.3")`.
+
+---
+
+### TST-PRO-198: **Explicit `--base-ref` Precedence, `--week <YYYY-KWww>` Selector & Monday Prior-Week Lookback Verification Suite (`ATT-11005`, `G52-01`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-198` (`REQ-PRO-198.1`, `REQ-PRO-198.2`, `REQ-PRO-198.3`)
+- **Component**: `tools/_governance/cli.py`, `tools/_governance/diff_archaeology.py`, `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-11005`
+- **Test Description**:
+  1. *Explicit `--base-ref` Precedence Alongside `--weekly` & `--week` (`TST-PRO-198.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in isolated synthetic temp git repos (`TestATT11005WeeklyBaseRefAndWeekSelector`, `Rule 8.10.3`) that `governance_cli_main(["--repo-root", tmp, "--weekly", "--base-ref", prior_sha, "--check-retro-allowlist"])` (and with `--week` also passed) honors `prior_sha` without overwriting it, catches prior-week violations, prints the `=== Weekly Governance Summary ===` table, emits an `INFO:` precedence message (suppressed under `--coverage-json`), and still fails fast if `--week` has invalid syntax. Tag `@tst("TST-PRO-198.1")`.
+  2. *Strict `--week <YYYY-KWww>` ISO-Week Base Resolution & Validation (`TST-PRO-198.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in synthetic multi-week temp git repos that `parse_iso_week()` / `resolve_weekly_base_ref(repo_root=tmp, week="2026-KW52")` and `governance_cli_main(["--repo-root", tmp, "--weekly", "--week", "2026-KW52", ...])` resolve the latest commit strictly before `2026-12-21 00:00:00` without Monday lookback, that standalone `--week 2026-KW52 --check-req-quality` remains diff-scoped (not repo-wide `--all`), and that malformed or invalid ISO weeks (`2026-W52`, `2026-KW00`, `2026-KW54`, `2025-KW53`, `bogus`) raise `ValueError` / exit `2`. Tag `@tst("TST-PRO-198.2")`.
+  3. *Monday 24-Hour Prior-Week Lookback, UTC/Local Boundary, ISO Year Rollover & Live KW52 Re-Verification (`TST-PRO-198.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in synthetic temp git repos across `2026-KW52`/`KW53` and `2026-KW53`/`2027-KW01` (naive local and tz-aware UTC `now` plus exact `00:00:00` boundary commits) that `resolve_weekly_base_ref()` shifts back 7 days to the completed prior ISO week on Monday `00:00:00`, Monday `14:00:00`, and Monday `23:59:59`, resolves the current ISO week starting Tuesday `00:00:00`, preserves `TST-PRO-154.2` mid-week & fallback behavior, and re-verifies `python3 tools/verify_requirement_governance.py --weekly --base-ref 4d948cba --offline` in Stage 5 with documented outcome. Tag `@tst("TST-PRO-198.3")`.
+
+---
+
+### TST-PRO-199: **Fail-Closed Weekly Verdict Precedence & Non-Unit Failure Preservation Suite (`ATT-11006`, `C52-02`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-199` (`REQ-PRO-199.1`, `REQ-PRO-199.2`)
+- **Component**: `tools/method_scorecard.py`, `tools/test_method_scorecard.py`
+- **Jira**: `ATT-11006`
+- **Test Description**:
+  1. *Fail-Closed Precedence for Raw `FAIL`, Lint, Instrumented `androidTest` & Critical Floor Failures (`TST-PRO-199.1`, `tools/test_method_scorecard.py`)*:
+     • Verify in isolated synthetic tempdir weekly JSON fixtures (`TestATT11006WeeklyVerdictFailPreservation`, `Rule 8.10.3`) that `summarize_weekly_test_evidence()` returns `overall_result == "FAIL"` and `is_reconciled is False` (never downgrading to `PASS (reconciled)`) for: (a) `raw_verdict == "FAIL"` with `first_run_failures > 0` and `single_full_green_run=False`; (b) top-level or nested `lint_status == "FAIL"` or `lint_errors > 0` with all unit tests passing; (c) instrumented `androidTest` failures `> 0`, `status == "FAIL"`, or `passed is False` (covering `instrumented_tests`, `connected_android_test_summary`, and `android_instrumented_tests` shapes); and (d) measured `coverage.critical_floors_status == "FAIL"`. Tag `@tst("TST-PRO-199.1")`.
+  2. *Legitimate `PASS (reconciled)` Preservation & Failure-Reason Markdown Rendering (`TST-PRO-199.2`, `tools/test_method_scorecard.py`)*:
+     • Verify in synthetic tempdir weekly JSON fixtures that `summarize_weekly_test_evidence()` still yields `PASS (reconciled)` (`is_reconciled is True`) when `raw_verdict == "PASS"`, lint/instrumented/critical floors are clean (`0` errors/failures), and `first_run_failures > 0` with `single_full_green_run=False`, and verify `render_scorecard_markdown()` renders `FAIL` alongside lint/instrumented failure details without altering clean reconciled rendering. Tag `@tst("TST-PRO-199.2")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -184,3 +272,12 @@
 | `1.0.13` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Promoted `TST-ARC-014` (`TST-ARC-014.1`–`.4`, symmetric with `REQ-ARC-014` `v1.0.185`) to `[Verified]` after `326/326` targeted `:app:testDebugUnitTest` tests PASS (`38` suites, `0` skipped), `33/33` `tools/test_generate_test_evidence.py` tests PASS (`@tst("TST-ARC-014.4")`), zero `getDeclaredField`/`getDeclaredMethod`/`isAccessible`/`Thread.sleep` code hits in `repositories/` tests, and `BANALServiceRepository.kt` `950 <= 950` LoC. |
 | `1.0.14` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Added `[Planned]` `TST-PRO-195` (`TST-PRO-195.1`–`.2`, symmetric with `REQ-PRO-195` in `req_process_stability_part3.md` `v1.0.186`, honoring `Rule 8.10.3` with zero brittle live-markdown assertions) verifying `aspice_governance.md <= 15,360 B` cap & header/token parity (`tools/test_aspice_swe_audit.py`), `docs/coding_standards.md` §5.4/§5.4a parity (`UiReflectionOnlyTestAuditContractTest`), and Stage 2–6 skill structure & anti-fragmentation alignment (`tools/test_verify_skills.py`, `verify_skills.py`). |
 | `1.0.15` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Promoted `TST-PRO-195` (`TST-PRO-195.1`–`.2`, symmetric with `REQ-PRO-195` `v1.0.187`, `@tst`-linked in `tools/test_aspice_swe_audit.py` & `tools/test_verify_skills.py` with `+0` LoC / zero live-markdown assertions) to `[Verified]` after `677/677` Python tests PASS across `11` governance suites, `verify_skills.py` `13/13` PASS, `aspice_governance.md` `15,243 B <= 15,360 B`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11088/`). |
+| `1.0.16` | 2027-01-01 | Lane 1 Author (`ATT-10197`, `--as agent1`) | `ATT-10197` | Added and promoted `[Verified]` `TST-ARC-015` (`TST-ARC-015.1`–`.4`, symmetric with `REQ-ARC-015` in `req_process_stability_part3.md` `v1.0.188`) verifying `exporter/`/`cloud/`/`onlinecommunities/` upward `ui.*` decoupling, `§2.5` `WorkoutRepository` routing, dead Strava/`BaseExporter` island excision, `10`-entry slice PMD baseline clearance (`47 -> 37`), `MetricItem` label wrapping (`RadarTrafficSummaryCardTest`), and live `emulator-5554` smoke. |
+| `1.0.17` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Added `[Planned]` `TST-PRO-196` (`TST-PRO-196.1`–`.3`, symmetric with `REQ-PRO-196` in `req_process_stability_part3.md` `v1.0.188`) covering Kover 0.9.11 isolated `copyVariant` Gradle contract, all `CRITICAL_SUBSYSTEMS` & subpackage XML aggregation, and fail-closed unmatched critical floor / documented exemption verification. |
+| `1.0.18` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Promoted `TST-PRO-196` (`TST-PRO-196.1`–`.3`, symmetric with `REQ-PRO-196` `v1.0.189`) to `[Verified]` after `ReleaseCiAndLintConfigContractTest` (`42/42` PASS), live `:app:koverXmlReportDebug` (`140` `<package>` nodes / `11/11` `CRITICAL_SUBSYSTEMS` `matched=True`), `tools/test_generate_test_evidence.py` (`35/35` PASS), and `tools/test_*.py` (`1,064/1,064` PASS). |
+| `1.0.19` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Added `[Planned]` `TST-PRO-197` (`TST-PRO-197.1`–`.3`, symmetric with `REQ-PRO-197` in `req_process_stability_part3.md` `v1.0.191`) covering synthetic-fixture post-`ATT-10664` lightweight `Schicht` cache capture & `completeDate` backfill, 21-`Schicht` weekly scorecard completeness, and composite `baseline_manager.py weekly-closeout` orchestration. |
+| `1.0.20` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Promoted `TST-PRO-197` (`TST-PRO-197.1`–`.3`, symmetric with `REQ-PRO-197` `v1.0.192`) to `[Verified]` after full `tools/test_*.py` PASS, live `2026-KW52` `21/21` backfill (`--check-metrics` PASS), `verify_skills.py` (`13/13` PASS), and `auto_gate.py --write-bundle`. |
+| `1.0.21` | 2027-01-01 | Lane 2 Author (`ATT-11005`, `--as agent1`) | `ATT-11005` | Added `[Planned]` `TST-PRO-198` (`TST-PRO-198.1`–`.3`, symmetric with `REQ-PRO-198` in `req_process_stability_part3.md` `v1.0.193`, `Rule 8.10.3` synthetic tempdirs) covering explicit `--base-ref` precedence over `--weekly`/`--week`, strict `--week <YYYY-KWww>` parsing & resolution, and Monday `< 24h` prior-week lookback with UTC/local & ISO year-rollover boundary verification. |
+| `1.0.22` | 2027-01-01 | Lane 2 Author (`ATT-11005`, `--as agent1`) | `ATT-11005` | Promoted `TST-PRO-198` (`TST-PRO-198.1`–`.3`, symmetric with `REQ-PRO-198` `v1.0.194`) to `[Verified]` after `201/201` `tools/test_verify_requirement_governance.py` PASS (`@tst("TST-PRO-198.1"`–`.3")`, G1–G5 verified), live KW52 re-verification over `4d948cba..HEAD`, and `auto_gate.py --write-bundle`. |
+| `1.0.23` | 2027-01-01 | Lane 2 Author (`ATT-11006`, `--as agent1`) | `ATT-11006` | Added `[Planned]` `TST-PRO-199` (`TST-PRO-199.1`–`.2`, symmetric with `REQ-PRO-199` in `req_process_stability_part3.md` `v1.0.195`, `Rule 8.10.3` synthetic tempdirs) covering fail-closed precedence for raw `FAIL`, `lint_status`/`lint_errors`, instrumented `androidTest` failures, and `critical_floors_status=FAIL`, plus legitimate `PASS (reconciled)` preservation & markdown rendering. |
+| `1.0.24` | 2027-01-01 | Lane 2 Author (`ATT-11006`, `--as agent1`) | `ATT-11006` | Promoted `TST-PRO-199` (`TST-PRO-199.1`–`.2`, symmetric with `REQ-PRO-199` `v1.0.196`) to `[Verified]` after `48/48` `tools/test_method_scorecard.py` PASS (`@tst("TST-PRO-199.1"`–`.2")`), live `2026-KW47..KW52` verdict parity check (`KW52 -> FAIL`, `KW50/KW51 -> PASS (reconciled)`), and `auto_gate.py --write-bundle`. |

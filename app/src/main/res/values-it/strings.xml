@@ -264,11 +264,9 @@
     <string name="bike_power__pedal_smoothness">&#8226; Fluidità pedale</string>
     <string name="bike_power__torque_effectiveness">&#8226; Efficacia coppia</string>
     <string name="bike_power__torque_data">&#8226; Coppia</string>
-    <string name="bike_power__balance_scale_title">Scala del bilanciamento di potenza</string>
-    <string name="bike_power__balance_scale_subtitle" formatted="false">Auto usa 0,5% (standard BLE) e 1% per sensori legacy noti come Team Zwatt / Sensitivus.</string>
-    <string name="bike_power__balance_scale_auto">Auto</string>
-    <string name="bike_power__balance_scale_half_percent" formatted="false">0,5%</string>
-    <string name="bike_power__balance_scale_one_percent" formatted="false">1%</string>
+    <string name="bike_power__balance_scale_title" formatted="false">Anomalia firmware bilanciamento 1% rilevata</string>
+    <string name="bike_power__balance_scale_subtitle" formatted="false">Questo misuratore invia il bilanciamento in passi dell\'1% invece dello standard BLE dello 0,5% (~25% o ~75% invece di ~50%). La correzione automatica può essere attivata o disattivata qui sotto.</string>
+    <string name="bike_power__balance_scale_toggle" formatted="false">Applica correzione bilanciamento 1%</string>
 
     <!-- Labels -->
     <string name="PebbleConfigActivityLabel">Modifica vista Pebble</string>

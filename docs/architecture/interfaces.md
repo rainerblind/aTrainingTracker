@@ -1,7 +1,7 @@
 # Software Interface Specifications: aTrainingTracker (ASPICE 4.0 SWE.2.BP1)
 
 **Document ID**: `DOC-ARC-IF`  
-**Version**: 1.0.7  
+**Version**: 1.0.9  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -165,11 +165,11 @@ Each architectural interface defines its provider, consumer, operations, data sc
 * **Consumer**: `ExportManager`, `TrainingApplication`, `EditWorkoutScreen`, `HrvReadinessRepository`.
 * **Operations / Method Signatures**:
   * `fun export(exportInfo: ExportInfo): ExportResult`: Direct OkHttp REST multipart upload (`StravaUploader`) or Dropbox API v2 export (`DropboxUploader`).
-  * `suspend fun syncWorkout(context: Context, workoutData: WorkoutData, force: Boolean = false): Result<Unit>`: Idempotent session and telemetry sync to Android Health Connect (`HealthConnectManager`).
-  * `suspend fun importRecentHrv(context: Context, daysBack: Int = 14, repository: HrvReadinessRepository = ..., clientOverride: HealthConnectClient? = null): Result<Int>`: Nocturnal resting HRV and HR ingestion (`HealthConnectHrvImporter`).
+  * `suspend fun syncWorkout(context: Context, workoutData: ExportableWorkoutSnapshot, force: Boolean = false): Result<Unit>`: Idempotent session and telemetry sync to Android Health Connect (`HealthConnectManager`).
+  * `suspend fun importRecentHrv(context: Context, daysBack: Int = 14, repository: HrvReadinessRepository = ..., clientOverride: HealthConnectClient? = null): Result<Int>`: Per-permission multi-signal nocturnal HRV, resting heart rate, and overnight sleep ingestion (`HealthConnectHrvImporter`, `REQ-PER-031`, `REQ-SET-153.6`).
   * `fun exportEntryAsync(context: Context, entry: HrvReadinessEntry, skipSleepExport: Boolean = false)`: Opt-in, echo-loop-safe asynchronous Morning Check HRV, resting heart rate, and sleep upsert to Android Health Connect (`HealthConnectMorningCheckExporter`).
 * **Data Payloads / Schemas**:
-  * `ExportInfo`, `ExportResult`, `WorkoutData`, `HealthConnectClient`.
+  * `ExportInfo`, `ExportResult`, `ExportableWorkoutSnapshot`, `HealthConnectClient`.
 * **Concurrency & Threading**:
   * Asynchronous coroutines executed on `Dispatchers.IO` via OkHttp and AndroidX Health Connect Client.
 * **Error Handling & Fault Tolerance**:
@@ -190,3 +190,5 @@ Each architectural interface defines its provider, consumer, operations, data sc
 | `1.0.5` | 2026-12-01 | Lane 2 Author (`ATT-9949`, `--as agent1`) | `ATT-9949` | Updated `IF-SWE-03` `DualWheelTpmsEstimator.processTelemetry()` parameter `yawRateRadPerSec` to nullable `Double?` to prevent silent `0.0` cornering-gate bypass (`REQ-SEN-037.3`, `REQ-SEN-037.4`). |
 | `1.0.6` | 2026-12-22 | Lane 1 Author (`ATT-10860`, `--as agent1`) | `ATT-10860` | Grounded `HealthConnectMorningCheckExporter` (`exportEntryAsync`) and `HealthConnectMorningCheckMapper` under `IF-SWE-08` for opt-in Morning Check HRV, resting HR, and sleep export (`REQ-SET-153`, `Rule 8.7`). |
 | `1.0.7` | 2026-12-29 | Lane 3 Author (`ATT-10139`, `--as agent1`) | `ATT-10139` | Updated `IF-SWE-06` `WorkoutSummariesDatabaseManager.updateWorkoutData()` parameter type to decoupled `database.WorkoutSummaryUpdate` (`REQ-DAT-055.1`, `Rule 8.7`). |
+| `1.0.8` | 2027-01-01 | Lane 3 Author (`ATT-11026`, `--as agent1`) | `ATT-11026` | Updated `IF-SWE-08` `HealthConnectHrvImporter.importRecentHrv()` contract for per-permission multi-signal nocturnal HRV, resting heart rate, and overnight sleep ingestion without requiring HRV records (`REQ-PER-031`, `REQ-SET-153.6`, `Rule 8.7`). |
+| `1.0.9` | 2027-01-01 | Lane 1 Author (`ATT-10197`, `--as agent1`) | `ATT-10197` | Updated `IF-SWE-08` `HealthConnectManager.syncWorkout()` parameter and data schema from `ui.aftermath.WorkoutData` to decoupled `repositories.ExportableWorkoutSnapshot` (`REQ-ARC-015.1`, `Rule 8.7`). |

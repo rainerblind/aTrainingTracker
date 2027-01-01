@@ -19,7 +19,6 @@
 package com.atrainingtracker.trainingtracker.exporter.writer;
 
 import android.content.Context;
-import android.database.Cursor;
 import android.os.Build;
 import android.util.Log;
 
@@ -29,9 +28,8 @@ import androidx.annotation.Nullable;
 import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.banalservice.sensor.SensorValueType;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
-import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager;
-import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper;
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo;
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository;
 import com.atrainingtracker.util.EnumUtils;
 
 import java.io.IOException;
@@ -68,30 +66,28 @@ public class CSVFileWriter extends BaseFileWriter {
             throws IOException {
         if (DEBUG) Log.d(TAG, "exportToFile: " + exportInfo.getFileBaseName());
 
-        WorkoutSamplesDatabaseManager databaseManager = WorkoutSamplesDatabaseManager.getInstance(mContext);
-        databaseManager.queryAllSamples(exportInfo.getFileBaseName(), cursor -> {
-
-            // get column names, and sort them.  But only the ones with the source
-            String[] columnNames = cursor.getColumnNames();
-
-            List<String> sortedNames = new LinkedList<>();    // list for the sensors without the source.  Here, we want to keep the order
-            List<String> unsortedNames = new LinkedList<>();    // list for the sensors with the source.  Since they are added whenever they appear, they are unsorted
+        final IOException[] ioErrorHolder = new IOException[1];
+        WorkoutRepository.getInstance(mContext).streamRawSampleTable(exportInfo.getFileBaseName(), (columnNames, rows) -> {
+            List<String> sortedNames = new LinkedList<>();
+            List<String> unsortedNames = new LinkedList<>();
 
             Map<String, SensorValueType> columnName2Type = new HashMap<>();
+            Map<String, Integer> columnName2Index = new HashMap<>();
 
-            for (String columnName : columnNames) {
+            for (int i = 0; i < columnNames.size(); i++) {
+                String columnName = columnNames.get(i);
+                columnName2Index.put(columnName, i);
                 if (isMetadataColumn(columnName)) {
                     sortedNames.add(columnName);
                     columnName2Type.put(columnName, SensorValueType.STRING);
                     continue;
                 }
 
-                // Reconstruct the original SensorType before any device or location source suffix.
                 String sensorTypeName = extractSourcedSensorTypeName(columnName);
-                if (sensorTypeName != null) {  // one with the source
+                if (sensorTypeName != null) {
                     unsortedNames.add(columnName);
                     if (DEBUG) Log.i(TAG, columnName + " is a " + sensorTypeName);
-                } else {     // one without source
+                } else {
                     if (DEBUG) Log.i(TAG, columnName + " is already a SensorType");
                     sortedNames.add(columnName);
                     sensorTypeName = columnName;
@@ -101,62 +97,73 @@ public class CSVFileWriter extends BaseFileWriter {
                 columnName2Type.put(columnName, sensorType != null ? sensorType.getSensorValueType() : SensorValueType.STRING);
             }
 
-            // now, sort the ones with the source
             Collections.sort(unsortedNames);
-
-            // and finally, append them to the sorted list
             sortedNames.addAll(unsortedNames);
 
-            // now, we are ready to write to CSV
             try (Rfc4180CsvWriter csvWrite = new Rfc4180CsvWriter(getBufferedWriter(exportInfo.getShortPath()))) {
-                // first of all: header with column names
-                csvWrite.writeNext(sortedNames.toArray(new String[sortedNames.size()]));
+                csvWrite.writeNext(sortedNames.toArray(new String[0]));
 
-                String[] columnString = new String[cursor.getColumnCount()];
+                String[] columnString = new String[columnNames.size()];
 
-                int lines = cursor.getCount();
-                int count = 0;
-                int csvIndex = 0;
-
-                while (cursor.moveToNext()) {
+                rows.forEach(row -> {
                     if (isCancelled()) {
                         throw new CancellationException("Export cancelled by WorkManager");
                     }
-                    csvIndex = 0;
+                    if (ioErrorHolder[0] != null) {
+                        return false;
+                    }
+                    int csvIndex = 0;
 
                     for (String columnName : sortedNames) {
-                        int columnIndex = cursor.getColumnIndex(columnName);
+                        Integer columnIndexObj = columnName2Index.get(columnName);
+                        int columnIndex = columnIndexObj != null ? columnIndexObj : -1;
 
-                        if (cursor.isNull(columnIndex)) {
+                        if (columnIndex < 0 || row.isNull(columnIndex)) {
                             columnString[csvIndex] = "";
                         } else {
                             switch (columnName2Type.get(columnName)) {
                                 case DOUBLE:
-                                    columnString[csvIndex] = Double.toString(cursor.getDouble(columnIndex));
+                                    columnString[csvIndex] = Double.toString(row.getDouble(columnIndex));
                                     break;
                                 case INTEGER:
-                                    columnString[csvIndex] = Integer.toString(cursor.getInt(columnIndex));
+                                    columnString[csvIndex] = Integer.toString(row.getInt(columnIndex));
                                     break;
                                 case STRING:
                                 default:
-                                    columnString[csvIndex] = cursor.getString(columnIndex);
+                                    columnString[csvIndex] = row.getString(columnIndex);
                                     break;
                             }
                         }
 
                         csvIndex++;
                     }
-                    csvWrite.writeNext(columnString);
+                    try {
+                        csvWrite.writeNext(columnString);
+                    } catch (IOException ioe) {
+                        if (ioErrorHolder[0] == null) {
+                            ioErrorHolder[0] = ioe;
+                        }
+                        return false;
+                    }
                     if (isCancelled()) {
                         throw new CancellationException("Export cancelled by WorkManager");
                     }
-                }
+                    return true;
+                });
             } catch (CancellationException e) {
                 deleteOutputFileSafely(exportInfo);
                 throw e;
+            } catch (IOException e) {
+                if (ioErrorHolder[0] == null) {
+                    ioErrorHolder[0] = e;
+                } else if (e != ioErrorHolder[0]) {
+                    ioErrorHolder[0].addSuppressed(e);
+                }
             }
-            return null;
         });
+        if (ioErrorHolder[0] != null) {
+            throw ioErrorHolder[0];
+        }
 
         return new ExportResult(true, false, "Successfully exported to CSV");
     }
@@ -166,8 +173,7 @@ public class CSVFileWriter extends BaseFileWriter {
      * ({@code _id}, {@code time}) so they are exported verbatim without enum lookup.
      */
     private static boolean isMetadataColumn(@Nullable String columnName) {
-        return WorkoutSamplesDbHelper.C_ID.equals(columnName)
-                || WorkoutSamplesDbHelper.TIME.equals(columnName);
+        return WorkoutRepository.isSampleMetadataColumn(columnName);
     }
 
     /**

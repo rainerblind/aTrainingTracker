@@ -343,6 +343,11 @@ kover {
                 '*Manifest*'
             )
         }
+        // ATT-11008: Isolate subsystem verification variants from reports.filters so
+        // koverXmlReportDebug (reportDebug.xml) and Global Coverage Floor measure all packages.
+        copyVariant("criticalTracking", "playDebug")
+        copyVariant("criticalFilters", "playDebug")
+        copyVariant("criticalSensors", "playDebug")
     }
     reports {
         filters {
@@ -364,40 +369,55 @@ kover {
                     minValue = 50
                 }
             }
-            rule("Critical Tracking") {
-                filters {
-                    includes {
-                        packages('com.atrainingtracker.trainingtracker.tracker')
-                    }
-                }
-                minBound(55)
-                bound {
-                    coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
-                    minValue = 45
+        }
+        variant("criticalTracking") {
+            filters {
+                includes {
+                    packages('com.atrainingtracker.trainingtracker.tracker')
                 }
             }
-            rule("Critical Filters") {
-                filters {
-                    includes {
-                        packages('com.atrainingtracker.banalservice.filters')
+            verify {
+                onCheck = true
+                rule("Critical Tracking") {
+                    minBound(55)
+                    bound {
+                        coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
+                        minValue = 45
                     }
-                }
-                minBound(70)
-                bound {
-                    coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
-                    minValue = 50
                 }
             }
-            rule("Critical Sensors & Protocols") {
-                filters {
-                    includes {
-                        packages('com.atrainingtracker.banalservice.devices', 'com.atrainingtracker.banalservice.sensor')
+        }
+        variant("criticalFilters") {
+            filters {
+                includes {
+                    packages('com.atrainingtracker.banalservice.filters')
+                }
+            }
+            verify {
+                onCheck = true
+                rule("Critical Filters") {
+                    minBound(70)
+                    bound {
+                        coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
+                        minValue = 50
                     }
                 }
-                minBound(60)
-                bound {
-                    coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
-                    minValue = 50
+            }
+        }
+        variant("criticalSensors") {
+            filters {
+                includes {
+                    packages('com.atrainingtracker.banalservice.devices', 'com.atrainingtracker.banalservice.sensor')
+                }
+            }
+            verify {
+                onCheck = true
+                rule("Critical Sensors & Protocols") {
+                    minBound(60)
+                    bound {
+                        coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.BRANCH
+                        minValue = 50
+                    }
                 }
             }
         }
@@ -645,7 +665,14 @@ tasks.register("checkDebugDuplicateClasses") {
 tasks.register("lintDebug") { dependsOn("lintPlayDebug") }
 tasks.register("koverXmlReportDebug") { dependsOn("koverXmlReportPlayDebug") }
 tasks.register("koverHtmlReportDebug") { dependsOn("koverHtmlReportPlayDebug") }
-tasks.register("koverVerifyDebug") { dependsOn("koverVerifyPlayDebug") }
+tasks.register("koverVerifyDebug") {
+    dependsOn(
+        "koverVerifyPlayDebug",
+        "koverVerifyCriticalTracking",
+        "koverVerifyCriticalFilters",
+        "koverVerifyCriticalSensors"
+    )
+}
 
 def mirrorFileIfPresent = { File src, File dst ->
     if (src.exists() && src.isFile()) {

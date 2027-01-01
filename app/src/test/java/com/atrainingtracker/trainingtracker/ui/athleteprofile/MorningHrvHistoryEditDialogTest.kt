@@ -986,4 +986,70 @@ class MorningHrvHistoryEditDialogTest {
             }
         }
     }
+
+    @Test
+    @Tst("TST-PER-039.4")
+    fun overnightWearableNullHrvAndLegacyZeroRhrRows_renderCleanlyWithoutZeroMsZeroBpmOrNan_tstPer039_4() {
+        val polarRhrAndSleep = HrvReadinessEntry(
+            id = 51L,
+            timestampMs = 1_766_386_800_000L,
+            dateIso = "2026-12-22",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 51,
+            rmssdMs = null,
+            lnRmssd = null,
+            posture = HrvPosture.OVERNIGHT_WEARABLE,
+            isPrimaryForDay = true,
+            notes = "HealthConnect:fi.polar.polarflow",
+            sleepDurationMin = 450,
+            sleepBedtimeMin = 23 * 60,
+            sleepWakeMin = 6 * 60 + 30
+        )
+        val sleepOnly = polarRhrAndSleep.copy(
+            id = 52L,
+            dateIso = "2026-12-21",
+            restingHrBpm = null,
+            sleepDurationMin = 420
+        )
+        val legacyZeroRhrAndNanHrv = polarRhrAndSleep.copy(
+            id = 53L,
+            dateIso = "2026-12-20",
+            restingHrBpm = 0,
+            rmssdMs = Double.NaN,
+            lnRmssd = Double.NaN,
+            sleepDurationMin = 410
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Column {
+                    HrvHistoryEntryRow(entry = polarRhrAndSleep, onClick = {}, onDeleteClick = {})
+                    HrvHistoryEntryRow(entry = sleepOnly, onClick = {}, onDeleteClick = {})
+                    HrvHistoryEntryRow(entry = legacyZeroRhrAndNanHrv, onClick = {}, onDeleteClick = {})
+                    HrvEntryReadOnlyHeaderCard(entry = legacyZeroRhrAndNanHrv)
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("hrv_history_entry_51").assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_entry_sleep_51").assertIsDisplayed()
+        composeRule.onNodeWithText("ln(rMSSD): -- | rMSSD: -- | HR: 51 bpm").assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_entry_52").assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_entry_53").assertIsDisplayed()
+        composeRule.onNodeWithText("0 bpm", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("0.0 ms", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("NaN", substring = true).assertDoesNotExist()
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        composeRule.onNodeWithText(ctx.getString(R.string.hrv_history_edit_no_hrv_badge)).assertIsDisplayed()
+
+        val shotDir = System.getenv("ATT11026_SCREENSHOT_DIR") ?: System.getProperty("att11026.screenshot.dir")
+        if (shotDir != null) {
+            val outDir = File(shotDir).apply { mkdirs() }
+            val bmp = composeRule.onRoot().captureToImage().asAndroidBitmap()
+            FileOutputStream(File(outDir, "ATT-11026_overnight_null_hrv_history_en.png")).use {
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+    }
 }

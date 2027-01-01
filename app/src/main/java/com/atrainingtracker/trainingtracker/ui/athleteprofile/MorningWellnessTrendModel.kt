@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
 import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
+import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.ParsedHrvContextTag
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
@@ -272,7 +273,8 @@ object MorningWellnessTrendProjector {
     ): HrvReadinessEntry? {
         val candidates = dayEntries.filter { hasVisibleWellnessData(it, visibility) }
         return candidates.maxWithOrNull(
-            compareBy<HrvReadinessEntry> { if (it.isPrimaryForDay) 1 else 0 }
+            compareBy<HrvReadinessEntry> { if (it.posture != HrvPosture.OVERNIGHT_WEARABLE) 1 else 0 }
+                .thenBy { if (it.isPrimaryForDay) 1 else 0 }
                 .thenBy { countVisibleFields(it, visibility) }
                 .thenBy { it.timestampMs }
                 .thenBy { it.id }

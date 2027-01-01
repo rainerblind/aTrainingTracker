@@ -5148,4 +5148,182 @@ class ErtsPostWorkoutRecomputerTest {
         )
         assertTrue("Device-attributed column must remain immutable", rawDeviceVams.all { it == -4242.0 })
     }
+
+    @Tst("TST-FIL-086.3")
+    @Test
+    fun testAtt11025Modeled20261229Run_preservesConvergedShoePriorAndReconcilesDistanceWithSmoothedTrack_tstFil086_3() = runBlocking {
+        val baseFileName = "2026-12-29_121601"
+        val summariesDb = summariesDbManager.database
+
+        FootPodPostWorkoutCalibrator.resetForTesting()
+        com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator.resetForTesting()
+        com.atrainingtracker.banalservice.database.DevicesDatabaseManager.resetForTesting()
+        com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetForTesting()
+        EquipmentDbHelper.resetForTesting()
+        ActiveDevicesDbHelper.resetForTesting()
+
+        val devicesDb = com.atrainingtracker.banalservice.database.DevicesDatabaseManager.getInstance(context)
+        val equipRepo = com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.getInstance(context)
+        val podName = "Run Pod 1"
+        val podDeviceId = devicesDb.insertNewAntDeviceIntoDB(
+            com.atrainingtracker.banalservice.devices.DeviceType.RUN_SPEED, podName, 60847, true, "Garmin", 90
+        )
+        devicesDb.setCalibrationFactor(podDeviceId, 1.0207)
+        devicesDb.setFootPodAutoCalibrateEnabled(podDeviceId, true)
+        val sauconyId = equipRepo.addEquipment("Saucony Trail", 0, listOf(podDeviceId))
+        val baseTimeMs = 1_798_546_561_000L // 2026-12-29 12:16:01 UTC
+        equipRepo.recordFootPodCalibration(
+            deviceId = podDeviceId, equipmentId = sauconyId, calibrationFactor = 1.0207,
+            timestampMs = baseTimeMs - 86_400_000L, source = FootPodCalibrationSource.POST_WORKOUT_ERTS,
+            workoutId = 8509L, qualifiedDistanceMeters = 3_780.8, updateActiveFactor = true
+        )
+
+        val workoutId = summariesDb.insertOrThrow(
+            WorkoutSummaries.TABLE, null,
+            ContentValues().apply {
+                put(WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+                put(WorkoutSummaries.TIME_START, "2026-12-29 12:16:01")
+                put(WorkoutSummaries.TIME_TOTAL_s, 600.0)
+                put(WorkoutSummaries.TIME_ACTIVE_s, 600.0)
+                put(WorkoutSummaries.SPORT_ID, 1L)
+                put(WorkoutSummaries.B_SPORT, BSportType.RUN.name)
+                put(WorkoutSummaries.EQUIPMENT_ID, sauconyId)
+            }
+        )
+        ActiveDevicesDbHelper.getInstance(context).addActiveDevice(workoutId, podDeviceId)
+
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.LATITUDE, SensorType.LONGITUDE, SensorType.SPEED_mps, SensorType.PACE_spm,
+                SensorType.DISTANCE_m, SensorType.DISTANCE_m_LAP, SensorType.BEARING,
+                SensorType.ACCURACY, SensorType.ALTITUDE, SensorType.SLOPE, SensorType.VERTICAL_SPEED,
+                SensorType.ASCENT, SensorType.DESCENT, SensorType.CADENCE, SensorType.STEP_LENGTH,
+                SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"SPEED_mps ($podName)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"DISTANCE_m ($podName)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"CADENCE ($podName)\" REAL")
+
+        // 600 s run: 0..359 s straight open-sky Z2 (2.2 m/s, trueRatio=1.011),
+        // 360..459 s gentle 3.5 deg/s forest bend (pod over-reports 0.94),
+        // 460..549 s 4 fast strides 2.2->4.0->1.6 m/s (pod over-reports 0.8656),
+        // 550..599 s canopy (acc=22 m, true pod 2.2 m/s, biased GPS Doppler 1.9 m/s)
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val metersPerDegLat = 111_132.0
+        val metersPerDegLon = 111_132.0 * kotlin.math.cos(Math.toRadians(48.65))
+        var lat = 48.6500; var lon = 9.0600; var headingDeg = 0.0
+        var gpsDist = 0.0; var podCalDist = 0.0
+        val expectedRawPodSpeeds = DoubleArray(600)
+        val expectedRawPodDists = DoubleArray(600)
+
+        samplesDb.beginTransaction()
+        try {
+            for (sec in 0 until 600) {
+                val inCurve = sec in 360..459
+                val inStrides = sec in 460..549
+                val inCanopy = sec >= 550
+                val trueSpd = if (inStrides) {
+                    val c = (sec - 460) % 22
+                    when {
+                        c < 4 -> 2.2
+                        c in 4..6 -> 2.2 + (c - 3) * 0.6
+                        c in 7..14 -> 4.0
+                        c in 15..18 -> 4.0 - (c - 14) * 0.6
+                        else -> 1.6
+                    }
+                } else 2.2
+                if (inCurve) headingDeg = (headingDeg + 3.5) % 360.0
+                val trueRatio = when {
+                    inStrides -> 0.8656
+                    inCurve -> 0.94
+                    else -> 1.011
+                }
+                if (sec > 0) {
+                    val rad = Math.toRadians(headingDeg)
+                    lat += (trueSpd * kotlin.math.cos(rad)) / metersPerDegLat
+                    lon += (trueSpd * kotlin.math.sin(rad)) / metersPerDegLon
+                    gpsDist += trueSpd
+                    podCalDist += (trueSpd / trueRatio) * 1.0207
+                }
+                val podSpd = (trueSpd / trueRatio) * 1.0207
+                expectedRawPodSpeeds[sec] = podSpd
+                expectedRawPodDists[sec] = podCalDist
+                val gpsSpd = if (inCanopy) 1.9 else trueSpd
+                samplesDb.insertOrThrow(
+                    tableName, null,
+                    ContentValues().apply {
+                        put(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME, fmt.format(Date(baseTimeMs + sec * 1_000L)))
+                        put(SensorType.LATITUDE.name, lat)
+                        put(SensorType.LONGITUDE.name, lon)
+                        put(SensorType.SPEED_mps.name, gpsSpd)
+                        put(SensorType.PACE_spm.name, 1.0 / gpsSpd)
+                        put(SensorType.DISTANCE_m.name, gpsDist)
+                        put(SensorType.DISTANCE_m_LAP.name, gpsDist)
+                        put(SensorType.BEARING.name, headingDeg)
+                        put(SensorType.ACCURACY.name, if (inCanopy) 22.0 else 4.0)
+                        put(SensorType.ALTITUDE.name, 450.0)
+                        put(SensorType.CADENCE.name, 168.0)
+                        put(SensorType.STEP_LENGTH.name, 0.80)
+                        put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.RUN_WAIST_HIP.code)
+                        put("\"SPEED_mps ($podName)\"", podSpd)
+                        put("\"DISTANCE_m ($podName)\"", podCalDist)
+                        put("\"CADENCE ($podName)\"", 168.0)
+                    }
+                )
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        try {
+            assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+
+            val updatedFactor = equipRepo.getFootPodShoeCalibrationFactor(podDeviceId, sauconyId)!!.calibrationFactor
+            assertTrue(
+                "Saucony Trail converged factor must remain in [1.00, 1.025] (no swing < 0.985; was $updatedFactor)",
+                updatedFactor in 1.00..1.025
+            )
+
+            var prevLat = Double.NaN; var prevLon = Double.NaN
+            var smoothedPolyDist = 0.0; var finalDist = 0.0; var idx = 0
+            samplesDb.query(
+                tableName,
+                arrayOf(
+                    SensorType.LATITUDE.name, SensorType.LONGITUDE.name, SensorType.DISTANCE_m.name,
+                    "\"SPEED_mps ($podName)\"", "\"DISTANCE_m ($podName)\""
+                ),
+                null, null, null, null, "_id ASC"
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val la = c.getDouble(0); val lo = c.getDouble(1)
+                    finalDist = c.getDouble(2)
+                    assertEquals("Raw pod speed must be byte-immutable", expectedRawPodSpeeds[idx], c.getDouble(3), 0.0)
+                    assertEquals("Raw pod distance must be byte-immutable", expectedRawPodDists[idx], c.getDouble(4), 0.0)
+                    if (idx > 0) {
+                        smoothedPolyDist += com.atrainingtracker.banalservice.odometry.FootPodCalibrator
+                            .computeDistance2dMeters(prevLat, prevLon, la, lo)
+                    }
+                    prevLat = la; prevLon = lo; idx++
+                }
+            }
+            assertEquals(600, idx)
+            val gapPct = abs(finalDist - smoothedPolyDist) / smoothedPolyDist * 100.0
+            assertTrue(
+                "Final DISTANCE_m ($finalDist m) must reconcile within <= 1.0% of smoothed polyline ($smoothedPolyDist m; gap=$gapPct%)",
+                gapPct <= 1.0
+            )
+        } finally {
+            FootPodPostWorkoutCalibrator.resetForTesting()
+            com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator.resetForTesting()
+            com.atrainingtracker.banalservice.database.DevicesDatabaseManager.resetForTesting()
+            com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetForTesting()
+            EquipmentDbHelper.resetForTesting()
+            ActiveDevicesDbHelper.resetForTesting()
+        }
+    }
 }

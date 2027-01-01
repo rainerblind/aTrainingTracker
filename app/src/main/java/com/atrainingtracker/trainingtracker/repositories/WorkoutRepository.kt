@@ -239,6 +239,9 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         }
 
         @JvmStatic internal fun quoteSqlIdentifier(col: String): String = "\"${col.replace("\"", "\"\"")}\""
+        const val COLUMN_FILE_BASE_NAME: String = WorkoutSummaries.FILE_BASE_NAME
+        @JvmStatic fun isSampleMetadataColumn(columnName: String?): Boolean =
+            WorkoutSamplesRepositoryDao.isMetadataColumn(columnName)
         @JvmStatic fun getSamplesTableName(baseFileName: String): String =
             WorkoutSamplesDatabaseManager.getTableName(baseFileName)
     }
@@ -577,6 +580,10 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
     fun getUploadToStravaStatus(workoutId: Long): Int = collaborators.liveIngestion.getUploadToStravaStatus(workoutId)
     fun streamSamples(fileBaseName: String, consumer: SampleConsumer) =
         collaborators.liveIngestion.streamSamples(fileBaseName, consumer)
+    fun streamSamplesWhile(fileBaseName: String, consumer: AbortableSampleConsumer) =
+        collaborators.liveIngestion.streamSamplesWhile(fileBaseName, consumer)
+    fun streamRawSampleTable(fileBaseName: String, consumer: RawSampleTableConsumer) =
+        collaborators.liveIngestion.streamRawSampleTable(fileBaseName, consumer)
     fun getWorkoutExportHeader(fileBaseName: String): WorkoutExportHeader? =
         collaborators.liveIngestion.getWorkoutExportHeader(fileBaseName)
     fun getWorkoutSummaryUpdateData(fileBaseName: String): WorkoutSummaryUpdateData? =

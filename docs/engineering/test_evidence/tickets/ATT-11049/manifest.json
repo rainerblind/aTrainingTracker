@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "9fe4a1f2e7853c40a33ee7f5af401eddfc3a754d",
+  "files": {
+    "evidence_summary.json": "206bef3621f458d441de70cdb5e6f3527b18041d4188c0de726a77155844f4fa",
+    "junit_summary.json": "d34dedd23d7ac6a81ca25b79d76cef8c63b237714f3017d685dc25d57828108f",
+    "python_junit_summary.json": "10e85eeb44df08dd44c4101b946a1295b1fe9ea3ca09bc1276c6b7c25ce228e1",
+    "screenshots/ATT-11049_de_light_130_balance_card.png": "2e3084a8a4b6f8954160485f6f32aed471dac1be613823ac673aaa6b6e2f2155",
+    "screenshots/ATT-11049_emulator_affected_card.png": "e35c533eed6d3d61cd4ca24b896b854c18ca5466bc97445b3e7d47a9666182cf",
+    "screenshots/ATT-11049_emulator_compliant_hidden.png": "132ecbaef29fb86ef69a6e34508c93272c2ed7a8255ba0aa33cd53035ef40af9",
+    "screenshots/ATT-11049_en_light_balance_card.png": "94e7ca56c5c72a313aa2e7bb5b1d3f0b3b7f0cf5687f55d311aa26fc49eb94e7",
+    "screenshots/ATT-11049_pl_dark_130_balance_card.png": "2ff7ed1ada74eb9b59da27463ecdd49be74119acec9589a69ce3389ad2084560"
+  },
+  "generated_by": {
+    "script_sha256": "e535a292d208d82799c6e1bbadd08a7b8a59a131dfe2877bbf849a9b24800586",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "89ddbae378d142642c5b77234103e8f6bedcf23c",
+  "integrated_source_tree_sha": "213004f3969e7778ea68ae69f17f1476c4d7c41b191cc911764b1360cf0abb0f",
+  "integrated_sprint": "sprint/2027-01-01_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "9fe4a1f2e7853c40a33ee7f5af401eddfc3a754d",
+  "run_started_utc": "2027-01-01T12:30:02.014499+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-11049"
+}

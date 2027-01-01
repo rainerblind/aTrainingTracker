@@ -345,11 +345,9 @@
     <string name="bike_power__pedal_smoothness">&#8226; Pedal Smoothness</string>
     <string name="bike_power__torque_effectiveness">&#8226; Torque Effectiveness</string>
     <string name="bike_power__torque_data">&#8226; Torque</string>
-    <string name="bike_power__balance_scale_title">Pedal power balance scaling</string>
-    <string name="bike_power__balance_scale_subtitle" formatted="false">Auto uses 0.5% (BLE standard) and 1% for known legacy sensors such as Team Zwatt / Sensitivus.</string>
-    <string name="bike_power__balance_scale_auto">Auto</string>
-    <string name="bike_power__balance_scale_half_percent" formatted="false">0.5%</string>
-    <string name="bike_power__balance_scale_one_percent" formatted="false">1%</string>
+    <string name="bike_power__balance_scale_title" formatted="false">1% balance firmware quirk detected</string>
+    <string name="bike_power__balance_scale_subtitle" formatted="false">This power meter reports pedal balance in 1% steps instead of the BLE 0.5% standard (~25% or ~75% instead of ~50%). Automatic correction can be toggled below.</string>
+    <string name="bike_power__balance_scale_toggle" formatted="false">Apply 1% balance correction</string>
 
     <!-- Manifest -->
     <string name="app_name" translatable="false">a Training Tracker</string>

@@ -2137,6 +2137,46 @@ class TestAtt10279AtomicJsonlPersistence(unittest.TestCase):
             self.assertIn("PLANNED_ABSENCE", md)
             self.assertNotIn("OPEN DEVIATION", md)
 
+    @tst("TST-PRO-197.1")
+    def test_lightweight_schicht_metrics_cache_record_and_atomic_upsert(self):
+        """TST-PRO-197.1 / ATT-11007: Lightweight Schicht telemetry builder + atomic host-local JSONL cache upsert."""
+        import sprint_metrics as sm
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_file = os.path.join(tmp, "schicht_metrics_cache.jsonl")
+            rec1 = sm.build_lightweight_schicht_metrics_record(
+                schicht_name="2026-12-25_02_Spät",
+                delivered=["ATT-1", "ATT-2"],
+                delivered_sp="5.0",
+                wip=["ATT-3"],
+                develop_sha="abcdef1234567890",
+                tier2_mode="daily",
+                tier2_status="PASS",
+                archived_453=2,
+                sprint_id=603,
+                recorded_at="2026-12-25T21:59:25Z",
+            )
+            self.assertEqual(rec1["telemetry_mode"], "lightweight_handoff")
+            self.assertEqual(rec1["throughput"]["completed_tickets"], 2)
+            self.assertEqual(rec1["throughput"]["total_tickets"], 3)
+            self.assertEqual(rec1["throughput"]["completed_story_points"], 5.0)
+            self.assertEqual(rec1["schedule_timebox"]["status"], "DEVIATION")
+            self.assertAlmostEqual(rec1["schedule_timebox"]["overrun_minutes"], 59.4, places=1)
+
+            sm.record_lightweight_schicht_metrics(rec1, cache_path=cache_file)
+            # Re-recording same sprint_name updates idempotently (no duplicate row)
+            rec1_upd = sm.build_lightweight_schicht_metrics_record(
+                schicht_name="2026-12-25_02_Spät",
+                delivered=["ATT-1", "ATT-2", "ATT-4"],
+                delivered_sp="8.0",
+                recorded_at="2026-12-25T21:20:00Z",
+            )
+            sm.record_lightweight_schicht_metrics(rec1_upd, cache_path=cache_file)
+            loaded = sm.load_schicht_metrics_cache(cache_path=cache_file)
+            self.assertEqual(len(loaded), 1)
+            self.assertEqual(loaded[0]["throughput"]["completed_tickets"], 3)
+            self.assertEqual(loaded[0]["schedule_timebox"]["status"], "WITHIN_TIMEBOX")
+
 
 if __name__ == "__main__":
     unittest.main()

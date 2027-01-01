@@ -844,9 +844,22 @@ private fun PowerMeterSection(data: DeviceUiData, viewModel: EditDeviceViewModel
 }
 
 /**
+ * Returns `true` strictly when [PowerMeterBalanceScaleSection] should render in [EditDeviceDialog]
+ * (`REQ-CON-084.5`, `ATT-11049`): BLE power meters supporting pedal power balance in
+ * `AUTO_CORRECTED_ONE_PERCENT` or `USER_OPTED_OUT_HALF_PERCENT` (hidden for `STANDARD_HALF_PERCENT`,
+ * ANT+, and non-balance meters).
+ */
+internal fun shouldShowPowerBalanceScaleSection(
+    protocol: Protocol,
+    features: BikePowerFeatures
+): Boolean = protocol == Protocol.BLUETOOTH_LE &&
+    features.pedalPowerBalanceSupported &&
+    features.powerBalanceScaleMode != BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT
+
+/**
  * Stateless content for [PowerMeterSection] (`REQ-CON-084.5`).
- * Renders supported hardware capabilities and, strictly for BLE power meters supporting pedal
- * power balance, the Material 3 [PowerMeterBalanceScaleSection] segmented selector.
+ * Renders supported hardware capabilities and, strictly when [shouldShowPowerBalanceScaleSection]
+ * holds, the conditional explanatory [PowerMeterBalanceScaleSection] card + opt-out toggle.
  */
 @Composable
 internal fun PowerMeterSectionContent(
@@ -879,7 +892,7 @@ internal fun PowerMeterSectionContent(
             )
         }
 
-        if (protocol == Protocol.BLUETOOTH_LE && features.pedalPowerBalanceSupported) {
+        if (shouldShowPowerBalanceScaleSection(protocol, features)) {
             PowerMeterBalanceScaleSection(
                 selectedMode = features.powerBalanceScaleMode,
                 onModeSelected = onPowerBalanceScaleModeSelected

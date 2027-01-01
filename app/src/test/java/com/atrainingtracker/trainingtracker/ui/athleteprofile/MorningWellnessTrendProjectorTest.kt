@@ -358,4 +358,55 @@ class MorningWellnessTrendProjectorTest {
         assertFalse(filteredSeries.days[6].hasInjured)
         assertFalse(filteredSeries.days[6].hasAnyContextTag)
     }
+
+    @Test
+    @Tst("TST-PER-039.4")
+    fun `overnight wearable sleep renders on unlogged days while waking Morning Check wins same-day collision (TST-PER-039_4)`() {
+        val overnightOnlyDay = endDate.minusDays(2)
+        val collisionDay = endDate
+        val overnightPrev = HrvReadinessEntry(
+            id = 301L,
+            timestampMs = 1_764_390_000_000L,
+            dateIso = overnightOnlyDay.toString(),
+            timezoneId = "UTC",
+            restingHrBpm = 50,
+            rmssdMs = null,
+            lnRmssd = null,
+            posture = HrvPosture.OVERNIGHT_WEARABLE,
+            isPrimaryForDay = true,
+            notes = "HealthConnect:fi.polar.polarflow",
+            sleepDurationMin = 465,
+            sleepBedtimeMin = 22 * 60 + 45,
+            sleepWakeMin = 6 * 60 + 30
+        )
+        val overnightToday = overnightPrev.copy(
+            id = 302L,
+            timestampMs = 1_764_570_000_000L,
+            dateIso = collisionDay.toString(),
+            sleepDurationMin = 420
+        )
+        val wakingToday = pureWellnessEntry(
+            id = 303L,
+            date = collisionDay,
+            isPrimary = false,
+            timestampMs = 1_764_560_000_000L,
+            sleepMin = 480,
+            energy = 5
+        )
+
+        val series = MorningWellnessTrendProjector.buildSeries(
+            entries = listOf(overnightPrev, overnightToday, wakingToday),
+            timeRange = WellnessTimeRange.DAYS_7,
+            visibility = allEnabled,
+            endDate = endDate
+        )
+
+        val unloggedDayPoint = series.days.first { it.dateIso == overnightOnlyDay.toString() }
+        assertTrue("Overnight wearable sleep must populate unlogged wellness days", unloggedDayPoint.hasData)
+        assertEquals(465, unloggedDayPoint.sleepDurationMin)
+
+        val collisionPoint = series.days.first { it.dateIso == collisionDay.toString() }
+        assertEquals("Waking entry must win same-day collision over OVERNIGHT_WEARABLE", 480, collisionPoint.sleepDurationMin)
+        assertEquals(5, collisionPoint.morningEnergy1To5)
+    }
 }

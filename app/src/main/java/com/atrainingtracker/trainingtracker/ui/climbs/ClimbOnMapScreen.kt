@@ -41,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.climbs.Climb
+import com.atrainingtracker.trainingtracker.ui.common.safePrimaryLocale
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailAnalyticsOptions
@@ -196,8 +198,7 @@ fun ClimbHeader(
                 )
 
                 // 2. Name
-                val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-                    ?: java.util.Locale.getDefault()
+                val locale = LocalConfiguration.current.safePrimaryLocale()
                 Text(
                     text = climb.resolveDisplayTitle(
                         climbTitlePrefix = stringResource(R.string.climb_title),

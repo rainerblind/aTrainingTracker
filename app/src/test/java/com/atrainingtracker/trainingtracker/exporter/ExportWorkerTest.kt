@@ -26,7 +26,7 @@ import androidx.work.Data
 import androidx.work.ListenableWorker.Result
 import androidx.work.WorkerParameters
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
-import com.atrainingtracker.trainingtracker.ui.components.export.ExportNotificationManager
+import com.atrainingtracker.trainingtracker.repositories.ExportNotificationPort
 import io.mockk.*
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -45,7 +45,7 @@ class ExportWorkerTest {
     private val mockWorkerParams = mockk<WorkerParameters>(relaxed = true)
     private val mockExporter = mockk<BaseExporter>(relaxed = true)
     private val mockRepo = mockk<ExportStatusDatabaseManager>(relaxed = true)
-    private val mockNotificationManager = mockk<ExportNotificationManager>(relaxed = true)
+    private val mockNotificationHandler = mockk<(Context, ExportInfo, Boolean) -> Unit>(relaxed = true)
     private val contentValueStores = java.util.Collections.synchronizedMap(java.util.IdentityHashMap<ContentValues, MutableMap<String, Any?>>())
 
     private fun io.mockk.MockKAnswerScope<*, *>.getRealInstance(): ContentValues {
@@ -114,8 +114,7 @@ class ExportWorkerTest {
             name != null && name.isNotBlank() && !name.equals("null", ignoreCase = true)
         }
 
-        mockkObject(ExportNotificationManager.Companion)
-        every { ExportNotificationManager.getInstance(any()) } returns mockNotificationManager
+        ExportNotificationPort.register(mockNotificationHandler)
 
         mockkStatic(ExportStatusChangedBroadcaster::class)
         every { ExportStatusChangedBroadcaster.broadcastExportStatusChanged(any(), any()) } returns Unit
@@ -123,6 +122,7 @@ class ExportWorkerTest {
 
     @After
     fun tearDown() {
+        ExportNotificationPort.register(null)
         unmockkAll()
     }
 

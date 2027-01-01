@@ -28,6 +28,8 @@ import com.atrainingtracker.trainingtracker.database.EquipmentMutationNotifier
 import com.atrainingtracker.trainingtracker.database.PostWorkoutCalibrationPorts
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRepositoryRegistry
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.components.export.ExportNotificationManager
+import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
 
 /**
  * Application composition-root bootstrapper that eagerly wires all `database/` and
@@ -70,6 +72,7 @@ object PersistencePortBootstrap {
         registerEquipmentPorts()
         registerSportTypePorts()
         registerClusterPorts()
+        registerExportPorts()
     }
 
     internal fun registerWorkoutPorts() {
@@ -111,5 +114,12 @@ object PersistencePortBootstrap {
     internal fun registerClusterPorts() {
         ClusterPersistencePorts.registerStoragePortProvider { ctx -> WorkoutClusterRepository.getInstance(ctx) }
         ClusterPersistencePorts.registerRefreshListener(clusterRefreshListener)
+    }
+
+    internal fun registerExportPorts() {
+        ExportNotificationPort.register { ctx, info, isFinished ->
+            ExportNotificationManager.getInstance(ctx).updateNotification(info, isFinished)
+        }
+        StravaUploadPersistencePort.registerProvider { ctx -> ExportStatusRepository.getInstance(ctx) }
     }
 }

@@ -1618,10 +1618,10 @@ class BTSearchForNewDevicesEngineTest {
         every { dev.address } returns addr
         every { gatt.getService(BluetoothConstants.getServiceUUID(DeviceType.BIKE_POWER)) } returns mockk(relaxed = true)
 
-        // Existing persisted flags carry user ONE_PERCENT override (bits 16..17) + Offset Compensation (bit 13)
+        // Existing persisted flags carry AUTO_CORRECTED_ONE_PERCENT (bits 16..17) + Offset Compensation (bit 13)
         val existingFlags = com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.withPowerBalanceScaleMode(
             com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.addOffsetCompensationFlag(0),
-            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.ONE_PERCENT
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
         )
         every { mockDevicesDbManager.getDeviceId(DeviceType.BIKE_POWER, addr) } returns deviceId
         every { mockDevicesDbManager.getBikePowerSensorFlags(deviceId) } returns existingFlags
@@ -1643,7 +1643,7 @@ class BTSearchForNewDevicesEngineTest {
         verify(exactly = 1) { mockDevicesDbManager.putBikePowerSensorFlags(deviceId, capture(savedFlagsSlot)) }
         val saved = savedFlagsSlot.captured
         assertEquals(
-            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.ONE_PERCENT,
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT,
             com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.getPowerBalanceScaleMode(saved)
         )
         assertTrue(com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper.isPowerBalanceSupported(saved))

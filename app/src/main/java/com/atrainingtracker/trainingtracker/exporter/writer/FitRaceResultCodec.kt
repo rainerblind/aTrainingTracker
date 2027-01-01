@@ -18,9 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.exporter.writer
 
-import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
-import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
-import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
+import com.atrainingtracker.trainingtracker.repositories.RaceResult
+import com.atrainingtracker.trainingtracker.repositories.TriathlonSplits
 import com.garmin.fit.DeveloperDataIdMesg
 import com.garmin.fit.DeveloperField
 import com.garmin.fit.FieldDescriptionMesg
@@ -169,7 +168,7 @@ object FitRaceResultCodec {
                 FIELD_NUM_RACE_SPORT,
                 Fit.BASE_TYPE_STRING,
                 NAME_RACE_SPORT,
-                RaceSportType.TRIATHLON.storageKey,
+                RaceResult.TRIATHLON_STORAGE_KEY,
                 null
             )
         }

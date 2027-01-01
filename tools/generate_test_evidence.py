@@ -337,10 +337,12 @@ def derive_overall_test_result(
     rerun_provenance: Optional[Dict[str, Any]] = None,
     single_full_green_run: bool = False,
     lint_summary: Optional[Dict[str, Any]] = None,
+    coverage_summary: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
-    Derives the machine-readable Overall Test Result enum (AC 4 / ATT-10512 / C50-08):
-      - 'FAIL' when failures > 0 or errors > 0 (or lint_status == 'FAIL' / lint_errors > 0)
+    Derives the machine-readable Overall Test Result enum (AC 4 / ATT-10512 / C50-08 / ATT-11008):
+      - 'FAIL' when failures > 0 or errors > 0 (or lint_status == 'FAIL' / lint_errors > 0,
+        or measured critical_floors_status == 'FAIL')
       - 'UNKNOWN' when total <= 0
       - 'PASS (reconciled)' when first_run_failures > 0 (or had_first_run_failures is True)
         unless single_full_green_run=True certifies a full green run on the integrated SHA
@@ -355,6 +357,9 @@ def derive_overall_test_result(
         l_status = str(lint_summary.get("lint_status") or "").strip().upper()
         l_errors = int(lint_summary.get("lint_errors", 0) or 0)
         if l_status == LINT_STATUS_FAIL or l_errors > 0:
+            return OVERALL_RESULT_FAIL
+    if coverage_summary is not None and coverage_summary.get("measured", False):
+        if str(coverage_summary.get("critical_floors_status") or "").strip().upper() == "FAIL":
             return OVERALL_RESULT_FAIL
     if total <= 0:
         return OVERALL_RESULT_UNKNOWN
@@ -1041,11 +1046,14 @@ def inspect_kover_error_log(kover_error_log_path: Optional[str]) -> Dict[str, An
 def parse_kover_xml_report(
     kover_xml_path: str,
     kover_error_log_path: Optional[str] = None,
+    exempt_subsystems: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """
     Parses JaCoCo-compatible Kover XML report (reportDebug.xml) for global
-    and package-level line/branch coverage metrics (REQ-PRO-100.3).
+    and package-level line/branch coverage metrics (REQ-PRO-100.3, REQ-PRO-196).
     Invalidates partial coverage if coverage-error.log indicates worker OOM or fatal errors (ATT-9890).
+    Unmatched declared critical_packages floors fail closed (status='FAIL') unless explicitly
+    exempted with a non-empty documented reason (ATT-11008).
     """
     error_info = inspect_kover_error_log(kover_error_log_path)
     if error_info["has_error"]:
@@ -1092,20 +1100,24 @@ def parse_kover_xml_report(
         global_branch_pct = calc_pct(global_counters, "BRANCH")
 
         # 2. Package-level counters
-        # Map package name (slashes or dots) to its counters
+        # Map package name (slashes or dots, top-level or nested under <group>) to accumulated counters
         package_counters: Dict[str, Dict[str, Dict[str, int]]] = {}
-        for pkg in root.findall("package"):
-            pkg_name = pkg.attrib.get("name", "").replace("/", ".")
-            counters: Dict[str, Dict[str, int]] = {}
+        for pkg in root.findall(".//package"):
+            pkg_name = (pkg.attrib.get("name") or "").strip().strip("/.").replace("/", ".")
+            counters = package_counters.setdefault(pkg_name, {})
             for c in pkg.findall("counter"):
                 c_type = c.attrib.get("type", "")
                 missed = int(c.attrib.get("missed", 0))
                 covered = int(c.attrib.get("covered", 0))
-                counters[c_type] = {"missed": missed, "covered": covered}
-            package_counters[pkg_name] = counters
+                bucket = counters.setdefault(c_type, {"missed": 0, "covered": 0})
+                bucket["missed"] += missed
+                bucket["covered"] += covered
 
-        # 3. Aggregate critical subsystems
+        # 3. Aggregate critical subsystems (fail-closed on unmatched unless explicitly exempted)
+        exempt_map = exempt_subsystems if isinstance(exempt_subsystems, dict) else {}
         critical_results: Dict[str, Any] = {}
+        failed_critical_subsystems: List[str] = []
+        unmatched_critical_subsystems: List[str] = []
         for sub_id, sub_info in CRITICAL_SUBSYSTEMS.items():
             tot_line_cov = 0
             tot_line_mis = 0
@@ -1136,18 +1148,39 @@ def parse_kover_xml_report(
                 else None
             )
 
-            line_status = (
-                "PASS"
-                if line_pct is not None and line_pct >= sub_info["line_floor"]
-                else ("FAIL" if line_pct is not None else "N/A")
-            )
-            branch_status = (
-                "PASS"
-                if branch_pct is not None and branch_pct >= sub_info["branch_floor"]
-                else ("FAIL" if branch_pct is not None else "N/A")
-            )
+            raw_exempt = exempt_map.get(sub_id)
+            if raw_exempt is None:
+                raw_exempt = sub_info.get("exempt_reason")
+            exempt_reason = str(raw_exempt).strip() if raw_exempt is not None else ""
+            is_exempt = (not matched_any) and bool(exempt_reason)
 
-            critical_results[sub_id] = {
+            if not matched_any:
+                if is_exempt:
+                    line_status = "EXEMPT"
+                    branch_status = "EXEMPT"
+                    sub_status = "EXEMPT"
+                else:
+                    line_status = "FAIL"
+                    branch_status = "FAIL"
+                    sub_status = "FAIL"
+                    unmatched_critical_subsystems.append(sub_id)
+                    failed_critical_subsystems.append(sub_id)
+            else:
+                line_status = (
+                    "PASS"
+                    if line_pct is not None and line_pct >= sub_info["line_floor"]
+                    else "FAIL"
+                )
+                branch_status = (
+                    "PASS"
+                    if branch_pct is not None and branch_pct >= sub_info["branch_floor"]
+                    else ("FAIL" if branch_pct is not None else "N/A")
+                )
+                sub_status = "FAIL" if (line_status == "FAIL" or branch_status == "FAIL") else "PASS"
+                if sub_status == "FAIL":
+                    failed_critical_subsystems.append(sub_id)
+
+            entry: Dict[str, Any] = {
                 "name": sub_info["name"],
                 "packages": sub_info["packages"],
                 "line_percent": line_pct,
@@ -1156,8 +1189,17 @@ def parse_kover_xml_report(
                 "branch_percent": branch_pct,
                 "branch_floor": sub_info["branch_floor"],
                 "branch_status": branch_status,
+                "status": sub_status,
                 "matched": matched_any,
             }
+            if is_exempt:
+                entry["exempt"] = True
+                entry["exempt_reason"] = exempt_reason
+            elif not matched_any:
+                entry["unmatched_reason"] = "No matching package(s) found in Kover XML report"
+            critical_results[sub_id] = entry
+
+        critical_floors_status = "FAIL" if failed_critical_subsystems else "PASS"
 
         return {
             "measured": True,
@@ -1167,6 +1209,10 @@ def parse_kover_xml_report(
                 "line_percent": global_line_pct,
                 "branch_percent": global_branch_pct,
             },
+            "critical_floors_status": critical_floors_status,
+            "critical_floors_passed": len(failed_critical_subsystems) == 0,
+            "failed_critical_subsystems": failed_critical_subsystems,
+            "unmatched_critical_subsystems": unmatched_critical_subsystems,
             "critical_packages": critical_results,
         }
 
@@ -1438,6 +1484,7 @@ def render_markdown_evidence(
         rerun_provenance=rerun_provenance,
         single_full_green_run=single_full_green_run,
         lint_summary=lint_summary,
+        coverage_summary=coverage_summary,
     )
 
     md = [
@@ -1551,6 +1598,11 @@ def render_markdown_evidence(
         md.append(f"- **Status**: {status_label}")
         md.append(f"- **Global Line Coverage**: `{line_p}%`" if line_p is not None else "- **Global Line Coverage**: `N/A`")
         md.append(f"- **Global Branch Coverage**: `{branch_p}%`" if branch_p is not None else "- **Global Branch Coverage**: `N/A`")
+        crit_floor_st = coverage_summary.get("critical_floors_status")
+        if crit_floor_st:
+            failed_subs = coverage_summary.get("failed_critical_subsystems") or []
+            detail = f" (failed: {', '.join(f'`{s}`' for s in failed_subs)})" if failed_subs else ""
+            md.append(f"- **Critical Coverage Floors**: **{crit_floor_st}**{detail}")
         md.append("")
         md.append("### Critical Subsystem Coverage")
         md.append("| Subsystem | Line Coverage | Floor | Line Verdict | Branch Coverage | Floor | Branch Verdict |")
@@ -1558,9 +1610,18 @@ def render_markdown_evidence(
         for sub_id, sub in coverage_summary.get("critical_packages", {}).items():
             l_val = f"{sub['line_percent']}%" if sub['line_percent'] is not None else "N/A"
             b_val = f"{sub['branch_percent']}%" if sub['branch_percent'] is not None else "N/A"
+            l_verdict = sub["line_status"]
+            b_verdict = sub["branch_status"]
+            if sub.get("exempt"):
+                reason = sub.get("exempt_reason") or "documented exemption"
+                l_verdict = f"EXEMPT ({reason})"
+                b_verdict = f"EXEMPT ({reason})"
+            elif sub.get("matched") is False:
+                l_verdict = "FAIL (unmatched)"
+                b_verdict = "FAIL (unmatched)"
             md.append(
-                f"| **{sub['name']}** | {l_val} | {sub['line_floor']}% | {sub['line_status']} | "
-                f"{b_val} | {sub['branch_floor']}% | {sub['branch_status']} |"
+                f"| **{sub['name']}** | {l_val} | {sub['line_floor']}% | {l_verdict} | "
+                f"{b_val} | {sub['branch_floor']}% | {b_verdict} |"
             )
     else:
         status_label = coverage_summary.get("status", "Not Measured")
@@ -2186,6 +2247,7 @@ def generate_test_evidence(
     lint_xml_path: Optional[str] = None,
     lint_xml_paths: Optional[List[str]] = None,
     lint_baseline_path: Optional[str] = None,
+    exempt_subsystems: Optional[Dict[str, str]] = None,
 ) -> Tuple[str, str, Dict[str, Any]]:
     """
     Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900 / ATT-10124 / ATT-10512).
@@ -2468,6 +2530,7 @@ def generate_test_evidence(
         coverage_summary = parse_kover_xml_report(
             effective_kover_xml,
             kover_error_log_path=effective_kover_error_log,
+            exempt_subsystems=exempt_subsystems,
         )
 
     # 2b. Parse NFR Benchmark Measurements & Manual Protocol Status (REQ-PRO-113.3)
@@ -2551,6 +2614,7 @@ def generate_test_evidence(
         rerun_provenance=rerun_provenance,
         single_full_green_run=single_full_green_run,
         lint_summary=lint_summary,
+        coverage_summary=coverage_summary,
     )
 
     drift_since_baseline: Optional[Dict[str, Any]] = None
@@ -2627,6 +2691,7 @@ def generate_test_evidence(
                         rerun_provenance=rerun_provenance,
                         single_full_green_run=single_full_green_run,
                         lint_summary=lint_summary,
+                        coverage_summary=coverage_summary,
                     )
                 rerun_provenance["first_run_failed_tests"] = [
                     c.get("test_id") for c in flake_candidates if c.get("test_id")

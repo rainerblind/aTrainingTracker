@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.database.hrv
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -1008,5 +1009,46 @@ class HrvReadinessDatabaseManagerTest {
         // 6. Deleting the ECG morning HRV row returns false again
         assertTrue(manager.deleteEntry(ecgId))
         assertFalse("After deleting the only ECG morning row, must return false", manager.hasEcgMorningHrvHistory())
+    }
+
+    @Tst("TST-PER-039.3")
+    @Test
+    fun hasCompletedMorningCheck_excludesOvernightWearableImports_tstPer039_3() {
+        val dateIso = "2026-12-22"
+        manager.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1_766_386_800_000L,
+                dateIso = dateIso,
+                timezoneId = "UTC",
+                restingHrBpm = 50,
+                rmssdMs = null,
+                lnRmssd = null,
+                posture = HrvPosture.OVERNIGHT_WEARABLE,
+                isPrimaryForDay = true,
+                notes = "HealthConnect:fi.polar.polarflow",
+                sleepDurationMin = 450
+            )
+        )
+        assertFalse(
+            "Passive OVERNIGHT_WEARABLE Health Connect import must not mark waking Morning Check complete",
+            manager.hasCompletedMorningCheck(dateIso)
+        )
+
+        manager.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1_766_390_400_000L,
+                dateIso = dateIso,
+                timezoneId = "UTC",
+                restingHrBpm = 52,
+                rmssdMs = 64.0,
+                lnRmssd = ln(64.0),
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true
+            )
+        )
+        assertTrue(
+            "Waking Morning Check entry must mark morning check complete",
+            manager.hasCompletedMorningCheck(dateIso)
+        )
     }
 }
