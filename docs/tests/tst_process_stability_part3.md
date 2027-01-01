@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.22  
+**Version**: 1.0.24  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 12
+**Total Tests**: 13
 
 ---
 
@@ -236,6 +236,22 @@
 
 ---
 
+### TST-PRO-199: **Fail-Closed Weekly Verdict Precedence & Non-Unit Failure Preservation Suite (`ATT-11006`, `C52-02`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-199` (`REQ-PRO-199.1`, `REQ-PRO-199.2`)
+- **Component**: `tools/method_scorecard.py`, `tools/test_method_scorecard.py`
+- **Jira**: `ATT-11006`
+- **Test Description**:
+  1. *Fail-Closed Precedence for Raw `FAIL`, Lint, Instrumented `androidTest` & Critical Floor Failures (`TST-PRO-199.1`, `tools/test_method_scorecard.py`)*:
+     • Verify in isolated synthetic tempdir weekly JSON fixtures (`TestATT11006WeeklyVerdictFailPreservation`, `Rule 8.10.3`) that `summarize_weekly_test_evidence()` returns `overall_result == "FAIL"` and `is_reconciled is False` (never downgrading to `PASS (reconciled)`) for: (a) `raw_verdict == "FAIL"` with `first_run_failures > 0` and `single_full_green_run=False`; (b) top-level or nested `lint_status == "FAIL"` or `lint_errors > 0` with all unit tests passing; (c) instrumented `androidTest` failures `> 0`, `status == "FAIL"`, or `passed is False` (covering `instrumented_tests`, `connected_android_test_summary`, and `android_instrumented_tests` shapes); and (d) measured `coverage.critical_floors_status == "FAIL"`. Tag `@tst("TST-PRO-199.1")`.
+  2. *Legitimate `PASS (reconciled)` Preservation & Failure-Reason Markdown Rendering (`TST-PRO-199.2`, `tools/test_method_scorecard.py`)*:
+     • Verify in synthetic tempdir weekly JSON fixtures that `summarize_weekly_test_evidence()` still yields `PASS (reconciled)` (`is_reconciled is True`) when `raw_verdict == "PASS"`, lint/instrumented/critical floors are clean (`0` errors/failures), and `first_run_failures > 0` with `single_full_green_run=False`, and verify `render_scorecard_markdown()` renders `FAIL` alongside lint/instrumented failure details without altering clean reconciled rendering. Tag `@tst("TST-PRO-199.2")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -263,3 +279,5 @@
 | `1.0.20` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Promoted `TST-PRO-197` (`TST-PRO-197.1`–`.3`, symmetric with `REQ-PRO-197` `v1.0.192`) to `[Verified]` after full `tools/test_*.py` PASS, live `2026-KW52` `21/21` backfill (`--check-metrics` PASS), `verify_skills.py` (`13/13` PASS), and `auto_gate.py --write-bundle`. |
 | `1.0.21` | 2027-01-01 | Lane 2 Author (`ATT-11005`, `--as agent1`) | `ATT-11005` | Added `[Planned]` `TST-PRO-198` (`TST-PRO-198.1`–`.3`, symmetric with `REQ-PRO-198` in `req_process_stability_part3.md` `v1.0.193`, `Rule 8.10.3` synthetic tempdirs) covering explicit `--base-ref` precedence over `--weekly`/`--week`, strict `--week <YYYY-KWww>` parsing & resolution, and Monday `< 24h` prior-week lookback with UTC/local & ISO year-rollover boundary verification. |
 | `1.0.22` | 2027-01-01 | Lane 2 Author (`ATT-11005`, `--as agent1`) | `ATT-11005` | Promoted `TST-PRO-198` (`TST-PRO-198.1`–`.3`, symmetric with `REQ-PRO-198` `v1.0.194`) to `[Verified]` after `201/201` `tools/test_verify_requirement_governance.py` PASS (`@tst("TST-PRO-198.1"`–`.3")`, G1–G5 verified), live KW52 re-verification over `4d948cba..HEAD`, and `auto_gate.py --write-bundle`. |
+| `1.0.23` | 2027-01-01 | Lane 2 Author (`ATT-11006`, `--as agent1`) | `ATT-11006` | Added `[Planned]` `TST-PRO-199` (`TST-PRO-199.1`–`.2`, symmetric with `REQ-PRO-199` in `req_process_stability_part3.md` `v1.0.195`, `Rule 8.10.3` synthetic tempdirs) covering fail-closed precedence for raw `FAIL`, `lint_status`/`lint_errors`, instrumented `androidTest` failures, and `critical_floors_status=FAIL`, plus legitimate `PASS (reconciled)` preservation & markdown rendering. |
+| `1.0.24` | 2027-01-01 | Lane 2 Author (`ATT-11006`, `--as agent1`) | `ATT-11006` | Promoted `TST-PRO-199` (`TST-PRO-199.1`–`.2`, symmetric with `REQ-PRO-199` `v1.0.196`) to `[Verified]` after `48/48` `tools/test_method_scorecard.py` PASS (`@tst("TST-PRO-199.1"`–`.2")`), live `2026-KW47..KW52` verdict parity check (`KW52 -> FAIL`, `KW50/KW51 -> PASS (reconciled)`), and `auto_gate.py --write-bundle`. |

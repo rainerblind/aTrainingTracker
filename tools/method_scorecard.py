@@ -1525,11 +1525,171 @@ def summarize_verified_tst_ratchet(repo_root=REPO_ROOT, ratchet_path=None):
     }
 
 
+def _safe_nonneg_int(value):
+    """Parse a non-negative integer count safely (ignoring bools/None/invalid strings)."""
+    if value is None or isinstance(value, bool):
+        return 0
+    try:
+        parsed = int(value)
+        return parsed if parsed > 0 else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def _parse_optional_nonneg_int(value):
+    """Parse an int or integer-string count (returning None for None/bool/non-integer strings)."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return max(0, value)
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return None
+        try:
+            return max(0, int(s))
+        except ValueError:
+            return None
+    return None
+
+
+def _extract_weekly_failure_signals(data, breakdown):
+    """
+    Inspect non-unit weekly test evidence signals (lint, instrumented androidTest,
+    critical coverage floors) so summarize_weekly_test_evidence() never downgrades
+    a failing baseline to PASS (reconciled) (ATT-11006 / C52-02).
+    """
+    lint_obj = data.get("lint") if isinstance(data.get("lint"), dict) else {}
+    lint_statuses = [
+        str(v or "").strip().upper()
+        for v in (data.get("lint_status"), lint_obj.get("lint_status"), lint_obj.get("status"))
+        if v is not None and str(v).strip()
+    ]
+    lint_errors = max(
+        _safe_nonneg_int(data.get("lint_errors")),
+        _safe_nonneg_int(lint_obj.get("lint_errors")),
+        _safe_nonneg_int(lint_obj.get("errors")),
+    )
+    lint_failed = (WEEKLY_VERDICT_FAIL in lint_statuses) or (lint_errors > 0)
+    lint_status = (
+        WEEKLY_VERDICT_FAIL
+        if WEEKLY_VERDICT_FAIL in lint_statuses
+        else (lint_statuses[0] if lint_statuses else None)
+    )
+
+    instrumented_failures = max(
+        _safe_nonneg_int(data.get("instrumented_failures")) + _safe_nonneg_int(data.get("instrumented_errors")),
+        _safe_nonneg_int(data.get("android_test_failures")) + _safe_nonneg_int(data.get("android_test_errors")),
+        _safe_nonneg_int(data.get("connected_android_test_failures"))
+        + _safe_nonneg_int(data.get("connected_android_test_errors")),
+    )
+    instrumented_failed = instrumented_failures > 0
+    inst_statuses = []
+    for flat_status_key in ("instrumented_status", "connected_android_test_status", "android_test_status"):
+        sv = str(data.get(flat_status_key) or "").strip().upper()
+        if sv:
+            inst_statuses.append(sv)
+            if sv == WEEKLY_VERDICT_FAIL:
+                instrumented_failed = True
+
+    inst_blocks = []
+    for k in (
+        "instrumented_tests",
+        "android_instrumented_tests",
+        "connected_android_tests",
+        "connected_android_test_summary",
+        "connectedDebugAndroidTest",
+        "androidTest",
+        "android_test",
+    ):
+        if isinstance(data.get(k), dict):
+            inst_blocks.append(data[k])
+    if isinstance(breakdown, dict):
+        for k in ("instrumented", "android_instrumented", "connected_android_tests", "androidTest"):
+            if isinstance(breakdown.get(k), dict):
+                inst_blocks.append(breakdown[k])
+
+    for block in inst_blocks:
+        totals = block.get("totals") if isinstance(block.get("totals"), dict) else {}
+        b_fail = max(
+            _safe_nonneg_int(block.get("failures")),
+            _safe_nonneg_int(block.get("failed")),
+            _safe_nonneg_int(block.get("failing_count")),
+            _safe_nonneg_int(totals.get("failures")),
+            _safe_nonneg_int(totals.get("failed")),
+        )
+        b_err = max(
+            _safe_nonneg_int(block.get("errors")),
+            _safe_nonneg_int(totals.get("errors")),
+        )
+        b_total = max(
+            _safe_nonneg_int(block.get("total")),
+            _safe_nonneg_int(block.get("ran")),
+            _safe_nonneg_int(totals.get("tests")),
+            _safe_nonneg_int(totals.get("total")),
+        )
+        b_skipped = max(
+            _safe_nonneg_int(block.get("skipped")),
+            _safe_nonneg_int(totals.get("skipped")),
+        )
+        raw_passed = block.get("passed")
+        if raw_passed is None and "passed" in totals:
+            raw_passed = totals.get("passed")
+        p_int = _parse_optional_nonneg_int(raw_passed)
+        if b_fail == 0 and b_err == 0 and b_total > 0 and p_int is not None:
+            if p_int + b_skipped < b_total:
+                b_fail = b_total - b_skipped - p_int
+
+        instrumented_failures = max(instrumented_failures, b_fail + b_err)
+        b_status = str(
+            block.get("status") or block.get("overall_result") or block.get("verdict") or ""
+        ).strip().upper()
+        if b_status:
+            inst_statuses.append(b_status)
+        if b_fail > 0 or b_err > 0 or b_status == WEEKLY_VERDICT_FAIL or block.get("passed") is False:
+            instrumented_failed = True
+
+    instrumented_status = (
+        WEEKLY_VERDICT_FAIL
+        if instrumented_failed
+        else (inst_statuses[0] if inst_statuses else None)
+    )
+
+    cov = data.get("coverage") if isinstance(data.get("coverage"), dict) else {}
+    cov_measured = cov.get("measured", True) is not False
+    cf_statuses = []
+    if data.get("critical_floors_status") is not None and str(data.get("critical_floors_status")).strip():
+        cf_statuses.append(str(data.get("critical_floors_status")).strip().upper())
+    if cov_measured and cov.get("critical_floors_status") is not None and str(cov.get("critical_floors_status")).strip():
+        cf_statuses.append(str(cov.get("critical_floors_status")).strip().upper())
+    critical_floors_failed = (
+        (WEEKLY_VERDICT_FAIL in cf_statuses)
+        or (cov_measured and cov.get("critical_floors_passed") is False)
+        or (data.get("critical_floors_passed") is False)
+    )
+    critical_floors_status = (
+        WEEKLY_VERDICT_FAIL
+        if critical_floors_failed
+        else (cf_statuses[0] if cf_statuses else None)
+    )
+
+    return {
+        "lint_status": lint_status,
+        "lint_errors": lint_errors,
+        "lint_failed": lint_failed,
+        "instrumented_status": instrumented_status,
+        "instrumented_failures": instrumented_failures,
+        "instrumented_failed": instrumented_failed,
+        "critical_floors_status": critical_floors_status,
+        "critical_floors_failed": critical_floors_failed,
+    }
+
+
 def summarize_weekly_test_evidence(iso_week, repo_root=REPO_ROOT, test_evidence_dir=None):
     """
     Reads docs/engineering/test_evidence/weekly_<YYYY>_KW<ww>.json for iso_week and
     extracts the machine-readable overall_result ('PASS', 'PASS (reconciled)', 'FAIL', 'UNKNOWN'),
-    rerun provenance, commit/integrated_commit binding, and baseline drift summary (ATT-10512 / AC 4).
+    rerun provenance, commit/integrated_commit binding, and baseline drift summary (ATT-10512 / AC 4, ATT-11006 / C52-02).
     """
     week_label, _, _ = parse_iso_week(iso_week)
     target_slug = f"weekly_{week_label.replace('-', '_')}"
@@ -1558,8 +1718,29 @@ def summarize_weekly_test_evidence(iso_week, repo_root=REPO_ROOT, test_evidence_
     fr_failures = int(rp.get("first_run_failures") or 0)
     single_full_green = bool(rp.get("single_full_green_run", False))
 
+    breakdown = data.get("test_totals_breakdown") if isinstance(data.get("test_totals_breakdown"), dict) else {}
+    py_data = data.get("python_tests") if isinstance(data.get("python_tests"), dict) else (breakdown.get("python") if isinstance(breakdown.get("python"), dict) else None)
+    and_data = data.get("android_tests") if isinstance(data.get("android_tests"), dict) else (breakdown.get("android") if isinstance(breakdown.get("android"), dict) else None)
+    py_failures = _safe_nonneg_int((py_data or {}).get("failures"))
+    py_errors = _safe_nonneg_int((py_data or {}).get("errors"))
+    and_failures = _safe_nonneg_int((and_data or {}).get("failures"))
+    and_errors = _safe_nonneg_int((and_data or {}).get("errors"))
+
+    signals = _extract_weekly_failure_signals(data, breakdown)
     raw_verdict = str(data.get("overall_result") or data.get("verdict") or "").strip()
-    if failures > 0 or errors > 0:
+    has_failure = (
+        failures > 0
+        or errors > 0
+        or py_failures > 0
+        or py_errors > 0
+        or and_failures > 0
+        or and_errors > 0
+        or raw_verdict.upper() == WEEKLY_VERDICT_FAIL
+        or signals["lint_failed"]
+        or signals["instrumented_failed"]
+        or signals["critical_floors_failed"]
+    )
+    if has_failure:
         overall_result = WEEKLY_VERDICT_FAIL
     elif total <= 0:
         overall_result = WEEKLY_VERDICT_UNKNOWN
@@ -1572,9 +1753,6 @@ def summarize_weekly_test_evidence(iso_week, repo_root=REPO_ROOT, test_evidence_
 
     cov_glob = (data.get("coverage") or {}).get("global") or {}
     drift = data.get("drift_since_baseline")
-    breakdown = data.get("test_totals_breakdown") if isinstance(data.get("test_totals_breakdown"), dict) else {}
-    py_data = data.get("python_tests") if isinstance(data.get("python_tests"), dict) else (breakdown.get("python") if isinstance(breakdown.get("python"), dict) else None)
-    and_data = data.get("android_tests") if isinstance(data.get("android_tests"), dict) else (breakdown.get("android") if isinstance(breakdown.get("android"), dict) else None)
     py_total = int((py_data or {}).get("total", 0) or 0)
     py_passed = int((py_data or {}).get("passed", 0) or 0)
     if and_data is not None:
@@ -1604,6 +1782,11 @@ def summarize_weekly_test_evidence(iso_week, repo_root=REPO_ROOT, test_evidence_
         "unit_tests_is_combined": True,
         "failures": failures,
         "errors": errors,
+        "lint_status": signals["lint_status"],
+        "lint_errors": signals["lint_errors"],
+        "instrumented_status": signals["instrumented_status"],
+        "instrumented_failures": signals["instrumented_failures"],
+        "critical_floors_status": signals["critical_floors_status"],
         "line_coverage_percent": cov_glob.get("line_percent"),
         "branch_coverage_percent": cov_glob.get("branch_percent"),
         "drift_since_baseline": drift if isinstance(drift, dict) else None,
@@ -2343,9 +2526,22 @@ def render_scorecard_markdown(card):
             split_note = f" [{and_tot:,} Android + {py_tot:,} Python]"
         else:
             split_note = ""
+        fail_reasons = []
+        if wte.get("overall_result") == WEEKLY_VERDICT_FAIL:
+            le = _safe_nonneg_int(wte.get("lint_errors"))
+            if str(wte.get("lint_status") or "").upper() == WEEKLY_VERDICT_FAIL or le > 0:
+                fail_reasons.append(f"lint FAIL ({le} error(s))" if le > 0 else "lint FAIL")
+            inst_f = _safe_nonneg_int(wte.get("instrumented_failures"))
+            if inst_f > 0:
+                fail_reasons.append(f"{inst_f} instrumented failure(s)")
+            elif str(wte.get("instrumented_status") or "").upper() == WEEKLY_VERDICT_FAIL:
+                fail_reasons.append("instrumented FAIL")
+            if str(wte.get("critical_floors_status") or "").upper() == WEEKLY_VERDICT_FAIL:
+                fail_reasons.append("critical floors FAIL")
+        fail_note = f"; {', '.join(fail_reasons)}" if fail_reasons else ""
         lines.append(
             f"**Weekly Test Suite (`{wte.get('target')}`)**: `{wte.get('overall_result')}` "
-            f"({wte.get('passed_tests', 0):,}/{wte.get('total_tests', 0):,} passed{split_note}{fr_note}){drift_note}"
+            f"({wte.get('passed_tests', 0):,}/{wte.get('total_tests', 0):,} passed{split_note}{fr_note}{fail_note}){drift_note}"
         )
     pop_q = card.get("population_query")
     if isinstance(pop_q, dict) and pop_q:

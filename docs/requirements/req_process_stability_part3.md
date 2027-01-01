@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.194  
+**Version**: 1.0.196  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 92
+**Total Requirements**: 93
 **Total Requirements**: 54
 
 ---
@@ -2491,6 +2491,31 @@
 
 ---
 
+### REQ-PRO-199: Fail-Closed Weekly Verdict Precedence in `method_scorecard.py` (`ATT-11006`, `C52-02`) [Verified]
+- **Target Release**: `V5.0.1`
+- **Tests**: `TST-PRO-199`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `tools/method_scorecard.py`, `tools/test_method_scorecard.py`
+- **Localization Parity**: `N/A - Python governance tooling & tests only`
+- **Rationale**: During the 2026-KW52 Dual-Vendor ASPICE 4.0 Cross-Audit (`ATT-10933`, Finding `C52-02` discovered by Anthropic Claude Sonnet 5.5 High), `summarize_weekly_test_evidence()` in `tools/method_scorecard.py` checked `first_run_failures > 0 and not single_full_green` before checking `raw_verdict == "FAIL"` and ignored `lint_status`/`lint_errors`, instrumented `androidTest` failures, and `critical_floors_status == "FAIL"`, silently rewriting `weekly_2026_KW52.json` (`overall_result: "FAIL"`, `lint_errors: 3`) to `PASS (reconciled)`.
+- **Description**: Enforce strict fail-closed verdict precedence in `tools/method_scorecard.py` so weekly scorecard summaries never downgrade a failing weekly test baseline to `PASS (reconciled)`.
+  1. *Fail-Closed Verdict Precedence (`REQ-PRO-199.1`, `tools/method_scorecard.py`)*: `summarize_weekly_test_evidence()` SHALL return `overall_result = "FAIL"` and `is_reconciled = False` whenever any of the following holds: unit/Android/Python `failures > 0` or `errors > 0`; raw `overall_result`/`verdict` equals `"FAIL"` (case-insensitive); top-level or nested `lint` reports `lint_status == "FAIL"` or `lint_errors > 0`; instrumented `androidTest` results report failures/errors `> 0`, `status == "FAIL"`, or `passed is False`; or measured coverage reports `critical_floors_status == "FAIL"` / `critical_floors_passed is False` — strictly taking precedence over `rerun_provenance` reconciliation (`PASS (reconciled)`).
+  2. *Preserved Reconciliation Semantics & Scorecard Rendering (`REQ-PRO-199.2`, `tools/method_scorecard.py`)*: When all unit, lint, instrumented, and measured critical-floor checks pass (zero failures/errors) and `raw_verdict != "FAIL"`, `summarize_weekly_test_evidence()` SHALL preserve `PASS (reconciled)` when `first_run_failures > 0` (or `had_first_run_failures` is truthy) and `not single_full_green_run`, preserve `PASS`/`UNKNOWN` otherwise, expose structured failure fields (`lint_status`, `lint_errors`, `instrumented_failures`, `critical_floors_status`), and surface non-unit failure causes in `render_scorecard_markdown()`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-199` (`.1`–`.2`) refining `[Verified]` `REQ-PRO-153.1` (`ATT-10512`, `C50-08`) in `tools/method_scorecard.py`.
+  2. *Historical Origin & Commit Trace*: `ATT-10512` added `summarize_weekly_test_evidence()` to catch contradictory `overall_result="PASS"` JSON files when `first_run_failures > 0`; `ATT-10985` / `ATT-11008` subsequently added `lint_status`/`lint_errors` and `critical_floors_status` `FAIL` causes to `generate_test_evidence.py`.
+  3. *Root Reason for Existing Formulation*: Checking `fr_failures > 0` before `raw_verdict` was intended solely to upgrade an over-optimistic `"PASS"` to `"PASS (reconciled)"`, inadvertently catching explicit `"FAIL"` verdicts alongside `first_run_failures > 0`.
+  4. *Preservation of Core Invariants*: Preserves `REQ-PRO-153.1` override of contradictory `overall_result="PASS"` -> `PASS (reconciled)` on clean reconciled runs, pre-`ATT-10512` JSON fallback (`KW47`–`KW50`), stdlib-only imports, and `Rule 8.10.2`/`8.10.3` caps (`0` new `tools/*.py` scripts, synthetic tempdirs only).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a weekly evidence JSON with `overall_result="FAIL"` and `rerun_provenance.first_run_failures > 0` (`single_full_green_run=False`), *When* `summarize_weekly_test_evidence()` runs, *Then* `overall_result == "FAIL"` and `is_reconciled is False`.
+  • *Given* a weekly evidence JSON with passing unit tests (`failures=0, errors=0`) and any of `lint_status="FAIL"`, `lint_errors > 0`, instrumented `androidTest` failures `> 0`, or measured `critical_floors_status="FAIL"`, *When* `summarize_weekly_test_evidence()` runs, *Then* `overall_result == "FAIL"` and `is_reconciled is False`.
+  • *Given* a weekly evidence JSON with `overall_result="PASS"` (or `"PASS (reconciled)"`), zero unit/lint/instrumented/floor failures, and `first_run_failures > 0` (`single_full_green_run=False`), *When* `summarize_weekly_test_evidence()` runs, *Then* `overall_result == "PASS (reconciled)"` and `is_reconciled is True`.
+- **Invariants**: Zero `app/src/**` or `strings*.xml` edits; zero net-new `tools/*.py` scripts (`Rule 8.10.2`); synthetic tempdir fixtures only (`Rule 8.10.3`); historical `weekly_2026_KW52.json` untouched.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -2703,3 +2728,5 @@
 | `1.0.188` | 2027-01-01 | Lane 1 Author (`ATT-10197`, `--as agent1`) | `ATT-10197` | Added and promoted `[Verified]` `REQ-ARC-015` (`REQ-ARC-015.1`–`.4`, symmetric with `TST-ARC-015` in `tst_process_stability_part3.md` `v1.0.16`, target `V5.0.1`) for `exporter/`, `cloud/` & `onlinecommunities/` upward `ui.*` decoupling, `§2.5` file-writer/packager/manager `WorkoutRepository` routing, dead Strava/`BaseExporter` island excision, `10`-entry slice PMD baseline clearance (`47 -> 37`), `MetricItem` label-wrap regression fix (`RadarTrafficSummaryCardTest`), and live `emulator-5554` smoke. |
 | `1.0.193` | 2027-01-01 | Lane 2 Author (`ATT-11005`, `--as agent1`) | `ATT-11005` | Added `[Planned]` `REQ-PRO-198` (`REQ-PRO-198.1`–`.3`, symmetric with `TST-PRO-198` in `tst_process_stability_part3.md` `v1.0.21`, `G52-01`) for honoring explicit `--base-ref` alongside `--weekly`/`--week`, adding strict `--week <YYYY-KWww>` ISO-week base resolution, and adding Monday `< 24h` prior-week lookback with UTC/local and ISO year-rollover safety in `verify_requirement_governance.py`. |
 | `1.0.194` | 2027-01-01 | Lane 2 Author (`ATT-11005`, `--as agent1`) | `ATT-11005` | Promoted `REQ-PRO-198` (`REQ-PRO-198.1`–`.3`, symmetric with `TST-PRO-198` in `tst_process_stability_part3.md` `v1.0.22`) to `[Verified]` after Gate 3 (`ATT-11116`) PASS + all 5 guardrails (G1–G5), `201/201` `tools/test_verify_requirement_governance.py` PASS (`@tst("TST-PRO-198.1"`–`.3")`, `+142 <= +165` LoC, synthetic tempdirs only), live `--weekly --base-ref 4d948cba --offline` & `--weekly --week 2026-KW52` re-verification, `INSTALL_REQUIRED=false`, and `auto_gate.py --write-bundle`. |
+| `1.0.195` | 2027-01-01 | Lane 2 Author (`ATT-11006`, `--as agent1`) | `ATT-11006` | Added `[Planned]` `REQ-PRO-199` (`REQ-PRO-199.1`–`.2`, symmetric with `TST-PRO-199` in `tst_process_stability_part3.md` `v1.0.23`, `C52-02`) enforcing fail-closed verdict precedence in `method_scorecard.summarize_weekly_test_evidence()` for raw `overall_result=FAIL`, `lint_status=FAIL`/`lint_errors > 0`, instrumented `androidTest` failures, and `critical_floors_status=FAIL`. |
+| `1.0.196` | 2027-01-01 | Lane 2 Author (`ATT-11006`, `--as agent1`) | `ATT-11006` | Promoted `REQ-PRO-199` (`REQ-PRO-199.1`–`.2`, symmetric with `TST-PRO-199` in `tst_process_stability_part3.md` `v1.0.24`) to `[Verified]` after `48/48` `tools/test_method_scorecard.py` PASS (`@tst("TST-PRO-199.1"`–`.2")`, synthetic tempdir fixtures only), live `summarize_weekly_test_evidence("2026-KW52")` returning `FAIL` (`is_reconciled=False`, `lint_errors=3`), `INSTALL_REQUIRED=false`, and `auto_gate.py --write-bundle`. |
