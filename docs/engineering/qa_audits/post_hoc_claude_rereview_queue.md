@@ -239,6 +239,7 @@
 | P2 | `ATT-11073` | `Pending merge` | 2026-12-31 | `tier-a` · Reset BLE reconnect backoff and refresh stale disconnected GATT handles on active sensor re-search | `anthropic_upstream_outage` (probe `aeba8288-1c24-423f-9b0c-db033dc08e8b`, opus `3445e457-5165-4cb9-9808-88bf084f5822`, rev `5e47c57c-e360-449a-88e4-26cc8b1e9622`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-11087` | `Pending merge` | 2026-12-31 | `tier-a` · Defer OfflineTelemetryCorpusSlowReplayTest to Daily Tier-2/Weekly and cap transitive UI Robolectric fan-out on non-UI diffs in auto_gate.py | `anthropic_upstream_outage` (probe `cdf6952a-f2e1-4da3-8275-7fd99155f8e0`, opus `c4791703-c1a6-424f-9788-23641ce58d8d`, rev `c2dbba5a-d745-43ef-88bd-b46e4d272a45`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-11072` | `Pending merge` | 2027-01-01 | `tier-a` · Recover session-lost MIA sensors on auto-pause resume and eliminate active-search queue short-circuit | `anthropic_upstream_outage` (probe `9b7946a2-3fd7-4696-ac3e-2dd6e0177189`, opus `243e3885-9223-41c2-a463-797b04c06084`, rev `1e1711e6-ac24-4387-af72-05c99f082fb7`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-11040` | `Pending merge` | 2027-01-01 | `severity-major` · Replace §5.4 source-grep BANALServiceRepositoryTest with pure-JVM behavioral tests, cover 5 uncovered repositories & register Kover floor | `anthropic_upstream_outage` (probe `94d6fd65-8a02-4e3e-9400-401015e49a33`, opus `02ae9c4a-d20c-4d6e-b75c-690d101b36e9`, rev `22ee8ad9-c2a4-425f-8f79-aa18fa079265`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
