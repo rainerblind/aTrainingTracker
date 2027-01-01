@@ -28,11 +28,19 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveClient
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.dropbox.core.DbxDownloader
+import com.dropbox.core.NetworkIOException
 import com.dropbox.core.oauth.DbxCredential
 import com.dropbox.core.v2.DbxClientV2
+import com.dropbox.core.v2.files.CommitInfo
 import com.dropbox.core.v2.files.DbxUserFilesRequests
 import com.dropbox.core.v2.files.FileMetadata
 import com.dropbox.core.v2.files.UploadBuilder
+import com.dropbox.core.v2.files.UploadSessionAppendV2Uploader
+import com.dropbox.core.v2.files.UploadSessionCursor
+import com.dropbox.core.v2.files.UploadSessionFinishUploader
+import com.dropbox.core.v2.files.UploadSessionStartResult
+import com.dropbox.core.v2.files.UploadSessionStartUploader
+import com.dropbox.core.v2.files.WriteMode
 import com.dropbox.core.v2.users.DbxUserUsersRequests
 import com.dropbox.core.v2.users.FullAccount
 import io.mockk.coEvery
@@ -42,11 +50,18 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.Runs
+import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,8 +70,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 
 /**
@@ -319,5 +336,231 @@ class CloudBackupResilienceTest {
         assertEquals(1L, BackupWorker.parseIntervalDays(""))
         assertEquals(1L, BackupWorker.parseIntervalDays("not_a_number"))
         assertEquals(1L, BackupWorker.parseIntervalDays(null))
+    }
+
+    private fun readChunkFromStream(inputStream: InputStream, limit: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(64)
+        var remaining = limit
+        while (remaining > 0L) {
+            val read = inputStream.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
+            if (read == -1) break
+            out.write(buf, 0, read)
+            remaining -= read
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    @Tst("TST-MIG-074.1")
+    fun dropboxUploadBackup_smallAndZeroByteFiles_useSingleShotFastPath() = runBlocking {
+        val credential = mockk<DbxCredential>(relaxed = true)
+        every { TrainingApplication.readDropboxCredential() } returns credential
+        DropboxBackupManager.uploadChunkSizeBytes = 64L
+
+        val uploadBuilder = mockk<UploadBuilder>(relaxed = true)
+        every { mockDbxFiles.uploadBuilder(DropboxBackupManager.DROPBOX_BACKUP_PATH) } returns uploadBuilder
+        every { uploadBuilder.withMode(WriteMode.OVERWRITE) } returns uploadBuilder
+        every { uploadBuilder.uploadAndFinish(any<InputStream>()) } returns mockk<FileMetadata>(relaxed = true)
+
+        val emptyFile = tempFolder.newFile("empty.attbackup")
+        assertTrue(DropboxBackupManager.uploadBackup(mockContext, emptyFile))
+
+        val exactThresholdFile = tempFolder.newFile("exact_64.attbackup").apply {
+            writeBytes(ByteArray(64) { it.toByte() })
+        }
+        assertTrue(DropboxBackupManager.uploadBackup(mockContext, exactThresholdFile))
+
+        verify(exactly = 2) { mockDbxFiles.uploadBuilder(DropboxBackupManager.DROPBOX_BACKUP_PATH) }
+        verify(exactly = 2) { uploadBuilder.withMode(WriteMode.OVERWRITE) }
+        verify(exactly = 0) { mockDbxFiles.uploadSessionStart() }
+        verify(exactly = 2) { TrainingApplication.setDropboxLastSyncTimestamp(any()) }
+    }
+
+    @Test
+    @Tst("TST-MIG-074.2")
+    fun dropboxUploadBackup_multiChunkExactMultipleAndOver150Mb_streamsViaUploadSession() = runBlocking {
+        val credential = mockk<DbxCredential>(relaxed = true)
+        every { TrainingApplication.readDropboxCredential() } returns credential
+        DropboxBackupManager.uploadChunkSizeBytes = 64L
+
+        // 1. Multi-chunk non-multiple file: 160 bytes -> 64 + 64 + 32
+        val payload160 = ByteArray(160) { ((it * 7) and 0xFF).toByte() }
+        val multiChunkFile = tempFolder.newFile("multi_160.attbackup").apply { writeBytes(payload160) }
+        val reassembled160 = ByteArrayOutputStream()
+
+        val startUploader1 = mockk<UploadSessionStartUploader>(relaxed = true)
+        every { mockDbxFiles.uploadSessionStart() } returns startUploader1
+        every { startUploader1.uploadAndFinish(any<InputStream>(), any<Long>()) } answers {
+            val chunk = readChunkFromStream(firstArg(), secondArg())
+            assertEquals(64, chunk.size)
+            reassembled160.write(chunk)
+            UploadSessionStartResult("sess_160")
+        }
+
+        val appendCursorSlot = slot<UploadSessionCursor>()
+        val appendUploader = mockk<UploadSessionAppendV2Uploader>(relaxed = true)
+        every { mockDbxFiles.uploadSessionAppendV2(capture(appendCursorSlot)) } returns appendUploader
+        every { appendUploader.uploadAndFinish(any<InputStream>(), any<Long>()) } answers {
+            val chunk = readChunkFromStream(firstArg(), secondArg())
+            assertEquals(64, chunk.size)
+            reassembled160.write(chunk)
+            null
+        }
+
+        val finishCursorSlot = slot<UploadSessionCursor>()
+        val commitInfoSlot = slot<CommitInfo>()
+        val finishUploader1 = mockk<UploadSessionFinishUploader>(relaxed = true)
+        every {
+            mockDbxFiles.uploadSessionFinish(capture(finishCursorSlot), capture(commitInfoSlot))
+        } returns finishUploader1
+        every { finishUploader1.uploadAndFinish(any<InputStream>(), any<Long>()) } answers {
+            val chunk = readChunkFromStream(firstArg(), secondArg())
+            assertEquals(32, chunk.size)
+            reassembled160.write(chunk)
+            mockk<FileMetadata>(relaxed = true)
+        }
+
+        assertTrue(DropboxBackupManager.uploadBackup(mockContext, multiChunkFile))
+        assertArrayEquals(payload160, reassembled160.toByteArray())
+        assertEquals("sess_160", appendCursorSlot.captured.sessionId)
+        assertEquals(64L, appendCursorSlot.captured.offset)
+        assertEquals("sess_160", finishCursorSlot.captured.sessionId)
+        assertEquals(128L, finishCursorSlot.captured.offset)
+        assertEquals(DropboxBackupManager.DROPBOX_BACKUP_PATH, commitInfoSlot.captured.path)
+        assertEquals(WriteMode.OVERWRITE, commitInfoSlot.captured.mode)
+        verify(exactly = 0) { mockDbxFiles.uploadBuilder(any()) }
+        verify(exactly = 1) { TrainingApplication.setDropboxLastSyncTimestamp(any()) }
+
+        // 2. Exact multiple file: 128 bytes -> 64 (start) + 64 (finish), zero appendV2 and zero 0-byte chunks
+        val payload128 = ByteArray(128) { ((it * 13) and 0xFF).toByte() }
+        val exactMultipleFile = tempFolder.newFile("exact_128.attbackup").apply { writeBytes(payload128) }
+        val reassembled128 = ByteArrayOutputStream()
+
+        val startUploader2 = mockk<UploadSessionStartUploader>(relaxed = true)
+        every { mockDbxFiles.uploadSessionStart() } returns startUploader2
+        every { startUploader2.uploadAndFinish(any<InputStream>(), any<Long>()) } answers {
+            val chunk = readChunkFromStream(firstArg(), secondArg())
+            assertEquals(64, chunk.size)
+            reassembled128.write(chunk)
+            UploadSessionStartResult("sess_128")
+        }
+
+        val finishCursorSlot2 = slot<UploadSessionCursor>()
+        val finishUploader2 = mockk<UploadSessionFinishUploader>(relaxed = true)
+        every { mockDbxFiles.uploadSessionFinish(capture(finishCursorSlot2), any()) } returns finishUploader2
+        every { finishUploader2.uploadAndFinish(any<InputStream>(), any<Long>()) } answers {
+            val chunk = readChunkFromStream(firstArg(), secondArg())
+            assertEquals(64, chunk.size)
+            reassembled128.write(chunk)
+            mockk<FileMetadata>(relaxed = true)
+        }
+
+        assertTrue(DropboxBackupManager.uploadBackup(mockContext, exactMultipleFile))
+        assertArrayEquals(payload128, reassembled128.toByteArray())
+        assertEquals("sess_128", finishCursorSlot2.captured.sessionId)
+        assertEquals(64L, finishCursorSlot2.captured.offset)
+        verify(exactly = 1) { mockDbxFiles.uploadSessionAppendV2(any()) } // strictly from step 1
+        verify(exactly = 2) { TrainingApplication.setDropboxLastSyncTimestamp(any()) }
+
+        // 3. > 150 MB parameterized chunk math (318 MiB observed failure & 150 MiB + 1 B boundary)
+        val chunk8MiB = DropboxBackupManager.DEFAULT_UPLOAD_CHUNK_SIZE_BYTES
+        val chunks318MiB = DropboxBackupManager.computeUploadChunkSizes(318L * 1024L * 1024L, chunk8MiB)
+        assertEquals(40, chunks318MiB.size)
+        assertEquals(318L * 1024L * 1024L, chunks318MiB.sum())
+        assertTrue(chunks318MiB.all { it in 1L..chunk8MiB })
+        assertEquals(6L * 1024L * 1024L, chunks318MiB.last())
+
+        val over150MiB = 150L * 1024L * 1024L + 1L
+        val chunks150MiBPlus1 = DropboxBackupManager.computeUploadChunkSizes(over150MiB, chunk8MiB)
+        assertEquals(19, chunks150MiBPlus1.size)
+        assertEquals(over150MiB, chunks150MiBPlus1.sum())
+        assertTrue(chunks150MiBPlus1.all { it in 1L..chunk8MiB })
+    }
+
+    @Test
+    @Tst("TST-MIG-074.3")
+    fun dropboxUploadBackup_midSessionFailure_skipsSyncTimestampAndReturnsFalse() = runBlocking {
+        val credential = mockk<DbxCredential>(relaxed = true)
+        every { TrainingApplication.readDropboxCredential() } returns credential
+        DropboxBackupManager.uploadChunkSizeBytes = 64L
+
+        val backupFile = tempFolder.newFile("fail_160.attbackup").apply { writeBytes(ByteArray(160) { 1 }) }
+
+        val startUploader = mockk<UploadSessionStartUploader>(relaxed = true)
+        every { mockDbxFiles.uploadSessionStart() } returns startUploader
+        every { startUploader.uploadAndFinish(any<InputStream>(), any<Long>()) } answers {
+            readChunkFromStream(firstArg(), secondArg())
+            UploadSessionStartResult("sess_fail")
+        }
+
+        // 1. Append failure aborts before finish and leaves sync timestamp untouched
+        val failingAppendUploader = mockk<UploadSessionAppendV2Uploader>(relaxed = true)
+        every { mockDbxFiles.uploadSessionAppendV2(any()) } returns failingAppendUploader
+        every { failingAppendUploader.uploadAndFinish(any<InputStream>(), any<Long>()) } throws
+            NetworkIOException(IOException("Broken pipe"))
+
+        assertFalse(DropboxBackupManager.uploadBackup(mockContext, backupFile))
+        verify(exactly = 0) { mockDbxFiles.uploadSessionFinish(any(), any()) }
+        verify(exactly = 0) { TrainingApplication.setDropboxLastSyncTimestamp(any()) }
+
+        // 2. Finish failure returns false and leaves sync timestamp untouched
+        val okAppendUploader = mockk<UploadSessionAppendV2Uploader>(relaxed = true)
+        every { mockDbxFiles.uploadSessionAppendV2(any()) } returns okAppendUploader
+        every { okAppendUploader.uploadAndFinish(any<InputStream>(), any<Long>()) } answers {
+            readChunkFromStream(firstArg(), secondArg())
+            null
+        }
+        val failingFinishUploader = mockk<UploadSessionFinishUploader>(relaxed = true)
+        every { mockDbxFiles.uploadSessionFinish(any(), any()) } returns failingFinishUploader
+        every { failingFinishUploader.uploadAndFinish(any<InputStream>(), any<Long>()) } throws
+            NetworkIOException(IOException("Finish timeout"))
+
+        assertFalse(DropboxBackupManager.uploadBackup(mockContext, backupFile))
+        verify(exactly = 0) { TrainingApplication.setDropboxLastSyncTimestamp(any()) }
+    }
+
+    @Test
+    @Tst("TST-MIG-074.4")
+    fun dropboxUploadBackup_interChunkCancellation_propagatesAndPersistsRefreshedCredential() = runBlocking {
+        var currentToken = "expired_token"
+        var currentExpiry = 100L
+        val credential = mockk<DbxCredential>(relaxed = true)
+        every { credential.accessToken } answers { currentToken }
+        every { credential.expiresAt } answers { currentExpiry }
+        every { TrainingApplication.readDropboxCredential() } returns credential
+        DropboxBackupManager.uploadChunkSizeBytes = 64L
+
+        val backupFile = tempFolder.newFile("cancel_160.attbackup").apply { writeBytes(ByteArray(160) { 2 }) }
+        var caughtCancellation = false
+        val isolatedScope = CoroutineScope(SupervisorJob())
+        lateinit var uploadJob: Job
+
+        val startUploader = mockk<UploadSessionStartUploader>(relaxed = true)
+        every { mockDbxFiles.uploadSessionStart() } returns startUploader
+        every { startUploader.uploadAndFinish(any<InputStream>(), any<Long>()) } answers {
+            currentToken = "refreshed_session_token"
+            currentExpiry = 99999L
+            uploadJob.cancel(CancellationException("user cancelled mid-session"))
+            UploadSessionStartResult("sess_cancel")
+        }
+
+        uploadJob = isolatedScope.launch(start = CoroutineStart.LAZY) {
+            try {
+                DropboxBackupManager.uploadBackup(mockContext, backupFile)
+                fail("Inter-chunk cancellation must rethrow CancellationException")
+            } catch (_: CancellationException) {
+                caughtCancellation = true
+            }
+        }
+        uploadJob.start()
+        uploadJob.join()
+
+        assertTrue("Inter-chunk cancellation must rethrow CancellationException", caughtCancellation)
+
+        verify(exactly = 0) { mockDbxFiles.uploadSessionAppendV2(any()) }
+        verify(exactly = 0) { mockDbxFiles.uploadSessionFinish(any(), any()) }
+        verify(exactly = 0) { TrainingApplication.setDropboxLastSyncTimestamp(any()) }
+        verify(exactly = 1) { TrainingApplication.storeDropboxCredential(credential) }
     }
 }

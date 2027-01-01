@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.141  
+**Version**: 1.0.143  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 71
+**Total Requirements**: 72
 
 ---
 
@@ -551,6 +551,32 @@
 - **Description**:
   - **REQ-MIG-059.1** (*5-Tab `ImportBackupTabsScreen` Hub*): `ImportBackupTabsScreen` SHALL present 5 ordered tabs (`0 = Export`, `1 = Import`, `2 = Auto-Import`, `3 = Backup`, `4 = Restore`) with `ExportTabContent` exposing all 6 file export toggles persisted immediately via `TrainingApplication`.
   - **REQ-MIG-059.2** (*Consolidated Drawer Route & 9-Locale Labels*): `AppNavigationDrawer` and `NavRoutes` SHALL remove `R.id.drawer_export` (aliasing it to `BACKUP_RESTORE` and retiring legacy standalone export dialogs), maintaining 9-locale parity for `import_backup`, `import_backup_summary`, and `tab_export`.
+
+### REQ-MIG-074: Chunked Dropbox Upload Sessions for `.attbackup` Archives Exceeding 150 MB (`ATT-11023`) [Verified]
+- **Target Release**: `V5.0.x`
+- **Tests**: `TST-MIG-074`
+- **System Requirement(s)**: `SYSREQ-DEX-004`, `SYSREQ-DEX-005`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `DropboxBackupManager.kt` (`DEFAULT_UPLOAD_CHUNK_SIZE_BYTES = 8L * 1024 * 1024`, `@VisibleForTesting internal var uploadChunkSizeBytes`, `DbxUserFilesRequests.uploadSessionStart` / `uploadSessionAppendV2` / `uploadSessionFinish`, `UploadSessionCursor`, `CommitInfo.newBuilder(DROPBOX_BACKUP_PATH).withMode(WriteMode.OVERWRITE)`, `DbxUploader.uploadAndFinish(InputStream, long)`, `currentCoroutineContext().ensureActive()`)
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Eliminate `NetworkIOException: Broken pipe` failures when manual or scheduled `.attbackup` archives exceed Dropbox's `150 MB` single-shot `/2/files/upload` ceiling (e.g., `318 MB` archives observed on Pixel 10) while keeping heap usage `O(1)` (`ATT-11023`, refining `REQ-MIG-065.3`).
+- **Description**:
+  - **REQ-MIG-074.1** (*Small & Empty Archive Single-Shot Fast-Path*): When uploading a backup archive whose byte length does not exceed the configured chunk ceiling (`<= 8 MiB` default, including `0`-byte archives), `DropboxBackupManager` SHALL transfer the archive in a single overwrite upload request.
+  - **REQ-MIG-074.2** (*Streaming Chunked Upload Session & Exact-Multiple Boundary Handling*): When uploading a backup archive larger than the configured chunk ceiling (including archives exceeding `150 MB` and exact multiples of the chunk size), `DropboxBackupManager` SHALL stream bounded chunks sequentially from disk in constant heap memory across session start, zero or more cursor-tracked session append steps, and an atomic overwrite session finish commit without issuing empty `0`-byte chunks.
+  - **REQ-MIG-074.3** (*Atomic Sync-Timestamp Guard & Clean Failure Return*): When any chunk or commit step in a Dropbox backup upload session fails with an exception, `DropboxBackupManager` SHALL return `false` without updating the persisted Dropbox last-sync timestamp or committing partial remote data.
+  - **REQ-MIG-074.4** (*Inter-Chunk Cooperative Cancellation & Credential Refresh Persistence*): Across multi-chunk Dropbox backup upload sessions, `DropboxBackupManager` SHALL enforce cooperative coroutine cancellation checks between chunks, rethrow `CancellationException` unswallowed, and persist any refreshed Dropbox OAuth credential in `finally`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a local `.attbackup` file `<= uploadChunkSizeBytes` (including `0` bytes), *When* `DropboxBackupManager.uploadBackup()` runs, *Then* it executes single-shot `uploadBuilder(DROPBOX_BACKUP_PATH).withMode(WriteMode.OVERWRITE).uploadAndFinish(inputStream)`, updates `setDropboxLastSyncTimestamp`, and returns `true`.
+  - *Given* a local `.attbackup` file `> uploadChunkSizeBytes` (including exact multiples `k * chunkSize` and `> 150 MB` chunk schedules), *When* `DropboxBackupManager.uploadBackup()` runs, *Then* it streams directly from `FileInputStream` with `O(1)` buffering through `uploadSessionStart` -> N × `uploadSessionAppendV2(UploadSessionCursor(sessionId, offset))` -> `uploadSessionFinish(UploadSessionCursor(sessionId, offset), CommitInfo(DROPBOX_BACKUP_PATH, WriteMode.OVERWRITE))`, sends zero empty chunks, updates `setDropboxLastSyncTimestamp` strictly post-finish, and returns `true`.
+  - *Given* a mid-session `DbxException`/`IOException` or inter-chunk coroutine cancellation during `uploadSessionAppendV2` or `uploadSessionFinish`, *When* `uploadBackup()` aborts, *Then* errors return `false` without updating `setDropboxLastSyncTimestamp`, cancellations rethrow `CancellationException`, and refreshed `DbxCredential` state is persisted via `storeDropboxCredential`.
+- **Invariants**: Public `suspend fun uploadBackup(context: Context, backupFile: File): Boolean` signature unchanged; `DropboxBackupManager.downloadBackup` and `fetchAccountEmail` behavior unchanged; `DropboxUploader.java` unchanged; `0` SQLite schema, UI, or `strings*.xml` edits.
+- **Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)**:
+  1. *Original Requirement ID & Target*: Refines `REQ-MIG-065.3` (`req_data_migration_export_part2.md:367`) targeting `DropboxBackupManager.kt:60-87`.
+  2. *Historical Origin & Commit Trace*: `83054539` introduced single-shot `uploadBuilder` backup uploads; `f7ec321f` (`ATT-10198`, `REQ-MIG-065.3`) added `CancellationException` propagation and `persistCredentialIfRefreshed` in `finally`.
+  3. *Root Reason for Existing Formulation*: Initial backups were small SQLite bundles well below Dropbox's `150 MB` `/2/files/upload` limit, making single-shot upload simplest.
+  4. *Preservation of Core Invariants*: Small files retain the single-shot fast-path, `CancellationException` propagation and `finally` credential persistence (`REQ-MIG-065.3`) remain intact across all chunks, and `setDropboxLastSyncTimestamp` remains strictly gated on final commit success.
 
 ---
 
@@ -1219,6 +1245,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.143` | 2027-01-01 | Lane 1 Author (`ATT-11023`, `--as agent1`) | `ATT-11023` | Promoted `REQ-MIG-074` (`REQ-MIG-074.1`–`.4`) to `[Verified]` after implementing chunked Dropbox Upload Sessions in `DropboxBackupManager.kt` (`DEFAULT_UPLOAD_CHUNK_SIZE_BYTES = 8 MiB`, `uploadSessionStart` -> `uploadSessionAppendV2` -> `uploadSessionFinish`), passing `53/53` Tier-1 targeted tests across `8` suites (`CloudBackupResilienceTest` `9/9`, `DropboxSyncTimestampTest` `4/4`, `BackupCloudProviderUnificationTest` `13/13`, `BackupOrchestrator*` `6/6`, `BackupWorker*` `21/21`; `0` fail/err/skip, `0` compiler warnings on modified files), and generating SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-11023/`). |
+| `1.0.142` | 2027-01-01 | Lane 1 Author (`ATT-11023`, `--as agent1`) | `ATT-11023` | Added `[Planned]` `REQ-MIG-074` (`REQ-MIG-074.1`–`.4`, `SYSREQ-DEX-004`, `SYSREQ-DEX-005`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) for streaming chunked Dropbox Upload Sessions (`uploadSessionStart` -> `uploadSessionAppendV2` -> `uploadSessionFinish`) on `.attbackup` files `> chunkSize` (`> 150 MB`) with `O(1)` streaming, exact-multiple handling, atomic sync-timestamp gating, inter-chunk cancellation, and credential refresh persistence (`N/A - 0 string changes`). |
 | `1.0.141` | 2026-12-31 | Lane 2 Author (`ATT-10152`, `--as agent1`) | `ATT-10152` | Stage 6 Bounce 1/5 heal: removed `repoFile.readText()` from `TrackingViewsRepositoryTest.kt` (`§5.4` / `SourceTextReadingAuditContractTest` `0` violations), added `database/TrackingViewsQueryHelper.kt` to `REQ-DAT-058` `Implementation:`, and synced post-`ATT-10145` `BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS` ratchet (`12 -> 11` / `<= 11`). |
 | `1.0.140` | 2026-12-31 | Lane 2 Author (`ATT-10152`, `--as agent1`) | `ATT-10152` | Promoted `REQ-DAT-058` (`REQ-DAT-058.1`–`.4`) to `[Verified]` after relocating `TrackingViewsRepository.kt` (`468` LoC) to `repositories/` + `ui/tracking/TrackingViewsModels.kt` (`102` LoC) + `database/TrackingViewsQueryHelper.kt` (`254` LoC) & `TrackingViewsDatabaseManager.java` (`1,373` LoC), `171/171` targeted unit/contract tests PASS across `11` suites (`0` fail/err/skip), `:app:detekt` `0` unbaselined issues (`app/detekt-baseline.xml` `5,028 -> 4,989`, `-39`), `UI->DB` ratchet `5 -> 4`, `External->getDatabase` ratchet `12 -> 11`, and live `emulator-5554` smoke verification (`CRASH_LOG_LEN=0`, `ATT-10152_emulator_smoke.png`, `ATT-10152_emulator_default_tab.png`). |
 | `1.0.139` | 2026-12-31 | Lane 2 Author (`ATT-10152`, `--as agent1`) | `ATT-10152` | Added `[Planned]` `REQ-DAT-058` (`REQ-DAT-058.1`–`.4`, `Derived (SW-only)`, Q1–Q5 atomic single-`SHALL` with 4-field Chesterton's Fence audit) for relocating `TrackingViewsRepository` to `repositories/` with zero-DB `ui/tracking/TrackingViewsModels.kt`, closing all 5 `§2.5` raw SQLite/`Cursor` backdoors via typed `TrackingViewsDatabaseManager` queries & single shared mappers (`§2.1`), fixing singleton Activity leak & `@Volatile` DCL, injecting dispatchers, atomic `configUpdateTrigger.update { it + 1 }`, batch `getAllDeviceNames()` lookup, `newSourceDeviceName` persistence, and `39`-entry Detekt burn-down (`N/A - 0 string changes`). |

@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.149  
+**Version**: 1.0.150  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 172
+**Total Tests**: 173
 
 ---
 
@@ -3217,10 +3217,30 @@
 
 ---
 
+### TST-MIG-074: **Chunked Dropbox Upload Sessions for `.attbackup` Files > 150 MB Verification Suite (`ATT-11023`)** [Verified]
+- **Target Release**: `V5.0.x`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Requirement(s)**: `REQ-MIG-074` (`REQ-MIG-074.1`–`REQ-MIG-074.4`)
+- **Component**: `DropboxBackupManager.kt`
+- **Test Code**: `CloudBackupResilienceTest.kt`, `DropboxSyncTimestampTest.kt`
+- **Jira**: `ATT-11023`
+- **Verification Evidence**: `53/53` Tier-1 targeted `:app:testDebugUnitTest --rerun` PASS across `8` suites (`CloudBackupResilienceTest` `9/9`, `DropboxSyncTimestampTest` `4/4`, `BackupCloudProviderUnificationTest` `13/13`, `BackupOrchestratorLockHandoffTest` `3/3`, `BackupOrchestratorTest` `3/3`, `BackupWorkerDropboxGatingTest` `5/5`, `BackupWorkerGoogleDriveTest` `2/2`, `BackupWorkerTest` `14/14`; `0` fail/err/skip, `0` compiler warnings on modified files) and `auto_gate.py` SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-11023/`).
+- **Test Description**:
+  1. *Small & Empty Archive Single-Shot Fast-Path (`TST-MIG-074.1`, `CloudBackupResilienceTest.kt`, `DropboxSyncTimestampTest.kt`)*: Upload `0`-byte and `<= uploadChunkSizeBytes` files via `DropboxBackupManager.uploadBackup()`; verify single-shot `uploadBuilder(DROPBOX_BACKUP_PATH).withMode(WriteMode.OVERWRITE).uploadAndFinish(inputStream)` is called once, zero `uploadSessionStart` calls occur, `setDropboxLastSyncTimestamp` updates once, and `true` is returned. Tag `@Tst("TST-MIG-074.1")`.
+  2. *Multi-Chunk, Exact-Multiple & `> 150 MB` Streaming Upload Session (`TST-MIG-074.2`, `CloudBackupResilienceTest.kt`)*: Upload multi-chunk (`2.5 * chunkSize`) and exact-multiple (`2 * chunkSize`) real files with small injected `uploadChunkSizeBytes` plus verify `computeUploadChunkSizes` for `> 150 MB` (`318 MB`) archives; assert exact byte-for-byte reassembled payload parity, `uploadSessionStart` -> N × `uploadSessionAppendV2` with exact cumulative `UploadSessionCursor` offsets -> `uploadSessionFinish` with `CommitInfo(DROPBOX_BACKUP_PATH, WriteMode.OVERWRITE)`, zero `0`-byte chunks, `0` chunks `> chunkSize`, and `setDropboxLastSyncTimestamp` updated strictly once on finish. Tag `@Tst("TST-MIG-074.2")`.
+  3. *Mid-Session Failure Sync-Timestamp Protection (`TST-MIG-074.3`, `CloudBackupResilienceTest.kt`)*: Throw `NetworkIOException` / `IOException` during `uploadSessionAppendV2` and `uploadSessionFinish`; verify `uploadBackup()` returns `false`, `uploadSessionFinish` is skipped on append failure, and `TrainingApplication.setDropboxLastSyncTimestamp` is invoked `0` times. Tag `@Tst("TST-MIG-074.3")`.
+  4. *Inter-Chunk Cancellation & Credential Persistence (`TST-MIG-074.4`, `CloudBackupResilienceTest.kt`)*: Cancel coroutine between chunks in a multi-chunk session with a credential whose `accessToken`/`expiresAt` refreshes mid-session; verify `CancellationException` propagates unswallowed, subsequent chunks/finish do not run, `setDropboxLastSyncTimestamp` is never called, and `TrainingApplication.storeDropboxCredential(credential)` executes once in `finally`. Tag `@Tst("TST-MIG-074.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.151` | 2027-01-01 | Lane 1 Author (`ATT-11023`, `--as agent1`) | `ATT-11023` | Promoted `TST-MIG-074` (`TST-MIG-074.1`–`.4`, `@Tst`-tagged in `CloudBackupResilienceTest.kt` `9/9`) to `[Verified]` (`53/53` Tier-1 targeted `:app:testDebugUnitTest --rerun` PASS across `8` suites, `0` fail/err/skip, `0` compiler warnings on modified files, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-11023/`). |
+| `1.0.150` | 2027-01-01 | Lane 1 Author (`ATT-11023`, `--as agent1`) | `ATT-11023` | Added `[Planned]` `TST-MIG-074` (`TST-MIG-074.1`–`.4`, `@Tst`-tagged in `CloudBackupResilienceTest.kt`, symmetric with `REQ-MIG-074`) covering small/empty single-shot fast-path, multi-chunk / exact-multiple / `> 150 MB` chunked `uploadSessionStart` -> `uploadSessionAppendV2` -> `uploadSessionFinish` streaming, mid-session failure timestamp protection, and inter-chunk `CancellationException` + credential refresh persistence. |
 | `1.0.149` | 2026-12-31 | Lane 2 Author (`ATT-10152`, `--as agent1`) | `ATT-10152` | Stage 6 Bounce 1/5 heal: removed `repoFile.readText()` from `TrackingViewsRepositoryTest.kt` (`§5.4` / `SourceTextReadingAuditContractTest` `0` violations), added `TrackingViewsQueryHelper` to `TST-DAT-058` `Component:`, and synced `TST-DAT-058.2` `BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS` ratchet (`12 -> 11`). |
 | `1.0.148` | 2026-12-31 | Lane 2 Author (`ATT-10152`, `--as agent1`) | `ATT-10152` | Promoted `TST-DAT-058` (`TST-DAT-058.1`–`.4`, `@Tst`-tagged across `repositories/TrackingViewsRepositoryTest.kt` `14/14` and `database/TrackingViewsDatabaseManagerTest.kt` `36/36`) to `[Verified]` (`171/171` Tier-1 targeted & contract `:app:testPlayDebugUnitTest --rerun` PASS across `11` suites, `0` fail/err/skip, `:app:detekt` `0` issues with `app/detekt-baseline.xml` `5,028 -> 4,989`, live `emulator-5554` smoke `CRASH_LOG_LEN=0`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10152/`). |
 | `1.0.147` | 2026-12-31 | Lane 2 Author (`ATT-10152`, `--as agent1`) | `ATT-10152` | Added `[Planned]` `TST-DAT-058` (`TST-DAT-058.1`–`.4`, `@Tst`-tagged, symmetric with `REQ-DAT-058`) covering `TrackingViewsRepository` relocation & `UI->DB`/`External->getDatabase` ratchets, `§2.5` typed `TrackingViewsDatabaseManager` delegation & `§2.1` single/batch mapper symmetry, Activity-leak-free `@Volatile` DCL singleton + injected dispatchers + CAS atomic `configUpdateTrigger`, single-query batch `getAllDeviceNames()` resolution, `newSourceDeviceName` round-trip persistence, and `39`-entry Detekt burn-down. |
