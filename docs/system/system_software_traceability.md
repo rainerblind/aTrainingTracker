@@ -1,7 +1,7 @@
 # System-to-Software Requirement Traceability & Tailoring Specification
 
 **Document ID**: `DOC-SYS-TRC`  
-**Version**: 2.0.117  
+**Version**: 2.0.118  
 **ASPICE Process Areas**: SYS.1 (Stakeholder Requirements), SYS.2 (System Requirements Analysis, BP5), SWE.1 (Software Requirements Analysis, BP5)  
 **Requirement Reference**: `REQ-PRO-076` (`REQ-PRO-076.1`–`REQ-PRO-076.4`), `REQ-PRO-152` (`REQ-PRO-152.3`)  
 **Test Reference**: `TST-PRO-076` (`TST-PRO-076.1`–`TST-PRO-076.4`), `TST-PRO-152` (`TST-PRO-152.3`)  
@@ -256,3 +256,4 @@ The integrity of this traceability specification is automatically verified by `t
 | `2.0.116` | 2026-12-29 | Lane 1 Author (`ATT-11014`, `--as agent1`) | `ATT-11014` | Linked `[Planned]` `REQ-DAT-056` (`MigrationEngine.kt`, `AuthCredentialsStore.kt`) under `SYSREQ-DEX-005` and `SYSREQ-DEX-006` in §2.2 parity (`Rule 8.7`: zero net-new production filenames). |
 | `2.0.117` | 2026-12-29 | Lane 2 Author (`ATT-11010`, `--as agent1`) | `ATT-11010` | Linked `[Planned]` `REQ-FIL-103` (`KinematicSportTypeDiscriminator.kt`, `PhoneCarriageClassifier.kt`, `MultisportTransitionDetector.kt`, `AttFusedColdStartHelper.kt`, `KinematicDistanceIntegrator.kt`, `AttFusedHorizontalController.kt`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010` in §2.1 parity (`Rule 8.7`: zero net-new production filenames). |
 | `2.0.118` | 2027-01-01 | Lane 1 Author (`ATT-11023`, `--as agent1`) | `ATT-11023` | Linked `[Verified]` `REQ-MIG-074` (`DropboxBackupManager.kt`) under `SYSREQ-DEX-004` and `SYSREQ-DEX-005` in §2.2 parity (`Rule 8.7`: zero net-new production filenames). |
+| `2.0.118` | 2027-01-01 | Lane 3 Author (`ATT-11119`, `--as agent1`) | `ATT-11119` | Retroactive monotonic `**Version**` header bump (`2.0.117` -> `2.0.118`) for `ATT-11023` (`e7ba8125`) chunked Dropbox Upload Sessions (`REQ-PRO-120.2`). |
