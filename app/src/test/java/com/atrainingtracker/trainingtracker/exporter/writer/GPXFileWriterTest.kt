@@ -34,6 +34,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -85,6 +86,8 @@ class GPXFileWriterTest {
         tempDir = java.nio.file.Files.createTempDirectory("gpx_export_test").toFile()
         mockContext = mockk(relaxed = true)
         every { mockContext.filesDir } returns tempDir
+        every { mockContext.applicationContext } returns mockContext
+        WorkoutRepository.resetForTesting(null)
 
         mockSqlDb = mockk(relaxed = true)
 
@@ -129,6 +132,7 @@ class GPXFileWriterTest {
 
     @After
     fun tearDown() {
+        WorkoutRepository.resetForTesting(null)
         unmockkAll()
         tempDir.deleteRecursively()
     }
@@ -181,17 +185,22 @@ class GPXFileWriterTest {
             sampleRow < 2
         }
 
+        every { sampleCursor.getColumnIndex(SensorType.LAP_NR.name) } returns 0
         every { sampleCursor.getColumnIndexOrThrow(SensorType.LAP_NR.name) } returns 0
         every { sampleCursor.getInt(0) } returns 1 // Lap 1!
         every { sampleCursor.isNull(any()) } returns false
+        every { sampleCursor.getColumnIndex(WorkoutSamplesDbHelper.TIME) } returns 1
         every { sampleCursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.TIME) } returns 1
         every { sampleCursor.getString(1) } answers {
             if (sampleRow == 0) "2026-10-19 10:00:00" else "2026-10-19 10:01:00"
         }
+        every { sampleCursor.getColumnIndex(SensorType.LATITUDE.name) } returns 2
         every { sampleCursor.getColumnIndexOrThrow(SensorType.LATITUDE.name) } returns 2
         every { sampleCursor.getDouble(2) } returns 48.137
+        every { sampleCursor.getColumnIndex(SensorType.LONGITUDE.name) } returns 3
         every { sampleCursor.getColumnIndexOrThrow(SensorType.LONGITUDE.name) } returns 3
         every { sampleCursor.getDouble(3) } answers { if (sampleRow == 0) 11.575 else 11.576 }
+        every { sampleCursor.getColumnIndex(SensorType.ALTITUDE.name) } returns 4
         every { sampleCursor.getColumnIndexOrThrow(SensorType.ALTITUDE.name) } returns 4
         every { sampleCursor.getDouble(4) } returns 520.0
 
@@ -274,16 +283,21 @@ class GPXFileWriterTest {
             sampleRow < 3
         }
 
+        every { sampleCursor.getColumnIndex(SensorType.LAP_NR.name) } returns 0
         every { sampleCursor.getColumnIndexOrThrow(SensorType.LAP_NR.name) } returns 0
         // lap sequence: 0, 1, 2
         every { sampleCursor.getInt(0) } answers { sampleRow }
         every { sampleCursor.isNull(any()) } returns false
+        every { sampleCursor.getColumnIndex(WorkoutSamplesDbHelper.TIME) } returns 1
         every { sampleCursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.TIME) } returns 1
         every { sampleCursor.getString(1) } answers { "2026-10-19 10:0$sampleRow:00" }
+        every { sampleCursor.getColumnIndex(SensorType.LATITUDE.name) } returns 2
         every { sampleCursor.getColumnIndexOrThrow(SensorType.LATITUDE.name) } returns 2
         every { sampleCursor.getDouble(2) } returns 48.137
+        every { sampleCursor.getColumnIndex(SensorType.LONGITUDE.name) } returns 3
         every { sampleCursor.getColumnIndexOrThrow(SensorType.LONGITUDE.name) } returns 3
         every { sampleCursor.getDouble(3) } answers { 11.575 + (sampleRow * 0.001) }
+        every { sampleCursor.getColumnIndex(SensorType.ALTITUDE.name) } returns 4
         every { sampleCursor.getColumnIndexOrThrow(SensorType.ALTITUDE.name) } returns 4
         every { sampleCursor.getDouble(4) } returns 520.0
 
@@ -331,15 +345,20 @@ class GPXFileWriterTest {
             sampleRow++
             sampleRow < 3
         }
+        every { sampleCursor.getColumnIndex(SensorType.LAP_NR.name) } returns 0
         every { sampleCursor.getColumnIndexOrThrow(SensorType.LAP_NR.name) } returns 0
         every { sampleCursor.getInt(0) } answers { sampleRow }
         every { sampleCursor.isNull(any()) } returns false
+        every { sampleCursor.getColumnIndex(WorkoutSamplesDbHelper.TIME) } returns 1
         every { sampleCursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.TIME) } returns 1
         every { sampleCursor.getString(1) } answers { "2026-10-19 10:0$sampleRow:00" }
+        every { sampleCursor.getColumnIndex(SensorType.LATITUDE.name) } returns 2
         every { sampleCursor.getColumnIndexOrThrow(SensorType.LATITUDE.name) } returns 2
         every { sampleCursor.getDouble(2) } returns 48.137
+        every { sampleCursor.getColumnIndex(SensorType.LONGITUDE.name) } returns 3
         every { sampleCursor.getColumnIndexOrThrow(SensorType.LONGITUDE.name) } returns 3
         every { sampleCursor.getDouble(3) } answers { 11.575 + (sampleRow * 0.001) }
+        every { sampleCursor.getColumnIndex(SensorType.ALTITUDE.name) } returns 4
         every { sampleCursor.getColumnIndexOrThrow(SensorType.ALTITUDE.name) } returns 4
         every { sampleCursor.getDouble(4) } returns 520.0
 

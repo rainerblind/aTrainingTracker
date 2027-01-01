@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.15  
+**Version**: 1.0.16  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 8
+**Total Tests**: 9
 
 ---
 
@@ -87,6 +87,24 @@
      • Verify `TuningPreferencesDataStore.kt`, `TrainingApplication.java`, `SettingsDataStore.kt`, and `MainActivityWithNavigation.kt` are each strictly `< 1,500` LoC with `0` semicolon-packed lines; verify extracted delegates (`TuningConfigCodec`, `AppBootstrapCoordinator`, `TrainingLegacyPrefsDelegate`, `SettingsDataStoreKeys`, `SensorBatteryMonitorDelegate`) preserve round-trip persistence, null-safe static `SharedPreferences` reads, and battery deduplication/alert behavior; verify live `emulator-5554` cold launch of `MainActivityWithNavigation` boots cleanly with `0` crashes (`logcat`) and inspected screenshot (`Rule 8.5`). Tag `@Tst("TST-ARC-012.3")`.
   4. *Detekt & PMD Baseline Monotonic Ratchet Verification (`TST-ARC-012.4`, `:app:detekt`, `:app:pmdMain`, `tools/check_static_analysis_baselines.py`, `tools/test_check_static_analysis_baselines.py`)*:
      • Verify `:app:detekt` (`0` unbaselined issues) with strictly reduced `app/detekt-baseline.xml` (`4,989 -> 4,613`, `-376`), `0` PMD violations across all slice Java files (`TrainingApplication.java`, `TrainingLegacyPrefsDelegate.java`, `MyHelper.java`) with `app/pmd-baseline.xml` reduced by `-3` (`50 -> 47`), `python3 tools/check_static_analysis_baselines.py --require-pmd --base-ref sprint/2026-12-31_01_Früh` exit `0`, and `python3 -m unittest tools/test_check_static_analysis_baselines.py` (`9/9`) PASS. Tag `@Tst("TST-ARC-012.4")`.
+
+### TST-ARC-015: **`exporter/`, `cloud/` & `onlinecommunities/` Upward `ui.*` Decoupling, `§2.5` File-Writer Repository Encapsulation, Dead Strava Island Excision & PMD Clearance Verification Suite (`ATT-10197`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-ARC-015` (`REQ-ARC-015.1`, `REQ-ARC-015.2`, `REQ-ARC-015.3`, `REQ-ARC-015.4`)
+- **Component**: `ExporterCloudArchitectureHardeningTest.kt`, `ArchitectureConformanceContractTest.kt`, `RepositoryEngineCleanlinessContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `CSVFileWriterTest.kt`, `GCFileWriterTest.kt`, `GPXFileWriterTest.kt`, `ExportWorkerTest.kt`, `ExportManagerTest.kt`, `StravaAuthCustomTabsFlowTest.kt`, `SensorDiagnosticBundlePackagerTest.kt`
+- **Jira**: `ATT-10197`
+- **Test Description**:
+  1. *Upward `ui.*` Layer Inversion Elimination & Port Dispatch Verification (`TST-ARC-015.1`, `ArchitectureConformanceContractTest.kt`, `ExporterCloudArchitectureHardeningTest.kt`, `InterfaceSignatureDriftContractTest.kt`)*:
+     • Verify `ArchitectureConformanceContractTest` enforces zero `com.atrainingtracker.*.ui.*` imports or FQCN references across `exporter/`, `cloud/`, and `onlinecommunities/`; verify via pure-JVM tests in `ExporterCloudArchitectureHardeningTest` that `ExportNotificationPort`, `StravaUploadPersistencePort` (fallback and registered delegate), `ExportableWorkoutSnapshot`, `StravaActivityParser`, and `RadarTrafficSummaryFormatter` preserve behavioral parity and `InterfaceSignatureDriftContractTest` passes against `docs/architecture/interfaces.md`. Tag `@Tst("TST-ARC-015.1")`.
+  2. *`§2.5` File-Writer & Packager Repository Encapsulation Verification (`TST-ARC-015.2`, `RepositoryEngineCleanlinessContractTest.kt`, `ExporterCloudArchitectureHardeningTest.kt`, `CSVFileWriterTest.kt`, `GCFileWriterTest.kt`, `GPXFileWriterTest.kt`, `SensorDiagnosticBundlePackagerTest.kt`)*:
+     • Verify `RepositoryEngineCleanlinessContractTest` enforces zero `*DatabaseManager`/`*DbHelper` `getInstance(...)` calls and zero prohibited DB imports across `ExportManager.java`, `CSVFileWriter.java`, `GCFileWriter.java`, `GPXFileWriter.java`, and `SensorDiagnosticBundlePackager.kt`; verify `ExportManager.exportWorkoutTo(long, FileFormat)`, `CSVFileWriter`, `GCFileWriter`, `GPXFileWriter`, and `SensorDiagnosticBundlePackager` route cleanly through `WorkoutRepository` (`getBaseFileName`, `getLaps`, `streamSamples`, `streamRawSampleTable`) with identical output fidelity. Tag `@Tst("TST-ARC-015.2")`.
+  3. *Dead Island Excision Verification (`TST-ARC-015.3`, `ExporterCloudArchitectureHardeningTest.kt`, `StravaAuthCustomTabsFlowTest.kt`)*:
+     • Verify via JVM classpath reflection (`Class.forName`) that `StravaDeauthorizationThread`, `StravaAuthViewModel`, and `StreamType` are absent, and `BaseExporter` no longer declares `getContentValues` or `getRelativePath`; verify `StravaAuthCustomTabsFlowTest` exercises `StravaAuthRepository` directly. Tag `@Tst("TST-ARC-015.3")`.
+  4. *PMD Clearance & Monotonic Baseline Ratchet Verification (`TST-ARC-015.4`, `:app:pmdMain`, `tools/check_static_analysis_baselines.py`)*:
+     • Verify `:app:pmdMain` reports `0` violations across `exporter/`, `cloud/`, and `onlinecommunities/`, `app/pmd-baseline.xml` is monotonically ratcheted (`47 -> 37`, `-10`), and `python3 tools/check_static_analysis_baselines.py --require-pmd --base-ref sprint/2027-01-01_01_Früh` exits `0`. Tag `@Tst("TST-ARC-015.4")`.
 
 ---
 
@@ -184,3 +202,4 @@
 | `1.0.13` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Promoted `TST-ARC-014` (`TST-ARC-014.1`–`.4`, symmetric with `REQ-ARC-014` `v1.0.185`) to `[Verified]` after `326/326` targeted `:app:testDebugUnitTest` tests PASS (`38` suites, `0` skipped), `33/33` `tools/test_generate_test_evidence.py` tests PASS (`@tst("TST-ARC-014.4")`), zero `getDeclaredField`/`getDeclaredMethod`/`isAccessible`/`Thread.sleep` code hits in `repositories/` tests, and `BANALServiceRepository.kt` `950 <= 950` LoC. |
 | `1.0.14` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Added `[Planned]` `TST-PRO-195` (`TST-PRO-195.1`–`.2`, symmetric with `REQ-PRO-195` in `req_process_stability_part3.md` `v1.0.186`, honoring `Rule 8.10.3` with zero brittle live-markdown assertions) verifying `aspice_governance.md <= 15,360 B` cap & header/token parity (`tools/test_aspice_swe_audit.py`), `docs/coding_standards.md` §5.4/§5.4a parity (`UiReflectionOnlyTestAuditContractTest`), and Stage 2–6 skill structure & anti-fragmentation alignment (`tools/test_verify_skills.py`, `verify_skills.py`). |
 | `1.0.15` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Promoted `TST-PRO-195` (`TST-PRO-195.1`–`.2`, symmetric with `REQ-PRO-195` `v1.0.187`, `@tst`-linked in `tools/test_aspice_swe_audit.py` & `tools/test_verify_skills.py` with `+0` LoC / zero live-markdown assertions) to `[Verified]` after `677/677` Python tests PASS across `11` governance suites, `verify_skills.py` `13/13` PASS, `aspice_governance.md` `15,243 B <= 15,360 B`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11088/`). |
+| `1.0.16` | 2027-01-01 | Lane 1 Author (`ATT-10197`, `--as agent1`) | `ATT-10197` | Added and promoted `[Verified]` `TST-ARC-015` (`TST-ARC-015.1`–`.4`, symmetric with `REQ-ARC-015` in `req_process_stability_part3.md` `v1.0.188`) verifying `exporter/`/`cloud/`/`onlinecommunities/` upward `ui.*` decoupling, `§2.5` `WorkoutRepository` routing, dead Strava/`BaseExporter` island excision, `10`-entry slice PMD baseline clearance (`47 -> 37`), `MetricItem` label wrapping (`RadarTrafficSummaryCardTest`), and live `emulator-5554` smoke. |

@@ -29,9 +29,9 @@ import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSampleRecord
+import com.atrainingtracker.trainingtracker.domain.laps.LapData
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutSampleRecord
 import com.garmin.fit.Activity
 import com.garmin.fit.ActivityMesg
 import com.garmin.fit.DateTime

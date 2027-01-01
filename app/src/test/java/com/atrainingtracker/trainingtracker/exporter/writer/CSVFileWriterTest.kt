@@ -16,12 +16,17 @@ import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.BaseExporter
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -65,6 +70,8 @@ class CSVFileWriterTest {
         tempDir = Files.createTempDirectory("csv_export_test").toFile()
         mockContext = mockk(relaxed = true)
         every { mockContext.filesDir } returns tempDir
+        every { mockContext.applicationContext } returns mockContext
+        WorkoutRepository.resetForTesting(null)
 
         mockSqlDb = mockk(relaxed = true)
         mockSamplesDb = mockk(relaxed = true)
@@ -90,10 +97,25 @@ class CSVFileWriterTest {
         mockkStatic(WorkoutSamplesDatabaseManager::class)
         every { WorkoutSamplesDatabaseManager.getInstance(any()) } returns mockSamplesDb
         every { WorkoutSamplesDatabaseManager.getTableName(any()) } answers { "samples_" + firstArg<String>() }
+
+        val mockSummariesDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+        every { mockSummariesDb.database } returns mockSqlDb
+        mockkStatic(WorkoutSummariesDatabaseManager::class)
+        every { WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
+
+        val mockSettings = mockk<SettingsDataStore>(relaxed = true)
+        coEvery { mockSettings.isClimbsWorkoutBackfillV1Completed() } returns true
+        coEvery { mockSettings.isClimbsWorkoutCleanupV2Completed() } returns true
+        coEvery { mockSettings.isClimbsWorkoutDeduplicationV3Completed() } returns true
+        SettingsDataStore.setInstanceForTesting(mockSettings)
+        mockkStatic(DatabaseBackfillManager::class)
+        every { DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore(any()) } returns false
     }
 
     @After
     fun tearDown() {
+        WorkoutRepository.resetForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
         unmockkAll()
         tempDir.deleteRecursively()
     }

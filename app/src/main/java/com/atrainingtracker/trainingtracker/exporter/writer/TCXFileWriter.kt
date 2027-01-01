@@ -34,8 +34,8 @@ import com.atrainingtracker.trainingtracker.tcx.model.TcxPosition
 import com.atrainingtracker.trainingtracker.tcx.model.TcxTrackpoint
 import com.atrainingtracker.trainingtracker.tcx.model.TcxTrackpointExtensions
 import com.atrainingtracker.trainingtracker.tcx.serializer.TcxSerializer
-import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.domain.laps.LapData
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import java.io.BufferedWriter
 import java.io.IOException
 import java.text.ParseException

@@ -26,19 +26,19 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoManager
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummaryFormatter
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSummaryUpdateData
-import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
+import com.atrainingtracker.trainingtracker.repositories.StravaUploadPersistencePort
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutSummaryUpdateData
+import com.atrainingtracker.trainingtracker.util.RadarTrafficSummaryFormatter
 import com.atrainingtracker.trainingtracker.exporter.BaseExporter
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
+import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaActivity
+import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaActivityParser
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaPhotoPreferences
+import com.atrainingtracker.trainingtracker.onlinecommunities.strava.toJson
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivity
-import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivityParser
-import com.atrainingtracker.trainingtracker.ui.aftermath.toJson
 import com.atrainingtracker.trainingtracker.util.AppHttpClient
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -160,7 +160,7 @@ open class StravaUploader @JvmOverloads constructor(
         Log.i(TAG, "Strava access token verified.")
 
         // ATT-1105 / REQ-EXP-008 / REQ-EXP-055.1: Check if activity is already recorded in local Strava DB
-        val exportStatusRepo = ExportStatusRepository.getInstance(mContext)
+        val exportStatusRepo = StravaUploadPersistencePort.resolve(mContext)
         val existingDbActivityId = exportStatusRepo.getStravaActivityId(exportInfo.fileBaseName)
         if (!existingDbActivityId.isNullOrEmpty()) {
             Log.i(TAG, "Activity already tracked locally as Strava ID $existingDbActivityId. Testing update.")
@@ -287,7 +287,7 @@ open class StravaUploader @JvmOverloads constructor(
             return ExportResult(false, false, uploadResponseJson.getString(ERROR))  // probably something strange -> do not retry
         } else if (uploadResponseJson.has(ID)) {
             val uploadId = uploadResponseJson.getString(ID)
-            val exportStatusRepo = ExportStatusRepository.getInstance(mContext)
+            val exportStatusRepo = StravaUploadPersistencePort.resolve(mContext)
 
             exportStatusRepo.updateStravaUploadId(exportInfo.fileBaseName, uploadId)
             exportStatusRepo.updateStravaStatus(exportInfo.fileBaseName, "Uploaded to STRAVA, checking result")
@@ -393,7 +393,7 @@ open class StravaUploader @JvmOverloads constructor(
             Log.i(TAG, "checkAndUpdateDuplicate: Found duplicate of activityId=$activityId, combinedText='$combinedText'")
 
             val minimizedDuplicate = activityId.toLongOrNull()?.let { StravaActivity(id = it).toJson(version = 2) }
-            ExportStatusRepository.getInstance(mContext).updateStravaAll(
+            StravaUploadPersistencePort.resolve(mContext).updateStravaAll(
                 exportInfo.fileBaseName,
                 id,
                 activityId,
@@ -420,7 +420,7 @@ open class StravaUploader @JvmOverloads constructor(
         val activityId = if (cancelled) {
             null
         } else {
-            ExportStatusRepository.getInstance(mContext).getStravaActivityId(exportInfo.fileBaseName)
+            StravaUploadPersistencePort.resolve(mContext).getStravaActivityId(exportInfo.fileBaseName)
         }
         val summaryData = if (activityId.isNullOrEmpty()) {
             null
@@ -469,7 +469,7 @@ open class StravaUploader @JvmOverloads constructor(
         StravaActivityParser.minimize(activityJSON)
             ?.takeIf { it.isNotBlank() }
             ?.let { minimized ->
-                ExportStatusRepository.getInstance(mContext)
+                StravaUploadPersistencePort.resolve(mContext)
                     .updateStravaActivityData(exportInfo.fileBaseName, minimized)
             }
 

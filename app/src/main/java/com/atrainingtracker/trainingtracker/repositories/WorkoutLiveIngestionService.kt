@@ -281,6 +281,16 @@ internal class WorkoutLiveIngestionService(
         }
     }
 
+    fun streamSamplesWhile(fileBaseName: String, consumer: AbortableSampleConsumer) {
+        samplesDao.streamSampleRowsWhile(fileBaseName) { row ->
+            consumer.accept(row.toWorkoutSampleRecord())
+        }
+    }
+
+    fun streamRawSampleTable(fileBaseName: String, consumer: RawSampleTableConsumer) {
+        samplesDao.streamRawSampleTable(fileBaseName, consumer)
+    }
+
     fun getWorkoutExportHeader(fileBaseName: String): WorkoutExportHeader? {
         val row = summariesDao.queryExportHeaderRow(fileBaseName) ?: return null
         val eqName = row.equipmentId?.takeIf { it > 0L }?.let { eqId ->
@@ -778,5 +788,7 @@ private fun WorkoutSampleRawRow.toWorkoutSampleRecord(): WorkoutSampleRecord = W
     groundContactTimeMs = groundContactTimeMs,
     groundContactBalancePct = groundContactBalancePct,
     stepLengthM = stepLengthM,
-    verticalRatioPct = verticalRatioPct
+    verticalRatioPct = verticalRatioPct,
+    timeTotalS = timeTotalS,
+    torque = torque
 )

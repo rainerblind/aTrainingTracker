@@ -45,7 +45,7 @@ import com.atrainingtracker.trainingtracker.exporter.ExportStatusChangedBroadcas
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.repositories.ExportableWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +114,7 @@ object HealthConnectManager {
     var sdkStatusOverride: Int? = null
 
     @VisibleForTesting
-    var syncWorkoutAsyncDelegate: ((Context, WorkoutData, Boolean) -> Unit)? = null
+    var syncWorkoutAsyncDelegate: ((Context, ExportableWorkoutSnapshot, Boolean) -> Unit)? = null
 
     /**
      * Returns the Health Connect SDK availability status code.
@@ -248,7 +248,7 @@ object HealthConnectManager {
      */
     @JvmStatic
     @JvmOverloads
-    fun syncWorkoutAsync(context: Context, workoutData: WorkoutData, force: Boolean = false) {
+    fun syncWorkoutAsync(context: Context, workoutData: ExportableWorkoutSnapshot, force: Boolean = false) {
         syncWorkoutAsyncDelegate?.let {
             it.invoke(context, workoutData, force)
             return
@@ -267,7 +267,7 @@ object HealthConnectManager {
      */
     suspend fun syncWorkout(
         context: Context,
-        workoutData: WorkoutData,
+        workoutData: ExportableWorkoutSnapshot,
         force: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (!force && !TrainingApplication.syncToHealthConnect()) {
@@ -275,30 +275,16 @@ object HealthConnectManager {
         }
 
         val fileBaseName = workoutData.fileBaseName
-        val hasFileBaseName = ExportStatusDatabaseManager.isValidFileBaseName(fileBaseName)
-        val exportRepo = if (hasFileBaseName) ExportStatusDatabaseManager.getInstance(context) else null
+        val validBaseName = fileBaseName?.takeIf { ExportStatusDatabaseManager.isValidFileBaseName(it) }
+        val exportRepo = validBaseName?.let { ExportStatusDatabaseManager.getInstance(context) }
 
         try {
-            if (hasFileBaseName && exportRepo != null) {
-                val progressValues = ContentValues().apply {
-                    put(ExportStatusDatabaseManager.EXPORT_STATUS, ExportStatus.PROCESSING.name)
-                    put(ExportStatusDatabaseManager.ANSWER, "")
-                }
-                exportRepo.updateExportStatus(
-                    progressValues,
-                    fileBaseName,
-                    ExportType.COMMUNITY,
-                    FileFormat.HEALTH_CONNECT
-                )
-                ExportStatusChangedBroadcaster.broadcastExportStatusChanged(context, fileBaseName)
-            }
-
+            reportHealthConnectExportStatus(context, exportRepo, validBaseName, ExportStatus.PROCESSING, "")
             check(isAvailable(context)) { "Health Connect is not available on this device" }
 
             val client = getClient(context)
             val granted = client.permissionController.getGrantedPermissions()
-            val writeExercisePerm = HealthPermission.getWritePermission(ExerciseSessionRecord::class)
-            if (writeExercisePerm !in granted) {
+            if (HealthPermission.getWritePermission(ExerciseSessionRecord::class) !in granted) {
                 throw SecurityException("Missing Health Connect exercise write permission")
             }
 
@@ -308,65 +294,67 @@ object HealthConnectManager {
                 workoutData = workoutData,
                 hasRoutePermission = hasRoutePermission
             )
-
-            // Insert or update exercise session
             insertOrUpdateRecords(client, listOf(sessionRecord))
 
-            // Filter series records to granted permissions
-            val allowedSeries = seriesRecords.filter { record ->
-                when (record) {
-                    is HeartRateRecord -> HealthPermission.getWritePermission(HeartRateRecord::class) in granted
-                    is PowerRecord -> HealthPermission.getWritePermission(PowerRecord::class) in granted
-                    is SpeedRecord -> HealthPermission.getWritePermission(SpeedRecord::class) in granted
-                    is DistanceRecord -> HealthPermission.getWritePermission(DistanceRecord::class) in granted
-                    is ElevationGainedRecord -> HealthPermission.getWritePermission(ElevationGainedRecord::class) in granted
-                    is TotalCaloriesBurnedRecord -> HealthPermission.getWritePermission(TotalCaloriesBurnedRecord::class) in granted
-                    is CyclingPedalingCadenceRecord -> HealthPermission.getWritePermission(CyclingPedalingCadenceRecord::class) in granted
-                    is StepsCadenceRecord -> HealthPermission.getWritePermission(StepsCadenceRecord::class) in granted
-                    else -> true
-                }
-            }
-
+            val allowedSeries = filterAllowedSeriesRecords(seriesRecords, granted)
             if (allowedSeries.isNotEmpty()) {
                 insertOrUpdateRecords(client, allowedSeries)
             }
 
             TrainingApplication.setHealthConnectLastSyncTimestamp(System.currentTimeMillis())
-            Log.i(TAG, "Successfully synced workout '${workoutData.workoutName}' (${workoutData.fileBaseName}) to Health Connect")
-
-            if (hasFileBaseName && exportRepo != null) {
-                val successValues = ContentValues().apply {
-                    put(ExportStatusDatabaseManager.EXPORT_STATUS, ExportStatus.FINISHED_SUCCESS.name)
-                    put(ExportStatusDatabaseManager.ANSWER, "")
-                }
-                exportRepo.updateExportStatus(
-                    successValues,
-                    fileBaseName,
-                    ExportType.COMMUNITY,
-                    FileFormat.HEALTH_CONNECT
-                )
-                ExportStatusChangedBroadcaster.broadcastExportStatusChanged(context, fileBaseName)
-            }
-
+            Log.i(
+                TAG,
+                "Successfully synced workout '${workoutData.workoutName}' " +
+                    "(${workoutData.fileBaseName}) to Health Connect"
+            )
+            reportHealthConnectExportStatus(context, exportRepo, validBaseName, ExportStatus.FINISHED_SUCCESS, "")
             Result.success(Unit)
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             Log.e(TAG, "Failed to sync workout to Health Connect: ${e.message}", e)
-            if (hasFileBaseName && exportRepo != null) {
-                val failureValues = ContentValues().apply {
-                    put(ExportStatusDatabaseManager.EXPORT_STATUS, ExportStatus.FINISHED_FAILED.name)
-                    put(ExportStatusDatabaseManager.ANSWER, e.message ?: e.javaClass.simpleName)
-                }
-                exportRepo.updateExportStatus(
-                    failureValues,
-                    fileBaseName,
-                    ExportType.COMMUNITY,
-                    FileFormat.HEALTH_CONNECT
-                )
-                ExportStatusChangedBroadcaster.broadcastExportStatusChanged(context, fileBaseName)
-            }
+            reportHealthConnectExportStatus(
+                context,
+                exportRepo,
+                validBaseName,
+                ExportStatus.FINISHED_FAILED,
+                e.message ?: e.javaClass.simpleName
+            )
             Result.failure(e)
         }
+    }
+
+    private fun reportHealthConnectExportStatus(
+        context: Context,
+        exportRepo: ExportStatusDatabaseManager?,
+        fileBaseName: String?,
+        status: ExportStatus,
+        answer: String
+    ) {
+        if (exportRepo == null || fileBaseName == null) return
+        val values = ContentValues().apply {
+            put(ExportStatusDatabaseManager.EXPORT_STATUS, status.name)
+            put(ExportStatusDatabaseManager.ANSWER, answer)
+        }
+        exportRepo.updateExportStatus(values, fileBaseName, ExportType.COMMUNITY, FileFormat.HEALTH_CONNECT)
+        ExportStatusChangedBroadcaster.broadcastExportStatusChanged(context, fileBaseName)
+    }
+
+    private fun filterAllowedSeriesRecords(
+        seriesRecords: List<Record>,
+        granted: Set<String>
+    ): List<Record> = seriesRecords.filter { record ->
+        val requiredPerm = when (record) {
+            is HeartRateRecord -> HealthPermission.getWritePermission(HeartRateRecord::class)
+            is PowerRecord -> HealthPermission.getWritePermission(PowerRecord::class)
+            is SpeedRecord -> HealthPermission.getWritePermission(SpeedRecord::class)
+            is DistanceRecord -> HealthPermission.getWritePermission(DistanceRecord::class)
+            is ElevationGainedRecord -> HealthPermission.getWritePermission(ElevationGainedRecord::class)
+            is TotalCaloriesBurnedRecord -> HealthPermission.getWritePermission(TotalCaloriesBurnedRecord::class)
+            is CyclingPedalingCadenceRecord -> HealthPermission.getWritePermission(CyclingPedalingCadenceRecord::class)
+            is StepsCadenceRecord -> HealthPermission.getWritePermission(StepsCadenceRecord::class)
+            else -> null
+        }
+        requiredPerm == null || requiredPerm in granted
     }
 
     /**

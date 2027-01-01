@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.187  
+**Version**: 1.0.188  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,8 +10,8 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 88
-**Total Requirements**: 52
+**Total Requirements**: 89
+**Total Requirements**: 53
 
 ---
 
@@ -2288,6 +2288,32 @@
 
 ---
 
+### REQ-ARC-015: `exporter/`, `cloud/` & `onlinecommunities/` Upward `ui.*` Decoupling, `§2.5` File-Writer Repository Encapsulation, Dead Strava Island Excision & PMD Baseline Clearance (`ATT-10197`) [Verified]
+- **Target Release**: `V5.0.1`
+- **Tests**: `TST-ARC-015`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `RepositoryDomainContracts.kt`, `PersistencePortBootstrap.kt`, `RaceResultModels.kt`, `WorkoutSamplesRepositoryDao.kt`, `WorkoutLiveIngestionService.kt`, `WorkoutRepository.kt`, `StravaActivityData.kt`, `RadarTrafficSummaryFormatter.kt`, `WorkoutData.kt`, `ExportStatusRepository.kt`, `BaseExporter.java`, `ExportManager.java`, `ExportWorker.kt`, `SensorDiagnosticBundlePackager.kt`, `StravaUploadDbHelper.java`, `BaseFileWriter.kt`, `CSVFileWriter.java`, `GCFileWriter.java`, `GPXFileWriter.java`, `TCXFileWriter.kt`, `FitFileWriter.kt`, `FitRaceResultCodec.kt`, `FitRunningDynamicsCodec.kt`, `StravaApiHttpSupport.kt`, `StravaUploader.kt`, `HealthConnectManager.kt`, `HealthConnectRecordMapper.kt`, `HealthConnectWorkoutSyncWorker.kt`, `app/pmd-baseline.xml`
+- **Localization Parity**: `N/A - Architectural refactoring with zero user-facing string changes`
+- **Rationale**: The KW50 dual-vendor code and architecture review of `exporter, cloud & onlinecommunities` (`ATT-10185`, Finding *G-12*) identified upward `ui.*` layer inversions across 14 files in `exporter/` and `cloud/`, 5 direct `*DatabaseManager` SQLite bypasses (`ExportManager`, `CSVFileWriter`, `GCFileWriter`, `GPXFileWriter`, `SensorDiagnosticBundlePackager`), 0-caller dead Strava/exporter island code (`StravaDeauthorizationThread`, `StravaAuthViewModel`, `StreamType`, `BaseExporter.getContentValues`/`getRelativePath`), and 10 active PMD baseline entries in the slice.
+- **Description**: Eliminate upward `ui.*` layer inversions in `exporter/`, `cloud/`, and `onlinecommunities/`, encapsulate all 5 file-writer/packager/manager SQLite queries behind repository APIs (`§2.5`), excise verified 0-caller dead Strava and exporter island members (`§1.12`), and clear all slice PMD baseline violations (Slice 1 of 2; Slice 2 decomposition, Detekt burn-down, and test hygiene deferred to `ATT-11030`).
+  1. *Upward `ui.*` Layer Inversion Elimination (`REQ-ARC-015.1`, `RepositoryDomainContracts.kt`, `PersistencePortBootstrap.kt`, `RaceResultModels.kt`, `WorkoutData.kt`, `ExportStatusRepository.kt`, `StravaActivityData.kt`, `RadarTrafficSummaryFormatter.kt`, `exporter/`, `cloud/`)*: All production files under `exporter/`, `cloud/`, and `onlinecommunities/` SHALL have zero upward `com.atrainingtracker.*.ui.*` imports or qualified references by relocating shared domain export/radar/Strava models and formatters out of `ui.aftermath` (preserving compatibility `typealias` shims), routing `ExportWorker` notifications through `ExportNotificationPort`, routing `StravaUploader` upload-status persistence through `StravaUploadPersistencePort`, and abstracting `ExportManager`, `HealthConnectManager`, and `HealthConnectRecordMapper` behind `ExportableWorkoutSnapshot`.
+  2. *`§2.5` File-Writer & Packager Repository Encapsulation (`REQ-ARC-015.2`, `WorkoutSamplesRepositoryDao.kt`, `WorkoutLiveIngestionService.kt`, `WorkoutRepository.kt`, `ExportManager.java`, `CSVFileWriter.java`, `GCFileWriter.java`, `GPXFileWriter.java`, `SensorDiagnosticBundlePackager.kt`)*: `ExportManager`, `CSVFileWriter`, `GCFileWriter`, `GPXFileWriter`, and `SensorDiagnosticBundlePackager` SHALL route all workout summary, lap, and sample queries through `WorkoutRepository` (`getBaseFileName`, `getLaps`, `streamSamples`, `streamRawSampleTable`) with zero direct `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, or `LapsDatabaseManager` instantiation.
+  3. *Dead Strava & BaseExporter Island Excision (`REQ-ARC-015.3`, `BaseExporter.java`, `onlinecommunities/strava/`)*: The `exporter/` and `onlinecommunities/strava/` packages SHALL excise verified 0-production-caller dead islands `StravaDeauthorizationThread.java`, `StravaAuthViewModel.kt`, `StreamType.java`, `BaseExporter.getContentValues()`, and `BaseExporter.getRelativePath()`.
+  4. *Slice PMD Cleanup & Baseline Ratchet (`REQ-ARC-015.4`, `BaseExporter.java`, `StravaUploadDbHelper.java`, `GPXFileWriter.java`, `CSVFileWriter.java`, `GCFileWriter.java`, `app/pmd-baseline.xml`)*: All `10` active PMD violations across `exporter/` and `onlinecommunities/` (`CloseResource`, `CompareObjectsWithEquals`, `PreserveStackTrace`, `UnusedLocalVariable`, `UnusedPrivateField`, `UnusedPrivateMethod`) SHALL be resolved at the source and pruned monotonically from `app/pmd-baseline.xml` (`47 -> 37`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-ARC-015` extending `REQ-PRO-050`, `REQ-DAT-041`, `REQ-DAT-042`, `REQ-DAT-055`, and `REQ-PRO-123.2`.
+  2. *Historical Origin & Commit Trace*: `ATT-6182` (`REQ-PRO-050`), `ATT-10139` (`REQ-DAT-055`), `ATT-10145` (`REQ-ARC-011`), `ATT-10157` (`WorkoutRepository` relocation), `ATT-10221` (`REQ-ARC-012`).
+  3. *Root Reason for Existing Formulation*: `WorkoutRepository` and export models originally lived in `ui.aftermath/` and `ui.components.export/`; incremental Kotlin migrations (`TCXFileWriter`, `FitFileWriter`, `StravaUploader`) left residual `ui.*` compatibility imports, while `CSVFileWriter`, `GCFileWriter`, `GPXFileWriter`, `ExportManager`, and `SensorDiagnosticBundlePackager` retained legacy direct DB manager calls.
+  4. *Preservation of Core Invariants*: All `ui.*` callers compile unchanged via `typealias` shims and `ExportableWorkoutSnapshot` on `WorkoutData`; `ExportNotificationManager.kt` path remains intact for `NotificationIconContractTest`; `StravaAuthRepository` remains the sole OAuth state owner; zero SQLite `DB_VERSION` changes.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `exporter/`, `cloud/`, and `onlinecommunities/`, *When* scanned by `ArchitectureConformanceContractTest` and `RepositoryEngineCleanlinessContractTest`, *Then* zero upward `ui.*` imports/FQCNs exist and `ExportManager`, `CSVFileWriter`, `GCFileWriter`, `GPXFileWriter`, and `SensorDiagnosticBundlePackager` contain zero `*DatabaseManager.getInstance` calls.
+  • *Given* the excised dead islands and `:app:pmdMain` run, *When* verified via reflection/classpath checks and `check_static_analysis_baselines.py --require-pmd`, *Then* `StravaDeauthorizationThread`, `StravaAuthViewModel`, `StreamType`, and `BaseExporter.getContentValues`/`getRelativePath` are absent and `app/pmd-baseline.xml` drops from `47` to `37` (`0` slice PMD violations).
+- **Invariants**: Zero SQLite `DB_VERSION` bumps; zero `values*/strings*.xml` edits; zero `File.readText()` on `app/src/main/` in new non-allowlisted tests (`§5.4`); `docs/architecture/interfaces.md` (`IF-SWE-08`) synced with `ExportableWorkoutSnapshot`.
+
+---
+
 ### REQ-PRO-194: Per-Ticket Slow-Corpus Replay Deferral to Daily Tier-2/Weekly & Non-UI Transitive `ui/**` Robolectric Fan-Out Cap (`ATT-11087`, Epic `ATT-10406` Wave 2.5) [Verified]
 - **Target Release**: `V5.0.1`
 - **Tests**: `TST-PRO-194`
@@ -2593,3 +2619,4 @@
 | `1.0.185` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Promoted `REQ-ARC-014` (`REQ-ARC-014.1`–`.4`, symmetric with `TST-ARC-014` in `tst_process_stability_part3.md` `v1.0.13`) to `[Verified]` after `326/326` targeted `repositories.*` + contract unit tests PASS (`0` failures/skips across `38` suites), `33/33` `tools/test_generate_test_evidence.py` Python tests PASS, `0` code hits for `getDeclaredField`/`getDeclaredMethod`/`isAccessible`/`Thread.sleep` in `repositories/` tests, `BANALServiceRepository.kt` `950 <= 950` LoC, `app/source-reading-baseline.txt` (`-1`) & `app/tst-annotation-baseline.txt` (`-2`) ratcheted down, and `auto_gate.py --write-bundle`. |
 | `1.0.186` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Added `[Planned]` `REQ-PRO-195` (`REQ-PRO-195.1`–`.2`, Epic `ATT-10406` Wave 2.5, symmetric with `TST-PRO-195` in `tst_process_stability_part3.md` `v1.0.14`) codifying the Lean Android Testing Pyramid & Anti-Fragmentation Policy across `.agents/rules/aspice_governance.md` (`<= 15,360 B`), `docs/coding_standards.md` (`§5.4`/`§5.4a`), and `.agents/skills/stage{2,3,4,5,6}*/SKILL.md` (pure-JVM first, max 1 Robolectric UI suite/screen, delete signature-only reflection stubs, Stage 6 micro-file bounce trigger). |
 | `1.0.187` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Promoted `REQ-PRO-195` (`REQ-PRO-195.1`–`.2`, symmetric with `TST-PRO-195` `v1.0.15`) to `[Verified]` after Gate 3 (`ATT-11095`) PASS, `.agents/rules/aspice_governance.md` (`v1.0.65`, `15,243 B <= 15,360 B`), `docs/coding_standards.md` (`v1.0.7`, `§5.4`/`§5.4a`), Stage 2–6 skills aligned, `677/677` governance-reader Python tests PASS across `11` suites (`@tst("TST-PRO-195.1"`–`.2")`), `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11088/`). |
+| `1.0.188` | 2027-01-01 | Lane 1 Author (`ATT-10197`, `--as agent1`) | `ATT-10197` | Added and promoted `[Verified]` `REQ-ARC-015` (`REQ-ARC-015.1`–`.4`, symmetric with `TST-ARC-015` in `tst_process_stability_part3.md` `v1.0.16`, target `V5.0.1`) for `exporter/`, `cloud/` & `onlinecommunities/` upward `ui.*` decoupling, `§2.5` file-writer/packager/manager `WorkoutRepository` routing, dead Strava/`BaseExporter` island excision, `10`-entry slice PMD baseline clearance (`47 -> 37`), `MetricItem` label-wrap regression fix (`RadarTrafficSummaryCardTest`), and live `emulator-5554` smoke. |

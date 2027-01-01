@@ -41,7 +41,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  * 3. Tripwires detect unallow-listed UI database references or domain UI imports (REQ-PRO-050.3).
  * 4. docs/architecture.md defines explicit resource and timing budgets (SWE.2.BP4, REQ-PRO-052, REQ-PRO-130).
  */
-// Linked test specs: TST-PRO-050, TST-PRO-052, TST-PRO-129, TST-PRO-130, TST-STR-001, TST-DAT-055, TST-ARC-011, TST-ARC-012
+// Linked test specs: TST-PRO-050, TST-PRO-052, TST-PRO-129, TST-PRO-130, TST-STR-001, TST-DAT-055, TST-ARC-011, TST-ARC-012, TST-ARC-013, TST-ARC-014, TST-ARC-015
 class ArchitectureConformanceContractTest {
 
     companion object {
@@ -1475,6 +1475,39 @@ class ArchitectureConformanceContractTest {
         assertFalse(
             "Legacy 4-arg copySamplesTable must remain deleted (REQ-ARC-013.3)",
             storeMethods.any { it.name == "copySamplesTable" && it.parameterCount == 4 }
+        )
+    }
+
+    /**
+     * Enforces 0 upward `com.atrainingtracker.*.ui.*` imports or qualified references across
+     * `exporter/`, `cloud/`, and `onlinecommunities/` (REQ-ARC-015.1, TST-ARC-015.1, ATT-10197).
+     */
+    @Test
+    @Tst("TST-ARC-015.1")
+    fun testExporterCloudOnlineCommunities_zeroUpwardUiInversions() {
+        val mainDir = findMainSourceDir()
+        val uiRefPattern = Regex("""\bcom\.atrainingtracker\.(?:trainingtracker|banalservice)\.ui\b""")
+        val targetDirs = listOf(
+            "com/atrainingtracker/trainingtracker/exporter",
+            "com/atrainingtracker/trainingtracker/cloud",
+            "com/atrainingtracker/trainingtracker/onlinecommunities"
+        )
+        val violations = mutableListOf<String>()
+        for (dirRel in targetDirs) {
+            val dir = File(mainDir, dirRel)
+            assertTrue("Target directory must exist: $dirRel", dir.isDirectory)
+            dir.walkTopDown()
+                .filter { it.isFile && (it.extension == "kt" || it.extension == "java") }
+                .forEach { file ->
+                    val stripped = stripComments(file.readText())
+                    if (uiRefPattern.containsMatchIn(stripped)) {
+                        violations.add(file.relativeTo(mainDir).path.replace(File.separatorChar, '/'))
+                    }
+                }
+        }
+        assertTrue(
+            "exporter/, cloud/, and onlinecommunities/ must have 0 upward .ui.* references (REQ-ARC-015.1): $violations",
+            violations.isEmpty()
         )
     }
 }

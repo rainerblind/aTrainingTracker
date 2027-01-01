@@ -75,7 +75,7 @@ public class StravaUploadDbHelper extends TrackingSQLiteOpenHelper {
     @androidx.annotation.VisibleForTesting
     public static void resetForTesting(StravaUploadDbHelper newInstance) {
         synchronized (StravaUploadDbHelper.class) {
-            if (sInstance != null && sInstance != newInstance) {
+            if (sInstance != null && !java.util.Objects.equals(sInstance, newInstance)) {
                 try {
                     sInstance.close();
                 } catch (Exception ignored) {
@@ -152,7 +152,7 @@ public class StravaUploadDbHelper extends TrackingSQLiteOpenHelper {
                 String rawJson = cursor.getString(dataCol);
                 String minimized = null;
                 try {
-                    minimized = com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivityParser.minimize(rawJson);
+                    minimized = com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaActivityParser.minimize(rawJson);
                 } catch (Exception e) {
                     Log.w(TAG, "Corrupt legacy JSON on row " + rowId + ", clearing to null", e);
                 }

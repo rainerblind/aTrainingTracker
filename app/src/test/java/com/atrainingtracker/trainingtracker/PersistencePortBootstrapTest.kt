@@ -26,11 +26,18 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataReposit
 import com.atrainingtracker.trainingtracker.database.EquipmentMutationNotifier
 import com.atrainingtracker.trainingtracker.database.PostWorkoutCalibrationPorts
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRepositoryRegistry
+import com.atrainingtracker.trainingtracker.exporter.ExportInfo
+import com.atrainingtracker.trainingtracker.exporter.ExportType
+import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.ExportNotificationPort
 import com.atrainingtracker.trainingtracker.repositories.PersistencePortBootstrap
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.repositories.StravaUploadPersistencePort
 import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.components.export.ExportNotificationManager
+import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -70,6 +77,8 @@ class PersistencePortBootstrapTest {
     fun tearDown() {
         WorkoutRepository.resetForTesting(null)
         SportTypesRepository.resetForTesting(null)
+        ExportNotificationPort.register(null)
+        StravaUploadPersistencePort.registerProvider(null)
         PersistencePortBootstrap.install()
         unmockkAll()
     }
@@ -152,6 +161,39 @@ class PersistencePortBootstrapTest {
         assertTrue(
             "Idempotent install must emit exactly once per equipment mutation (got ${equipEvents.size})",
             equipEvents.size == 1 && equipEvents.single() == 99L,
+        )
+    }
+
+    @Test
+    @Tst("TST-DAT-055.1", "TST-ARC-015.1")
+    fun install_wiresExportNotificationAndStravaUploadPorts() {
+        val mockCtx = mockk<Context>(relaxed = true)
+        every { mockCtx.applicationContext } returns mockCtx
+
+        val mockNotificationMgr = mockk<ExportNotificationManager>(relaxed = true)
+        mockkObject(ExportNotificationManager.Companion)
+        every { ExportNotificationManager.getInstance(any()) } returns mockNotificationMgr
+
+        val mockExportStatusRepo = mockk<ExportStatusRepository>(relaxed = true)
+        mockkObject(ExportStatusRepository.Companion)
+        every { ExportStatusRepository.getInstance(any()) } returns mockExportStatusRepo
+
+        ExportNotificationPort.register(null)
+        StravaUploadPersistencePort.registerProvider(null)
+        val info = ExportInfo("workout_cold_start", FileFormat.FIT, ExportType.FILE)
+        ExportNotificationPort.updateNotification(mockCtx, info, false)
+        verify(exactly = 0) { mockNotificationMgr.updateNotification(any(), any()) }
+
+        PersistencePortBootstrap.install()
+
+        ExportNotificationPort.updateNotification(mockCtx, info, true)
+        verify(exactly = 1) { mockNotificationMgr.updateNotification(info, true) }
+
+        val resolvedPort = StravaUploadPersistencePort.resolve(mockCtx)
+        assertSame(
+            "Bootstrapped StravaUploadPersistencePort must resolve ExportStatusRepository",
+            mockExportStatusRepo,
+            resolvedPort
         )
     }
 

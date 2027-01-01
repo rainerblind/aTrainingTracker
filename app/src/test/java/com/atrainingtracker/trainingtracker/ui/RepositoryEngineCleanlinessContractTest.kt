@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -99,8 +100,8 @@ class RepositoryEngineCleanlinessContractTest {
             content.contains("WorkoutRepository.getInstance")
         )
         assertTrue(
-            "StravaUploader.kt must route through ExportStatusRepository",
-            content.contains("ExportStatusRepository.getInstance")
+            "StravaUploader.kt must route through StravaUploadPersistencePort",
+            content.contains("StravaUploadPersistencePort.resolve")
         )
     }
 
@@ -232,6 +233,10 @@ class RepositoryEngineCleanlinessContractTest {
             "src/main/java/com/atrainingtracker/trainingtracker/migration/LegacyImportEngine.kt",
             "src/main/java/com/atrainingtracker/trainingtracker/repositories/WorkoutDeletionHelper.java",
             "src/main/java/com/atrainingtracker/trainingtracker/exporter/uploader/StravaUploader.kt",
+            "src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/CSVFileWriter.java",
+            "src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/GCFileWriter.java",
+            "src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/GPXFileWriter.java",
+            "src/main/java/com/atrainingtracker/trainingtracker/exporter/SensorDiagnosticBundlePackager.kt",
             "src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt"
         )
 
@@ -253,6 +258,45 @@ class RepositoryEngineCleanlinessContractTest {
         assertTrue(
             "Phase B engines must contain zero imports of Cursor, SQLiteDatabase, *DatabaseManager, or *DbHelper (REQ-DAT-042.6, TST-DAT-038.2), violations: $violations",
             violations.isEmpty()
+        )
+    }
+
+    @Test
+    @Tst("TST-ARC-015.2")
+    fun testExporterWorkoutDbRouting_zeroDirectWorkoutSamplesOrSummariesDbAccess() {
+        val pureWriters = listOf(
+            "src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/CSVFileWriter.java",
+            "src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/GCFileWriter.java",
+            "src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/GPXFileWriter.java",
+            "src/main/java/com/atrainingtracker/trainingtracker/exporter/SensorDiagnosticBundlePackager.kt"
+        )
+        for (rel in pureWriters) {
+            val file = resolveFile(rel)
+            assertTrue("$rel must exist", file.exists())
+            val content = file.readText()
+            val matches = directDbInstantiationPattern.findAll(content).map { it.value }.toList()
+            assertTrue(
+                "$rel must contain zero DatabaseManager/DbHelper getInstance calls (REQ-ARC-015.2), found: $matches",
+                matches.isEmpty()
+            )
+            assertTrue(
+                "$rel must route through WorkoutRepository (REQ-ARC-015.2)",
+                content.contains("WorkoutRepository.getInstance")
+            )
+        }
+
+        val exportManager = resolveFile("src/main/java/com/atrainingtracker/trainingtracker/exporter/ExportManager.java")
+        assertTrue("ExportManager.java must exist", exportManager.exists())
+        val exportManagerContent = exportManager.readText()
+        val forbiddenWorkoutDbPattern = Regex("""\b(WorkoutSummaries|WorkoutSamples|Laps)(DatabaseManager|DbHelper)\b""")
+        val exportManagerViolations = forbiddenWorkoutDbPattern.findAll(exportManagerContent).map { it.value }.toList()
+        assertTrue(
+            "ExportManager.java must not directly access WorkoutSummaries/WorkoutSamples/Laps DB helpers (REQ-ARC-015.2): $exportManagerViolations",
+            exportManagerViolations.isEmpty()
+        )
+        assertTrue(
+            "ExportManager.java must route workout lookup through WorkoutRepository (REQ-ARC-015.2)",
+            exportManagerContent.contains("WorkoutRepository.getInstance")
         )
     }
 }

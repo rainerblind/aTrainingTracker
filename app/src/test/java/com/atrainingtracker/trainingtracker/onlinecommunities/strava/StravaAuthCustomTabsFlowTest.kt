@@ -51,7 +51,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Robolectric unit tests verifying Chrome Custom Tabs Strava OAuth launch and reactive
- * [StravaAuthViewModel] / [StravaAuthRepository] token-exchange feedback states
+ * [StravaAuthRepository] token-exchange feedback states
  * (REQ-EXT-004, TST-EXT-001; REQ-EXT-005, TST-EXT-002).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -102,7 +102,7 @@ class StravaAuthCustomTabsFlowTest {
     }
 
     @Test
-    fun testStravaAuthViewModel_exchangeCodeUpdatesLoadingAndErrorState_TST_EXT_002() = runBlocking {
+    fun testStravaAuthRepository_exchangeCodeUpdatesLoadingAndErrorState_TST_EXT_002() = runBlocking {
         val repo = StravaAuthRepository.getInstance()
         val clientField = StravaAuthRepository::class.java.getDeclaredField("client")
         clientField.isAccessible = true
@@ -122,17 +122,16 @@ class StravaAuthCustomTabsFlowTest {
                 .build()
             clientField.set(repo, testClient)
 
-            val vm = StravaAuthViewModel()
-            assertEquals(StravaAuthState.Idle, vm.authState.value)
+            assertEquals(StravaAuthState.Idle, repo.authState.value)
 
-            vm.exchangeCode("dummy_code")
+            repo.exchangeCodeForTokenAsync("dummy_code")
             val state = withTimeout(5_000) {
-                vm.authState.first { it is StravaAuthState.Error }
+                repo.authState.first { it is StravaAuthState.Error }
             }
             assertTrue("Expected Error state on failed token exchange, got $state", state is StravaAuthState.Error)
 
-            vm.resetState()
-            assertEquals(StravaAuthState.Idle, vm.authState.value)
+            repo.resetState()
+            assertEquals(StravaAuthState.Idle, repo.authState.value)
         } finally {
             clientField.set(repo, originalClient)
         }

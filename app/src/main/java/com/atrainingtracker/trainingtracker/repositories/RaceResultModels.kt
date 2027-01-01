@@ -102,6 +102,6 @@ data class RaceResult(
     }
 
     companion object {
-        private const val TRIATHLON_STORAGE_KEY: String = "TRIATHLON"
+        const val TRIATHLON_STORAGE_KEY: String = "TRIATHLON"
     }
 }

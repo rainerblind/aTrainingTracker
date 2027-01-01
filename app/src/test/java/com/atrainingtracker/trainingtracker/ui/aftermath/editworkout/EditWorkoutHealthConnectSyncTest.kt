@@ -29,6 +29,7 @@ import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectMan
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
+import com.atrainingtracker.trainingtracker.repositories.ExportableWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -58,7 +59,7 @@ class EditWorkoutHealthConnectSyncTest {
 
     private data class SyncInvocation(
         val context: Context,
-        val workoutData: WorkoutData,
+        val workoutData: ExportableWorkoutSnapshot,
         val force: Boolean
     )
 

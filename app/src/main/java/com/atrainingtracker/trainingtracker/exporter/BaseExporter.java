@@ -60,11 +60,9 @@ import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.util.concurrent.CancellationException;
@@ -143,16 +141,6 @@ public abstract class BaseExporter {
     }
 
     /**
-     * Get the relative "base path" to identify the file for >=Q
-     * @return the path
-     */
-    @NonNull
-    private static String getRelativePath() {
-        return Environment.DIRECTORY_DOCUMENTS + File.separator + "aTrainingTracker";
-    }
-
-
-    /**
      * Gets a BufferedWriter for a file in the app's internal storage.
      * @param shortPath The relative path of the file (e.g., "gpx/workout.gpx").
      * @return A BufferedWriter for the specified file.
@@ -169,9 +157,7 @@ public abstract class BaseExporter {
             }
         }
 
-        OutputStream outputStream = new FileOutputStream(file);
-        OutputStreamWriter outputStreamWriter = new OutputStreamWriter(outputStream, StandardCharsets.UTF_8);
-        return new BufferedWriter(outputStreamWriter);
+        return java.nio.file.Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8);
     }
 
     @RequiresApi(api = Build.VERSION_CODES.Q)
@@ -259,21 +245,6 @@ public abstract class BaseExporter {
     }
 
 
-
-
-    @NonNull
-    private static ContentValues getContentValues(@NonNull String shortPath, String mimeType) {
-        File shortFile = new File(shortPath);
-        final String relativeLocation = getRelativePath() + File.separator + shortFile.getParent();
-
-        final ContentValues contentValues = new ContentValues();
-        contentValues.put(MediaStore.Files.FileColumns.DISPLAY_NAME, shortFile.getName());
-        contentValues.put(MediaStore.Files.FileColumns.RELATIVE_PATH, relativeLocation);
-        // TODO int mediaType = Build.VERSION.SDK_INT == Build.VERSION_CODES.Q ? 0 : MediaStore.Files.FileColumns.MEDIA_TYPE_DOCUMENT;
-        contentValues.put(MediaStore.Files.FileColumns.MEDIA_TYPE, 0);
-        contentValues.put(MediaStore.Files.FileColumns.MIME_TYPE, mimeType);
-        return contentValues;
-    }
 
 
     /**

@@ -72,8 +72,39 @@ data class WorkoutSampleRawRow(
     val groundContactTimeMs: Double?,
     val groundContactBalancePct: Double?,
     val stepLengthM: Double?,
-    val verticalRatioPct: Double?
+    val verticalRatioPct: Double?,
+    val timeTotalS: Int? = null,
+    val torque: Double? = null
 )
+
+/** Column field type abstraction for raw sample table streaming without exposing `Cursor` (`§2.5`). */
+enum class RawSampleValueType {
+    NULL,
+    INTEGER,
+    DOUBLE,
+    STRING
+}
+
+/** Cursor-free read-only row view for dynamic-column raw sample exports without leaking `Cursor` (`§2.5`). */
+interface RawSampleRowView {
+    fun isNull(columnIndex: Int): Boolean
+    fun getType(columnIndex: Int): RawSampleValueType
+    fun getDouble(columnIndex: Int): Double
+    fun getInt(columnIndex: Int): Int
+    fun getLong(columnIndex: Int): Long
+    fun getString(columnIndex: Int): String?
+}
+
+/** Lazy forward iterator over [RawSampleRowView] entries backed by an open database cursor. */
+fun interface RawSampleRowIterator {
+    /** Invokes [consumer] for each row while it returns `true`; aborts early when `false` is returned. */
+    fun forEach(consumer: (RawSampleRowView) -> Boolean)
+}
+
+/** Functional callback invoked once with ordered table column names and a lazy row iterator. */
+fun interface RawSampleTableConsumer {
+    fun accept(columnNames: List<String>, rows: RawSampleRowIterator)
+}
 
 /** Decoded shared telemetry row extracted symmetrically from a sample cursor (`REQ-DAT-057.3`). */
 data class WorkoutPathTelemetryRowDto(
@@ -420,20 +451,56 @@ class WorkoutSamplesRepositoryDao(
     }
 
     /** Streams every sample row of [fileBaseName] into [consumer] using a single forward-only cursor. */
-    @Suppress("TooGenericExceptionCaught")
     fun streamSampleRows(fileBaseName: String, consumer: (WorkoutSampleRawRow) -> Unit) {
+        streamSampleRowsWhile(fileBaseName) { row ->
+            consumer(row)
+            true
+        }
+    }
+
+    /**
+     * Streams sample rows of [fileBaseName] while [consumer] returns `true`, breaking out of the
+     * cursor scan immediately when `false` is returned.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    fun streamSampleRowsWhile(fileBaseName: String, consumer: (WorkoutSampleRawRow) -> Boolean) {
         val tableName = WorkoutSamplesDatabaseManager.getTableName(fileBaseName)
         try {
             val cursor: Cursor? = samplesManager.database.query(tableName, null, null, null, null, null, null)
             cursor?.use { c ->
                 val cols = SampleExportColumnIndices.from(c)
-                while (c.moveToNext()) {
-                    consumer(cols.readRow(c))
+                while (c.moveToNext() && consumer(cols.readRow(c))) {
+                    // Continue streaming while consumer returns true.
                 }
             }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
-            Log.w(TAG, "streamSampleRows failed for $fileBaseName", e)
+            Log.w(TAG, "streamSampleRowsWhile failed for $fileBaseName", e)
+            throw e
+        }
+    }
+
+    /**
+     * Streams arbitrary dynamic sample columns of [fileBaseName] behind a cursor-free [RawSampleRowView]
+     * (`CSVFileWriter`, `SensorDiagnosticBundlePackager`) (`§2.5`, `REQ-ARC-013.2`).
+     */
+    @Suppress("TooGenericExceptionCaught")
+    fun streamRawSampleTable(fileBaseName: String, consumer: RawSampleTableConsumer) {
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(fileBaseName)
+        try {
+            val cursor: Cursor? = samplesManager.database.query(tableName, null, null, null, null, null, null)
+            cursor?.use { c ->
+                val columns = c.columnNames?.toList() ?: emptyList()
+                val rowView = CursorRawSampleRowView(c)
+                consumer.accept(columns) { rowConsumer ->
+                    while (c.moveToNext()) {
+                        if (!rowConsumer(rowView)) break
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "streamRawSampleTable failed for $fileBaseName", e)
             throw e
         }
     }
@@ -813,6 +880,9 @@ class WorkoutSamplesRepositoryDao(
     companion object {
         private const val TAG = "WorkoutSamplesRepoDao"
 
+        fun isMetadataColumn(columnName: String?): Boolean =
+            WorkoutSamplesDbHelper.C_ID == columnName || WorkoutSamplesDbHelper.TIME == columnName
+
         /** Returns the canonical shared telemetry columns projected for `PathPoint` loading. */
         fun commonTelemetryColumns(): List<String> = listOf(
             SensorType.ALTITUDE.name,
@@ -952,7 +1022,9 @@ private data class SampleExportColumnIndices(
     val gctIdx: Int,
     val gctbIdx: Int,
     val stepIdx: Int,
-    val vrIdx: Int
+    val vrIdx: Int,
+    val timeTotalIdx: Int,
+    val torqueIdx: Int
 ) {
     fun readRow(cursor: Cursor): WorkoutSampleRawRow {
         val rawLap = cursor.safeOptInt(lapIdx) ?: 1
@@ -984,7 +1056,9 @@ private data class SampleExportColumnIndices(
             groundContactTimeMs = cursor.safeOptDouble(gctIdx),
             groundContactBalancePct = cursor.safeOptDouble(gctbIdx),
             stepLengthM = cursor.safeOptDouble(stepIdx),
-            verticalRatioPct = cursor.safeOptDouble(vrIdx)
+            verticalRatioPct = cursor.safeOptDouble(vrIdx),
+            timeTotalS = cursor.safeOptInt(timeTotalIdx),
+            torque = cursor.safeOptDouble(torqueIdx)
         )
     }
 
@@ -1017,9 +1091,25 @@ private data class SampleExportColumnIndices(
             gctIdx = cursor.getColumnIndex(SensorType.GROUND_CONTACT_TIME.name),
             gctbIdx = cursor.getColumnIndex(SensorType.GROUND_CONTACT_BALANCE.name),
             stepIdx = cursor.getColumnIndex(SensorType.STEP_LENGTH.name),
-            vrIdx = cursor.getColumnIndex(SensorType.VERTICAL_RATIO.name)
+            vrIdx = cursor.getColumnIndex(SensorType.VERTICAL_RATIO.name),
+            timeTotalIdx = cursor.getColumnIndex(SensorType.TIME_TOTAL.name),
+            torqueIdx = cursor.getColumnIndex(SensorType.TORQUE.name)
         )
     }
+}
+
+private class CursorRawSampleRowView(private val cursor: Cursor) : RawSampleRowView {
+    override fun isNull(columnIndex: Int): Boolean = cursor.isNull(columnIndex)
+    override fun getType(columnIndex: Int): RawSampleValueType = when (cursor.getType(columnIndex)) {
+        Cursor.FIELD_TYPE_NULL -> RawSampleValueType.NULL
+        Cursor.FIELD_TYPE_INTEGER -> RawSampleValueType.INTEGER
+        Cursor.FIELD_TYPE_FLOAT -> RawSampleValueType.DOUBLE
+        else -> RawSampleValueType.STRING
+    }
+    override fun getDouble(columnIndex: Int): Double = cursor.getDouble(columnIndex)
+    override fun getInt(columnIndex: Int): Int = cursor.getInt(columnIndex)
+    override fun getLong(columnIndex: Int): Long = cursor.getLong(columnIndex)
+    override fun getString(columnIndex: Int): String? = cursor.getString(columnIndex)
 }
 
 private fun Cursor.optInt(idx: Int): Int? =

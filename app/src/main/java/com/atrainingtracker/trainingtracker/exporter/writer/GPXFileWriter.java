@@ -19,17 +19,14 @@
 package com.atrainingtracker.trainingtracker.exporter.writer;
 
 import android.content.Context;
-import android.database.Cursor;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
 
-import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.banalservice.helpers.HavePressureSensor;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
-import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager;
-import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper;
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo;
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -62,7 +59,9 @@ public class GPXFileWriter extends BaseFileWriter {
             LocalDateTime ldt = LocalDateTime.parse(dbTime, DB_TIME_FORMATTER);
             return ldt.atOffset(ZoneOffset.UTC).format(XML_TIME_FORMATTER);
         } catch (DateTimeParseException e) {
-            throw new ParseException("Unparseable date: " + dbTime, 0);
+            ParseException parseEx = new ParseException("Unparseable date: " + dbTime, 0);
+            parseEx.initCause(e);
+            throw parseEx;
         }
     }
 
@@ -97,49 +96,43 @@ public class GPXFileWriter extends BaseFileWriter {
                 bufferedWriter.write("  <desc>" + TCXFileWriter.escapeXml(trimmedDescription) + "</desc>\n");
             }
 
-            WorkoutSamplesDatabaseManager databaseManager = WorkoutSamplesDatabaseManager.getInstance(mContext);
             final boolean[] isSegmentOpenHolder = new boolean[]{false};
             final ParseException[] parseErrorHolder = new ParseException[1];
-            databaseManager.<Void, IOException>queryAllSamples(exportInfo.getFileBaseName(), cursor -> {
-                boolean isSegmentOpen = isSegmentOpenHolder[0];
+            final IOException[] ioErrorHolder = new IOException[1];
+            final double[] prevGeo = new double[]{0.0, 0.0};
+            final long[] prevLineLapHolder = new long[]{-1L};
+            WorkoutRepository.getInstance(mContext).streamSamplesWhile(exportInfo.getFileBaseName(), sample -> {
+                if (isCancelled()) {
+                    throw new CancellationException("GPX export cancelled at start of loop iteration");
+                }
+                if (parseErrorHolder[0] != null || ioErrorHolder[0] != null) {
+                    return false;
+                }
 
-                double altitude;
-                double latitude = 0.0;
-                double longitude = 0.0;
-                double latitudeOld;
-                double longitudeOld;
-
-                long prevLineLap = -1;
-
-                while (cursor != null && cursor.moveToNext()) {
-                    if (isCancelled()) {
-                        throw new CancellationException("GPX export cancelled at start of loop iteration");
-                    }
-
-                    int lap = cursor.getInt(cursor.getColumnIndexOrThrow(SensorType.LAP_NR.name()));
-                    if (prevLineLap != lap) { // new lap
-                        if (isSegmentOpen) { // finish previous lap segment
+                int lap = sample.getLapNr();
+                try {
+                    if (prevLineLapHolder[0] != lap) {
+                        if (isSegmentOpenHolder[0]) {
                             bufferedWriter.write("  </trkseg>\n");
                         }
                         bufferedWriter.write("  <trkseg>\n");
-                        isSegmentOpen = true;
+                        isSegmentOpenHolder[0] = true;
                     }
-                    prevLineLap = lap;
+                    prevLineLapHolder[0] = lap;
 
-                    // TODO: extensions with atemp, hr, cadence, distance, hr, temp as described on http://strava.github.io/api/v3/uploads/
-                    if (haveGeo && dataValid(cursor, SensorType.LATITUDE.name()) && dataValid(cursor, SensorType.LONGITUDE.name())) {
-                        latitudeOld = latitude;
-                        longitudeOld = longitude;
-                        latitude = cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.LATITUDE.name()));
-                        longitude = cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.LONGITUDE.name()));
+                    if (haveGeo && sample.getLatitude() != null && sample.getLongitude() != null) {
+                        double latitude = sample.getLatitude();
+                        double longitude = sample.getLongitude();
 
-                        if (WRITE_ONLY_ON_NEW_GEO_DATA && latitude == latitudeOld && longitude == longitudeOld) {
+                        if (WRITE_ONLY_ON_NEW_GEO_DATA && latitude == prevGeo[0] && longitude == prevGeo[1]) {
                             // do nothing
                         } else {
+                            prevGeo[0] = latitude;
+                            prevGeo[1] = longitude;
                             bufferedWriter.write("   <trkpt lat=\"" + latitude + "\" lon=\"" + longitude + "\">\n");
 
-                            if (haveAltitude && dataValid(cursor, SensorType.ALTITUDE.name())) {
-                                altitude = cursor.getDouble(cursor.getColumnIndexOrThrow(SensorType.ALTITUDE.name()));
+                            if (haveAltitude && sample.getAltitude() != null) {
+                                double altitude = sample.getAltitude();
                                 if (altitude >= -500.0 && altitude <= 9000.0) {
                                     bufferedWriter.write("    <ele>" + altitude + "</ele>\n");
                                 }
@@ -147,25 +140,29 @@ public class GPXFileWriter extends BaseFileWriter {
 
                             String xmlTime;
                             try {
-                                xmlTime = dbTime2XMLTime(cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.TIME)));
+                                xmlTime = dbTime2XMLTime(sample.getTime() != null ? sample.getTime() : "");
                             } catch (ParseException e) {
                                 parseErrorHolder[0] = e;
-                                isSegmentOpenHolder[0] = isSegmentOpen;
-                                return null;
+                                return false;
                             }
                             bufferedWriter.write("    <time>" + xmlTime + "</time>\n");
 
                             bufferedWriter.write("   </trkpt>\n");
                         }
                     }
-
-                    if (isCancelled()) {
-                        throw new CancellationException("GPX export cancelled post-I/O");
-                    }
+                } catch (IOException e) {
+                    ioErrorHolder[0] = e;
+                    return false;
                 }
-                isSegmentOpenHolder[0] = isSegmentOpen;
-                return null;
+
+                if (isCancelled()) {
+                    throw new CancellationException("GPX export cancelled post-I/O");
+                }
+                return true;
             });
+            if (ioErrorHolder[0] != null) {
+                throw ioErrorHolder[0];
+            }
             if (parseErrorHolder[0] != null) {
                 throw parseErrorHolder[0];
             }

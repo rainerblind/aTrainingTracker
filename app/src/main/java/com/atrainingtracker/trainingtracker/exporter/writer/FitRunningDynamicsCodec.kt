@@ -22,7 +22,7 @@ import android.content.ContentValues
 import com.atrainingtracker.banalservice.sensor.RunningDynamicsMath
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.LapRunningDynamics
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSampleRecord
+import com.atrainingtracker.trainingtracker.repositories.WorkoutSampleRecord
 import com.garmin.fit.LapMesg
 import com.garmin.fit.RecordMesg
 import com.garmin.fit.SessionMesg
