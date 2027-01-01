@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.11  
+**Version**: 1.0.13  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 6
+**Total Tests**: 7
 
 ---
 
@@ -128,6 +128,26 @@
 
 ---
 
+### TST-ARC-014: **`repositories/` Pure-JVM Behavioral Test Remediation, Leak/Reflection Elimination & Kover Floor Verification Suite (`ATT-11040`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-ARC-014` (`REQ-ARC-014.1`, `REQ-ARC-014.2`, `REQ-ARC-014.3`, `REQ-ARC-014.4`)
+- **Component**: `BANALServiceRepositoryTest.kt`, `RaceResultsStoreJvmTest.kt`, `SportTypesRepositoryTest.kt`, `WorkoutDeletionCoordinatorTest.kt`, `WorkoutSensorMergeRepositoryJvmTest.kt`, `MultisportLapSamplesRepositoryHelperTest.kt`, `KnownLocationsRepositoryTest.kt`, `BANALServiceRepositoryHotpathTest.kt`, `tools/test_generate_test_evidence.py`
+- **Jira**: `ATT-11040`
+- **Test Description**:
+  1. *§5.4 Source-Grep Replacement Verification (`TST-ARC-014.1`, `BANALServiceRepositoryTest.kt`, `SourceTextReadingAuditContractTest.kt`)*:
+     • Verify `BANALServiceRepositoryTest` executes genuine pure-JVM behavioral unit tests covering `clearBreadcrumbs()`, `trackingModeReceiver` `READY` clearing, `forceUnbindFromBANALService()`, `setUserSelectedSportType()` (`TST-MAP-047`), and `checkAndTriggerRehydration()` / `rehydrateActiveWorkoutTelemetry()` / `LiveSparklineRegistry` backfill (`TST-TRK-049.1/2`, `TST-TRK-080.1/2/4`, `@Tst("TST-ARC-014.1")`), with zero `File.readText()` calls and `BANALServiceRepositoryTest.kt` removed from `app/source-reading-baseline.txt` and `app/tst-annotation-baseline.txt`.
+  2. *Pure-JVM Behavioral Coverage for 5 Repositories (`TST-ARC-014.2`, `RaceResultsStoreJvmTest.kt`, `SportTypesRepositoryTest.kt`, `WorkoutDeletionCoordinatorTest.kt`, `WorkoutSensorMergeRepositoryJvmTest.kt`, `MultisportLapSamplesRepositoryHelperTest.kt`)*:
+     • Verify dedicated pure-JVM behavioral tests execute query, upsert/delete, exception-handling, transaction, null-island/non-finite guard, and domain-mapping branches across all 5 target repositories (`@Tst("TST-ARC-014.2")`).
+  3. *Leak, `Thread.sleep` & Reflection Hygiene Verification (`TST-ARC-014.3`, `KnownLocationsRepositoryTest.kt`, `BANALServiceRepositoryHotpathTest.kt`, `BANALServiceRepository*Test.kt`, `TrackingViewsRepositoryTest.kt`, `WorkoutPauseRepositoryTest.kt`)*:
+     • Verify `KnownLocationsRepositoryTest` wraps `ioExec` allocation in immediate `try/finally` close guards, `BANALServiceRepositoryHotpathTest` executes zero `Thread.sleep` calls (`@Tst("TST-ARC-014.3")`), and private-state reflection in `repositories/` tests is replaced with `@VisibleForTesting internal` seams and `TrainingApplication.setTrackingModeForTesting(...)` / `mockkStatic`.
+  4. *Kover `critical_packages` Floor Verification (`TST-ARC-014.4`, `tools/test_generate_test_evidence.py`)*:
+     • Verify `tools/test_generate_test_evidence.py` validates `CRITICAL_SUBSYSTEMS["repositories"]` (`com.atrainingtracker.trainingtracker.repositories`, `line_floor=65.0`, `branch_floor=50.0`) passing and failing cleanly across XML fixtures.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -144,3 +164,5 @@
 | `1.0.9` | 2026-12-31 | Lane 2 Author (`ATT-10221`, `--as agent1`) | `ATT-10221` | Promoted `TST-ARC-012` (`TST-ARC-012.1`–`.4`, symmetric with `REQ-ARC-012` `v1.0.178`) to `[Verified]` after targeted unit/contract tests PASS (`AppCoreArchitectureHardeningTest`, `ArchitectureConformanceContractTest`, `DeadCodeEliminationContractTest`, `DataStoreHotPathContractTest`, `MainActivityWithNavigationInteropTest`, `MainActivityBatteryAlertLifecycleTest`, `MainActivityLifecycleTest`, `ShareUtilsTest`, `PhotoTrackOverlayComposerTest`, `TrainingApplicationStravaSyncTest`, `settings/*`, `audio/*`, `EditDeviceDialogRadarLightTest`), `:app:detekt` PASS (`4,989 -> 4,613`, `-376`), PMD slice violations = `0` (`50 -> 47`, `-3`), `9/9` `test_check_static_analysis_baselines.py` PASS, live `emulator-5554` cold-launch smoke (`0` crashes, `01_emulator_smoke.png` `720x1600`, `110 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10221/`. |
 | `1.0.10` | 2026-12-31 | Lane 2 Author (`ATT-10207`, `--as agent1`) | `ATT-10207` | Added `[Planned]` `TST-ARC-013` (`TST-ARC-013.1`–`.3`, symmetric with `REQ-ARC-013` in `req_process_stability_part3.md` `v1.0.182`) verifying zero upward `ui.*` imports across 6 `migration/` engine/DTO files, `§2.5` DB encapsulation across 4 importers/helpers (`11 -> 9` `.getDatabase()` baseline), and removal of 7 dead BackupRestore/ImportEngine island APIs. |
 | `1.0.11` | 2026-12-31 | Lane 2 Author (`ATT-10207`, `--as agent1`) | `ATT-10207` | Promoted `TST-ARC-013` (`TST-ARC-013.1`–`.3`, symmetric with `REQ-ARC-013` `v1.0.183`) to `[Verified]` after `549/549` targeted migration/database/conformance unit tests PASS (`ArchitectureConformanceContractTest`, `RepositoryEngineCleanlinessContractTest`, `BackupMigrationCycleTest`, `BackupImportSecurityTest`, `WorkoutImportAtomicityTest`, `WorkoutImportCollisionTest`, `ExistingWorkoutsSnapshotTest`, `StravaBulkExportImporter*Test`, `MigrationEnginePostRestorePrefsPreservationTest`), `PioneerSourceEntitlementAndroidTest` `2/2` PASS on `emulator-5554`, live `ImportBackupTabsScreen` smoke (`0` crashes, `ATT-10207_emulator_import_backup.png` `108 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10207/`. |
+| `1.0.12` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Added `[Planned]` `TST-ARC-014` (`TST-ARC-014.1`–`.4`, symmetric with `REQ-ARC-014` in `req_process_stability_part3.md` `v1.0.184`) covering `BANALServiceRepositoryTest` behavioral rewrite, pure-JVM suites for 5 `repositories/` stores/coordinators, `ioExec`/`Thread.sleep`/reflection cleanup, and `repositories` Kover `critical_packages` verification. |
+| `1.0.13` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Promoted `TST-ARC-014` (`TST-ARC-014.1`–`.4`, symmetric with `REQ-ARC-014` `v1.0.185`) to `[Verified]` after `326/326` targeted `:app:testDebugUnitTest` tests PASS (`38` suites, `0` skipped), `33/33` `tools/test_generate_test_evidence.py` tests PASS (`@tst("TST-ARC-014.4")`), zero `getDeclaredField`/`getDeclaredMethod`/`isAccessible`/`Thread.sleep` code hits in `repositories/` tests, and `BANALServiceRepository.kt` `950 <= 950` LoC. |

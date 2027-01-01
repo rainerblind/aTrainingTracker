@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.183  
+**Version**: 1.0.185  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 86
+**Total Requirements**: 87
 **Total Requirements**: 52
 
 ---
@@ -2338,6 +2338,32 @@
 
 ---
 
+### REQ-ARC-014: `repositories/` Pure-JVM Behavioral Test Remediation, Leak/Reflection Elimination & Kover Floor (`ATT-11040`) [Verified]
+- **Target Release**: `V5.0.1`
+- **Tests**: `TST-ARC-014`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `FilteredSensorData.kt`, `BANALServiceRepository.kt`, `TrackingViewsRepository.kt`, `WorkoutPauseRepository.kt`, `tools/generate_test_evidence.py`
+- **Localization Parity**: `N/A - Test-suite, @VisibleForTesting seam & Kover config ticket with zero UI string changes`
+- **Rationale**: Dual-vendor `repositories/` review (`ATT-10092` *G-10*/*G-11*) identified `8/8` `File.readText()` source-grep methods in `BANALServiceRepositoryTest.kt` (`§5.4` violation), missing pure-JVM behavioral tests for 5 stores/coordinators, an exception-unsafe `ioExec` allocation in `KnownLocationsRepositoryTest.kt`, `Thread.sleep(2)` in `BANALServiceRepositoryHotpathTest.kt`, 40+ private-reflection sites across `repositories/` tests, and missing `repositories` Kover `critical_packages` enforcement.
+- **Description**: Remediate `repositories/` test validity, deterministic execution, encapsulation hygiene, and Kover floor governance (`Slice 2 of 2`, following `ATT-10145`).
+  1. *§5.4 Source-Grep Replacement (`REQ-ARC-014.1`, `BANALServiceRepositoryTest.kt`, `app/source-reading-baseline.txt`, `app/tst-annotation-baseline.txt`)*: `BANALServiceRepositoryTest.kt` SHALL execute genuine pure-JVM behavioral unit tests with zero `File.readText()` calls while preserving traceability for `TST-TRK-049.1`, `TST-TRK-049.2`, `TST-TRK-080.1`, `TST-TRK-080.2`, `TST-TRK-080.4`, and `TST-MAP-047`, removing the file from `app/source-reading-baseline.txt` and `app/tst-annotation-baseline.txt`.
+  2. *Pure-JVM Behavioral Coverage for 5 Repositories (`REQ-ARC-014.2`, `RaceResultsStoreJvmTest.kt`, `SportTypesRepositoryTest.kt`, `WorkoutDeletionCoordinatorTest.kt`, `WorkoutSensorMergeRepositoryJvmTest.kt`, `MultisportLapSamplesRepositoryHelperTest.kt`)*: `RaceResultsStore`, `SportTypesRepository`, `WorkoutDeletionCoordinator`, `WorkoutSensorMergeRepository`, and `MultisportLapSamplesRepositoryHelper` SHALL each have dedicated pure-JVM behavioral unit tests exercising production query, mutation, guard, and error-propagation branches without coverage-padding.
+  3. *Leak, `Thread.sleep` & Reflection Hygiene (`REQ-ARC-014.3`, `KnownLocationsRepositoryTest.kt`, `BANALServiceRepositoryHotpathTest.kt`, `BANALServiceRepository.kt`, `TrackingViewsRepository.kt`, `WorkoutPauseRepository.kt`)*: `repositories/` test hygiene SHALL enforce immediate `try/finally` disposal of per-test `ioExec` dispatchers in `KnownLocationsRepositoryTest`, zero `Thread.sleep(...)` calls in `BANALServiceRepositoryHotpathTest`, and `@VisibleForTesting internal` seams or `TrainingApplication.setTrackingModeForTesting(...)` / `mockkStatic` in place of private-state `getDeclaredField`/`getDeclaredMethod` reflection.
+  4. *Kover `critical_packages` Registration (`REQ-ARC-014.4`, `tools/generate_test_evidence.py`, `tools/test_generate_test_evidence.py`)*: `tools/generate_test_evidence.py` (`CRITICAL_SUBSYSTEMS`) SHALL register `repositories` (`com.atrainingtracker.trainingtracker.repositories`) with a `65.0%` line floor and `50.0%` branch floor, verified by `tools/test_generate_test_evidence.py`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-ARC-014` closing `G-10`/`G-11` test and Kover gaps deferred from `ATT-10145` (`REQ-ARC-011`) and complementing `REQ-PRO-049`, `REQ-PRO-100.3`, and `REQ-PRO-175`.
+  2. *Historical Origin & Commit Trace*: `ATT-10092` (`2026-12-05` / `2026-12-28` dual-vendor `repositories/` review), `ATT-10145` (`REQ-ARC-011`), `ATT-10140` (`database` Kover floor).
+  3. *Root Reason for Existing Formulation*: `BANALServiceRepositoryTest` predated `REQ-PRO-049` (`§5.4`); subsequent tests used private reflection on `_serviceBinder` / `configUpdateTrigger` rather than `@VisibleForTesting internal` seams.
+  4. *Preservation of Core Invariants*: All 6 existing `@Tst` IDs (`TST-TRK-049.1/2`, `TST-TRK-080.1/2/4`, `TST-MAP-047`) remain verified; `TrackingViewsRepositoryTest` structural `none { ... }` encapsulation checks and `BANALServiceRepositoryMultiWheelTpmsTest` field-existence checks remain intact; zero `TrainingApplication.java` edits.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `app/src/test/.../repositories/`, *When* `SourceTextReadingAuditContractTest`, `StaticTestHygieneContractTest`, and targeted `repositories.*` unit tests run, *Then* `BANALServiceRepositoryTest` has zero `File.readText()` calls, all 5 stores/coordinators have passing pure-JVM behavioral tests, zero `Thread.sleep` or unguarded `ioExec` leaks exist, and private-state reflection is replaced by `@VisibleForTesting` seams.
+  • *Given* `tools/generate_test_evidence.py`, *When* `parse_kover_xml_report()` parses a report containing `com/atrainingtracker/trainingtracker/repositories`, *Then* `critical_packages["repositories"]` enforces `line_floor=65.0` and `branch_floor=50.0`.
+- **Invariants**: Zero `TrainingApplication.java` edits; zero `values*/strings*.xml` edits; zero tautological/coverage-padding assertions (`Rule 3.5`).
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -2539,3 +2565,5 @@
 | `1.0.181` | 2026-12-31 | Lane 2 Author (`ATT-10221`, `--as agent1`) | `ATT-10221` | Promoted `REQ-ARC-012` (`REQ-ARC-012.1`–`.4`, symmetric with `TST-ARC-012` `v1.0.6`) to `[Verified]` after targeted Android unit/contract suites PASS (`AppCoreArchitectureHardeningTest`, `ArchitectureConformanceContractTest`, `DeadCodeEliminationContractTest`, `DataStoreHotPathContractTest`, `MainActivityWithNavigationInteropTest`, `MainActivityBatteryAlertLifecycleTest`, `MainActivityLifecycleTest`, `ShareUtilsTest`, `PhotoTrackOverlayComposerTest`, `TrainingApplicationStravaSyncTest`, `settings/*`, `audio/*`, `EditDeviceDialogRadarLightTest`), `:app:detekt` PASS (`4,989 -> 4,613`, `-376`), PMD slice violations = `0` (`50 -> 47`, `-3`), `9/9` `test_check_static_analysis_baselines.py` PASS, live `emulator-5554` cold-launch smoke (`0` crashes, inspected `01_emulator_smoke.png` `720x1600`, `110 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10221/`. |
 | `1.0.182` | 2026-12-31 | Lane 2 Author (`ATT-10207`, `--as agent1`) | `ATT-10207` | Added `[Planned]` `REQ-ARC-013` (`REQ-ARC-013.1`–`.3`, symmetric with `TST-ARC-013` in `tst_process_stability_part3.md` `v1.0.10`) for eliminating upward `ui.*` imports across 6 `migration/` engine/DTO files, encapsulating 4 `*DatabaseManager`/`SQLiteDatabase` `§2.5` bypasses (`11 -> 9` `.getDatabase()` baseline), and removing 7 dead BackupRestore/ImportEngine island APIs (`§1.12`). |
 | `1.0.183` | 2026-12-31 | Lane 2 Author (`ATT-10207`, `--as agent1`) | `ATT-10207` | Promoted `REQ-ARC-013` (`REQ-ARC-013.1`–`.3`, symmetric with `TST-ARC-013` `v1.0.11`) to `[Verified]` after `549/549` targeted migration/database/conformance unit tests PASS (`@Tst("TST-ARC-013.1"`–`.3")`), `PioneerSourceEntitlementAndroidTest` `2/2` PASS on `emulator-5554` (`Pixel_8_Android_15`), live `ImportBackupTabsScreen` emulator smoke (`0` crashes, inspected `ATT-10207_emulator_import_backup.png` `720x1600`, `108 KB`), `check_static_analysis_baselines.py --require-pmd` PASS (`detekt=4613`, `lint=128`, `pmd=47`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10207/`. |
+| `1.0.184` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Added `[Planned]` `REQ-ARC-014` (`REQ-ARC-014.1`–`.4`, symmetric with `TST-ARC-014` in `tst_process_stability_part3.md` `v1.0.12`) for `BANALServiceRepositoryTest` `§5.4` behavioral rewrite, pure-JVM coverage of 5 `repositories/` stores/coordinators, `KnownLocationsRepositoryTest`/`BANALServiceRepositoryHotpathTest` leak & `Thread.sleep` fixes, private-reflection reduction via `@VisibleForTesting` seams, and `repositories` Kover `critical_packages` registration. |
+| `1.0.185` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Promoted `REQ-ARC-014` (`REQ-ARC-014.1`–`.4`, symmetric with `TST-ARC-014` in `tst_process_stability_part3.md` `v1.0.13`) to `[Verified]` after `326/326` targeted `repositories.*` + contract unit tests PASS (`0` failures/skips across `38` suites), `33/33` `tools/test_generate_test_evidence.py` Python tests PASS, `0` code hits for `getDeclaredField`/`getDeclaredMethod`/`isAccessible`/`Thread.sleep` in `repositories/` tests, `BANALServiceRepository.kt` `950 <= 950` LoC, `app/source-reading-baseline.txt` (`-1`) & `app/tst-annotation-baseline.txt` (`-2`) ratcheted down, and `auto_gate.py --write-bundle`. |

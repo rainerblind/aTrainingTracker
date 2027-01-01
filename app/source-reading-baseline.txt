@@ -10,7 +10,6 @@ com/atrainingtracker/trainingtracker/exporter/LegacyHttpClientPurgeContractTest.
 com/atrainingtracker/trainingtracker/helpers/ShareUtilsTest.kt
 com/atrainingtracker/trainingtracker/helpers/SpeedConversionContractTest.kt
 com/atrainingtracker/trainingtracker/localization/HardcodedStringsAndUnitsContractTest.kt
-com/atrainingtracker/trainingtracker/repositories/BANALServiceRepositoryTest.kt
 com/atrainingtracker/trainingtracker/settings/DataStoreHotPathContractTest.kt
 com/atrainingtracker/trainingtracker/settings/TuningPreferencesDataStoreAutoPauseTest.kt
 com/atrainingtracker/trainingtracker/ui/branding/AppIconAdaptiveContractTest.kt

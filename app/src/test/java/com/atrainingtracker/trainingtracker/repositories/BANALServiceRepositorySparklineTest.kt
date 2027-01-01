@@ -206,10 +206,7 @@ class BANALServiceRepositorySparklineTest {
         buffer.addSample(150f)
         assertEquals(1, repository.getSparklineSamples(fieldId).size)
 
-        val receiverField = BANALServiceRepository::class.java.getDeclaredField("resetAccumulatorsReceiver")
-        receiverField.isAccessible = true
-        val receiver = receiverField.get(repository) as BroadcastReceiver
-        receiver.onReceive(mockContext, Intent(BANALService.RESET_ACCUMULATORS_INTENT))
+        repository.resetAccumulatorsReceiver.onReceive(mockContext, Intent(BANALService.RESET_ACCUMULATORS_INTENT))
 
         assertEquals("RESET_ACCUMULATORS_INTENT must clear sparkline buffers", 0, repository.getSparklineSamples(fieldId).size)
     }
@@ -232,12 +229,9 @@ class BANALServiceRepositorySparklineTest {
         every { TrainingApplication.wasAutoPaused() } returns false
         every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
 
-        val receiverField = BANALServiceRepository::class.java.getDeclaredField("trackingModeReceiver")
-        receiverField.isAccessible = true
-        val receiver = receiverField.get(repository) as BroadcastReceiver
         val mockIntent = mockk<Intent>(relaxed = true)
         every { mockIntent.getBooleanExtra(any(), any()) } returns false
-        receiver.onReceive(mockContext, mockIntent)
+        repository.trackingModeReceiver.onReceive(mockContext, mockIntent)
 
         assertEquals("Transition READY -> TRACKING must clear sparkline buffers", 0, repository.getSparklineSamples(fieldId).size)
     }

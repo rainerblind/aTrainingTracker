@@ -128,45 +128,21 @@ class BANALServiceRepositoryResilienceTest {
         unmockkAll()
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun binderFlow(repo: BANALServiceRepository): MutableStateFlow<BANALService.BANALServiceComm?> {
-        val f = BANALServiceRepository::class.java.getDeclaredField("_serviceBinder")
-        f.isAccessible = true
-        return f.get(repo) as MutableStateFlow<BANALService.BANALServiceComm?>
-    }
+    private fun binderFlow(repo: BANALServiceRepository): MutableStateFlow<BANALService.BANALServiceComm?> =
+        repo._serviceBinder
 
-    @Suppress("UNCHECKED_CAST")
-    private fun pendingFiltersMap(repo: BANALServiceRepository): ConcurrentHashMap<String, FilterData> {
-        val f = BANALServiceRepository::class.java.getDeclaredField("pendingFilters")
-        f.isAccessible = true
-        return f.get(repo) as ConcurrentHashMap<String, FilterData>
-    }
+    private fun pendingFiltersMap(repo: BANALServiceRepository): ConcurrentHashMap<String, FilterData> =
+        repo.pendingFilters
 
-    @Suppress("UNCHECKED_CAST")
-    private fun currentTrackFlow(repo: BANALServiceRepository): MutableStateFlow<List<LatLng>> {
-        val f = BANALServiceRepository::class.java.getDeclaredField("_currentTrack")
-        f.isAccessible = true
-        return f.get(repo) as MutableStateFlow<List<LatLng>>
-    }
+    private fun currentTrackFlow(repo: BANALServiceRepository): MutableStateFlow<List<LatLng>> =
+        repo._currentTrack
 
-    @Suppress("UNCHECKED_CAST")
-    private fun currentPathPointsFlow(repo: BANALServiceRepository): MutableStateFlow<List<PathPoint>> {
-        val f = BANALServiceRepository::class.java.getDeclaredField("_currentPathPoints")
-        f.isAccessible = true
-        return f.get(repo) as MutableStateFlow<List<PathPoint>>
-    }
+    private fun currentPathPointsFlow(repo: BANALServiceRepository): MutableStateFlow<List<PathPoint>> =
+        repo._currentPathPoints
 
-    private fun bindRefCount(repo: BANALServiceRepository): Int {
-        val f = BANALServiceRepository::class.java.getDeclaredField("bindReferenceCount")
-        f.isAccessible = true
-        return f.getInt(repo)
-    }
+    private fun bindRefCount(repo: BANALServiceRepository): Int = repo.bindReferenceCount
 
-    private fun isBindingFlag(repo: BANALServiceRepository): Boolean {
-        val f = BANALServiceRepository::class.java.getDeclaredField("isBinding")
-        f.isAccessible = true
-        return f.getBoolean(repo)
-    }
+    private fun isBindingFlag(repo: BANALServiceRepository): Boolean = repo.isBinding
 
     private fun cachedActiveWheelPositions(repo: BANALServiceRepository): Map<Long, WheelPosition> =
         repo.wheelPositionCache.cachedActiveWheelPositions
@@ -174,25 +150,15 @@ class BANALServiceRepositoryResilienceTest {
     private fun activeEquipmentIdField(repo: BANALServiceRepository): Long? =
         repo.wheelPositionCache.activeEquipmentId
 
-    @Suppress("UNCHECKED_CAST")
-    private fun backgroundIoJobsSet(repo: BANALServiceRepository): Set<Job> {
-        val f = BANALServiceRepository::class.java.getDeclaredField("backgroundIoJobs")
-        f.isAccessible = true
-        return (f.get(repo) as MutableSet<Job>).toSet()
-    }
+    private fun backgroundIoJobsSet(repo: BANALServiceRepository): Set<Job> =
+        repo.backgroundIoJobs.toSet()
 
     private fun invokeRefreshActiveSportTypeId(
         repo: BANALServiceRepository,
         binder: BANALService.BANALServiceComm,
         force: Boolean
     ) {
-        val m = BANALServiceRepository::class.java.getDeclaredMethod(
-            "refreshActiveSportTypeId",
-            BANALService.BANALServiceComm::class.java,
-            Boolean::class.javaPrimitiveType
-        )
-        m.isAccessible = true
-        m.invoke(repo, binder, force)
+        repo.refreshActiveSportTypeId(binder, force)
     }
 
     // -------------------------------------------------------------------------
@@ -677,11 +643,7 @@ class BANALServiceRepositoryResilienceTest {
 
         val repo = BANALServiceRepository.getInstance(mockContext)
         val binder = mockk<BANALService.BANALServiceComm>(relaxed = true)
-        val binderField = BANALServiceRepository::class.java.getDeclaredField("_serviceBinder").apply {
-            isAccessible = true
-        }
-        @Suppress("UNCHECKED_CAST")
-        (binderField.get(repo) as kotlinx.coroutines.flow.MutableStateFlow<BANALService.BANALServiceComm?>).value = binder
+        binderFlow(repo).value = binder
 
         // 1. Explicit detailed selection locks activeSportTypeId + explicitUserSportTypeId & calls binder
         repo.setUserSelectedSportTypeId(6L)
@@ -1042,12 +1004,8 @@ class BANALServiceRepositoryResilienceTest {
             connSlot.captured.onServiceConnected(ComponentName("pkg", "cls"), mockBinder)
 
             // Seed stale searching flows to prove synchronous reset inside releaseServiceConnectionLocked
-            val isNewField = BANALServiceRepository::class.java.getDeclaredField("_isSearchingForNewDevices").apply { isAccessible = true }
-            val devField = BANALServiceRepository::class.java.getDeclaredField("_searchingForDevice").apply { isAccessible = true }
-            @Suppress("UNCHECKED_CAST")
-            (isNewField.get(repo) as MutableStateFlow<Boolean>).value = true
-            @Suppress("UNCHECKED_CAST")
-            (devField.get(repo) as MutableStateFlow<String?>).value = "Polar H10"
+            repo._isSearchingForNewDevices.value = true
+            repo._searchingForDevice.value = "Polar H10"
 
             // App moves to background while tracking -> remains bound
             repo.onActivityStopped()
