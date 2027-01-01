@@ -1,11 +1,11 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.155  
+**Version**: 1.0.157  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 **Domain**: `tracking_cockpit_part1`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
@@ -2017,10 +2017,10 @@
   5. *`TrackerService.endWorkout()` Observed-Only `GCData` & Parity (`TST-SEN-043.5`, `TrackerServiceFinalizationTest.kt`)*:
   • Verify `endWorkout()` with active `liveSession` derives `WorkoutSummaries.GC_DATA` strictly from `liveSession.getObservedSensorTypes()` (zero `'H'` when `0` HR samples observed even if snapshot carries `"TDS-HC-AG--"`), while preserving `liveSession == null` snapshot fallback (`TST-TRK-027.3`), 9-locale `TranslationParityTest`, `ArchitectureConformanceContractTest`, and `DetailedDesignParityContractTest`.
 
-### TST-CON-077: HRM-Scoped Paired Device Search, Active-Queue Reprioritization & Non-Mutation Verification (`ATT-10470`) [Verified]
+### TST-CON-077: HRM-Scoped Paired Device Search, Active-Queue Reprioritization & Non-Mutation Verification (`ATT-10470`, `ATT-11072`) [Verified]
 - **Requirement(s)**: `REQ-CON-076` (`REQ-CON-076.1`–`REQ-CON-076.4`)
 - **Verification Method**: Unit, Integration
-- **Target Suites**: `PairedDeviceSearchQueuePlannerTest.kt`, `DeviceManagerSearchQueueTest.kt`, `DeviceManagerQuotaClampingTest.kt`, `BANALServiceLifecycleTest.kt`, `MorningHrvCheckViewModelTest.kt`, `ControlTrackingViewModelQuotaTest.kt`, `HrvRampTestViewModelTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`
+- **Target Suites**: `PairedDeviceSearchQueuePlannerTest.kt`, `DeviceManagerSearchQueueTest.kt`, `DeviceManagerQuotaClampingTest.kt`, `DeviceSearchPeriodicRetryCoordinatorTest.kt`, `BANALServiceLifecycleTest.kt`, `MorningHrvCheckViewModelTest.kt`, `ControlTrackingViewModelQuotaTest.kt`, `HrvRampTestViewModelTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`
 - **Procedure & Expected Results**:
   1. *Morning HRV Scoped Dispatch, Cold-Bind Replay & Non-Mutation (`TST-CON-077.1`, `MorningHrvCheckViewModelTest.kt`, `HrvRampTestViewModelTest.kt`, `ControlTrackingViewModelQuotaTest.kt`)*:
   • Verify `MorningHrvCheckViewModel` initialization calls `banalServiceRepository.startSearchingForPairedDevices(DeviceType.HRM)` and emits `REQUEST_START_SEARCH_FOR_PAIRED_DEVICES` carrying `BANALService.EXTRA_SEARCH_DEVICE_TYPE == DeviceType.HRM.name` without invoking `setUserSelectedSportType*` or mutating `BANALService.isUserSportLocked()`.
@@ -2032,8 +2032,9 @@
   • With an active unscoped search running on `BIKE_SPEED` (`tries = 3`) and `[BIKE_POWER, BIKE_RADAR, HRM]` queued, dispatch `startSearchForPairedDevices(DeviceType.HRM)` in `TrackingMode.READY` and assert queued never-connected bike sensors are removed from `mSearchQueue`/`mMyRemoteDevices`/`mMyRemoteDeviceTries` and shut down strictly outside locks, `BIKE_SPEED` tries clamp to `1` without mid-flight `shutDown()`, `HRM` sits at the head of `mSearchQueue`, and `deviceTries[currentlySearching]` is seeded/refreshed when `currentlySearching.deviceType == DeviceType.HRM` (closing the `registerCreatedRemoteDevice` race).
   • Repeat in `TrackingMode.TRACKING` / `PAUSED` and assert `HRM` is promoted to the head while workout bike sensors remain queued behind it with intact tries.
   • Verify active `scoped -> unscoped` widening (`mActiveSearchDeviceTypeFilter == HRM` followed by `startSearchForPairedDevices(null)`) clears `mActiveSearchDeviceTypeFilter`, instantiates and queues missing non-HRM sensors behind HRM, and refreshes `BleScanCoordinator` coverage (zero extra 30s scan-quota slot consumed when active OS scan already covers target MACs; refreshed scan when an uncovered BLE target is added).
-  4. *`BANALService` Extra Parsing, Unscoped Early-Return & Architecture/Design Parity (`TST-CON-077.4`, `BANALServiceLifecycleTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`)*:
-  • Verify `BANALService.mStartSearchForPairedDevices` routes `EXTRA_SEARCH_DEVICE_TYPE="HRM"` to `DeviceManager.startSearchForPairedDevices(DeviceType.HRM)`, while missing extra, `"ALL"`, and unrecognized strings safely resolve to `null` (unscoped full search) without throwing, and unscoped-on-unscoped (`mActiveSearchDeviceTypeFilter == null`) preserves fast-path early return.
+  4. *`BANALService` Extra Parsing, Unscoped Active-Search Queue Merge, Post-Creation Snapshot & Architecture/Design Parity (`TST-CON-077.4`, `PairedDeviceSearchQueuePlannerTest.kt`, `DeviceManagerSearchQueueTest.kt`, `BANALServiceLifecycleTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`)*:
+  • Verify `BANALService.mStartSearchForPairedDevices` routes `EXTRA_SEARCH_DEVICE_TYPE="HRM"` to `DeviceManager.startSearchForPairedDevices(DeviceType.HRM)`, while missing extra, `"ALL"`, and unrecognized strings safely resolve to `null` (unscoped full search) without throwing.
+  • Verify unscoped-on-unscoped (`mActiveSearchDeviceTypeFilter == null && currentlySearching != null`) no longer short-circuits early: pending periodic retries cancel, unqueued disconnected existing devices AND newly re-instantiated paired devices from `createPairedRemoteDevices()` (captured via post-creation snapshot + `remoteDevices.values` inspection in `planActiveWidening()`) are appended behind `currentlySearching` with full retry budget (`>= defaultSearchTries`) without interrupting `currentlySearching`'s in-flight handshake, and `BleScanCoordinator` refreshes coverage (`0` extra quota when already covered, `+1` when an uncovered BLE target is added).
   • Execute targeted regression suites plus `ArchitectureConformanceContractTest` (verifying monolith LoC ceilings) and `DetailedDesignParityContractTest` (`banal_service.md` parity; `N/A - 0 string changes`).
 
 ### TST-SEN-044: Foot Pod Auto-Calibration (Online & Post-Workout ERTS), Per-Shoe Persistence & History Chart Verification (`ATT-10477`, `ATT-10541`) [Verified]
@@ -2113,6 +2114,8 @@
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.157` | 2026-12-31 | Lane 3 Author (`ATT-11072`, `--as agent1`) | `ATT-11072` | Promoted `TST-CON-077` (`.1`–`.4`) to `[Verified]` (symmetric with `REQ-CON-076` `v1.0.183`) with `113/113` Tier-1 targeted & contract PASS across `12` suites (`PairedDeviceSearchQueuePlannerTest 3/3`, `DeviceManagerSearchQueueTest 15/15`, `DeviceManagerQuotaClampingTest 5/5`, `DeviceSearchPeriodicRetryCoordinatorTest 10/10`, `BANALServiceLifecycleTest 9/9`, `BanalServiceOffMainDbTest 12/12`, `TrainingApplicationTrackingTest 25/25`, `AntAdapterAvailabilityTrackerTest 3/3`, `ArchitectureConformanceContractTest 20/20`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`, `SystemLiveTrackingRequirementsContractTest 5/5`), live `emulator-5554` smoke (`APP_PID=5523`, `CRASH_LINES=0`), SWE.3 `banal_service.md` `v1.0.63`, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-11072/` (`N/A - 0 string changes`). |
+| `1.0.156` | 2026-12-31 | Lane 3 Author (`ATT-11072`, `--as agent1`) | `ATT-11072` | Refined `TST-CON-077` (`.4`, `[Planned]`, symmetric with `REQ-CON-076.4` `v1.0.182`): replaced obsolete unscoped-on-unscoped early-return check with verification of active queue merge for unqueued & newly re-instantiated paired devices, full retry-budget seeding without interrupting `currentlySearching`, and `0`-extra-quota `BleScanCoordinator` coalescing (`N/A - 0 string changes`). |
 | `1.0.155` | 2026-12-25 | Lane 1 Author (`ATT-10914`, `--as agent1`) | `ATT-10914` | Promoted `TST-TRK-022` (`.6`–`.7`, symmetric with `REQ-TRK-030` `v1.0.40`) to `[Verified]` (`101/101` PASS across `PostWorkoutFinalizerTest 26/26`, `WorkoutClusterEngineLearningTest 11/11`, `MilestoneAutoNamingManagerTest 6/6`, `VehicleDrivingStopTrimCoordinatorTest 10/10`, `TrackerServiceFinalizationTest 48/48`; `N/A - 0 UI string changes`). |
 | `1.0.154` | 2026-12-25 | Lane 1 Author (`ATT-10914`, `--as agent1`) | `ATT-10914` | Refined `TST-TRK-022` (`[Planned]`, `.6`–`.7`, symmetric with `REQ-TRK-030` `v1.0.39`) adding `PostWorkoutFinalizerTest` verification for live-session custom-name/manual-cluster sovereignty across high/low-confidence clusters, *Lieblingsorte*, and Milestones, default-name auto-naming parity, and deferred/non-deferred post-trim preservation (`N/A - 0 UI string changes`). |
 | `1.0.153` | 2026-12-24 | Lane 1 Author (`ATT-10888`, `--as agent1`) | `ATT-10888` | Promoted `TST-FIL-004` (symmetric with `REQ-FIL-012` `v1.0.38`) to `[Verified]` (`VerticalSpeedAndSlopeDeviceTest 31/31`, `203/203` targeted Tier-1 PASS across `10` suites, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10888/`; `N/A - 0 string changes`). |

@@ -795,10 +795,29 @@ class DeviceManagerSearchQueueTest {
         verify(exactly = 1) { dm.createNewBluetoothLEDevice(504L, DeviceType.BIKE_RADAR, "AA:BB:CC:DD:EE:54") }
         assertEquals(listOf(hrm, bikeWidened), dm.searchQueue.toList())
 
-        // 3. Subsequent unscoped -> unscoped (mActiveSearchDeviceTypeFilter == null) preserves early-return (0 DB calls)
-        clearMocks(registry, answers = false, recordedCalls = true)
+        // 3. Subsequent unscoped -> unscoped (mActiveSearchDeviceTypeFilter == null) merges missing & newly re-instantiated sensors behind currentlySearching (REQ-CON-076.4, ATT-11072)
+        val unqueuedLost = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 505L; every { deviceType } returns DeviceType.BIKE_CADENCE
+            every { isReceivingData } returns false; every { hasConnectedInSession() } returns true
+        }
+        val newlyRecreated = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 506L; every { deviceType } returns DeviceType.RUN_SPEED
+            every { isReceivingData } returns false
+        }
+        getRemoteDevicesMap(dm)[505L] = unqueuedLost
+        every { registry.getPairedRemoteDeviceRecords(com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE) } returns listOf(
+            PairedRemoteDeviceRecord(506L, true, DeviceType.RUN_SPEED, 0, "AA:BB:CC:DD:EE:56")
+        )
+        every { dm.createNewBluetoothLEDevice(506L, DeviceType.RUN_SPEED, "AA:BB:CC:DD:EE:56") } answers {
+            getRemoteDevicesMap(dm)[506L] = newlyRecreated; newlyRecreated
+        }
         dm.startSearchForPairedDevices()
-        verify(exactly = 0) { registry.getPairedRemoteDeviceRecords(any()) }
+        assertSame("In-flight currentlySearching must NOT be interrupted", bikeCur, dm.currentlySearchingForRemoteDevice)
+        verify(exactly = 0) { bikeCur.shutDown() }
+        assertTrue("Unqueued disconnected sensor must be merged into searchQueue", dm.searchQueue.contains(unqueuedLost))
+        assertTrue("Newly re-instantiated sensor must NOT be dropped by pre-creation snapshot", dm.searchQueue.contains(newlyRecreated))
+        assertEquals(3, dm.getMyRemoteDeviceTriesForTesting()[unqueuedLost])
+        assertEquals(3, dm.getMyRemoteDeviceTriesForTesting()[newlyRecreated])
 
         // 4. Verify real BleScanCoordinator target refresh: 0 extra quota when already covered, fresh scan on uncovered BLE target
         every { ContextCompat.checkSelfPermission(any(), any()) } returns android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -897,6 +916,117 @@ class DeviceManagerSearchQueueTest {
         receiver.onReceive(mockBanalService, mockk(relaxed = true))
         verify(exactly = 1) { radar.onTrackingModeChanged(com.atrainingtracker.trainingtracker.TrackingMode.TRACKING, false) }
 
+        dm.shutDown()
+    }
+
+    @Test
+    @Tst("TST-CON-052.5")
+    fun testAutoPauseResume_recoversSessionLostMiaDevicesAndZeroTrafficLightChurn_tstCon052_5() {
+        every { TrainingApplication.getNumberOfSearchTries() } returns 3
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.PAUSED
+        every { TrainingApplication.isAutoPaused() } returns true
+
+        val registry = mockk<DeviceRegistryGateway>(relaxed = true)
+        val dm = DeviceManager(mockBanalService, mockSensorManager, registry)
+        val scheduledTimers = mutableListOf<Runnable>()
+        val cancelledTimers = mutableListOf<Runnable>()
+        dm.periodicRetryCoordinator.setSchedulerForTesting(
+            scheduleDelayed = { _, r -> scheduledTimers.add(r) },
+            cancelScheduled = { r -> cancelledTimers.add(r) }
+        )
+
+        val connectedHrm = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 951L; every { deviceType } returns DeviceType.HRM
+            every { isReceivingData } returns true; every { hasConnectedInSession() } returns true
+            every { protocol } returns com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
+        }
+        val homeSparePod = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 952L; every { deviceType } returns DeviceType.RUN_SPEED
+            every { isReceivingData } returns false; every { hasConnectedInSession() } returns false
+            every { protocol } returns com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
+        }
+        getRemoteDevicesMap(dm)[951L] = connectedHrm
+        getRemoteDevicesMap(dm)[952L] = homeSparePod
+
+        val receiver = dm.getTrackingStateChangedReceiverForTesting()
+        val autoResumeIntent = mockk<Intent>(relaxed = true).apply {
+            every { getBooleanExtra(TrainingApplication.EXTRA_WAS_AUTO_PAUSED, false) } returns true
+        }
+
+        // Null intent safety (Gate 3 pointer)
+        receiver.onReceive(mockBanalService, null)
+
+        // 1. Traffic light auto-pause finish with 0 MIA sensors -> 0 DB calls, 0 searches, 0 BLE scans
+        clearMocks(registry, mockBanalService, answers = false, recordedCalls = true)
+        every { mockBanalService.packageName } returns "com.atrainingtracker"
+        every { mockBanalService.userSelectedBSportType } returns null
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+        every { TrainingApplication.isAutoPaused() } returns false
+        receiver.onReceive(mockBanalService, autoResumeIntent)
+
+        verify(exactly = 0) { registry.getPairedRemoteDeviceRecords(any()) }
+        verify(exactly = 0) { homeSparePod.startSearching() }
+        verify(exactly = 0) { mockBanalService.sendBroadcast(any()) }
+        assertEquals(null, dm.currentlySearchingForRemoteDevice)
+        assertEquals(false, BleScanCoordinator.isOsScanning())
+
+        // 2. Shop-stop auto-pause finish with MIA power meter -> cancels pending retry timer, seeds tries, searches MIA immediately
+        val miaPower = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 953L; every { deviceType } returns DeviceType.BIKE_POWER
+            every { isReceivingData } returns false; every { hasConnectedInSession() } returns true
+            every { isSearching } returns false
+            every { protocol } returns com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
+        }
+        getRemoteDevicesMap(dm)[953L] = miaPower
+        val pendingRetry = Runnable {}
+        val pendingField = DeviceSearchPeriodicRetryCoordinator::class.java
+            .getDeclaredField("pendingRunnablesByDeviceId").apply { isAccessible = true }
+        val delayField = DeviceSearchPeriodicRetryCoordinator::class.java
+            .getDeclaredField("lastScheduledDelayByDeviceId").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (pendingField.get(dm.periodicRetryCoordinator) as MutableMap<Long, Runnable>)[953L] = pendingRetry
+        @Suppress("UNCHECKED_CAST")
+        (delayField.get(dm.periodicRetryCoordinator) as MutableMap<Long, Long>)[953L] = 120_000L
+
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.PAUSED
+        every { TrainingApplication.isAutoPaused() } returns true
+        receiver.onReceive(mockBanalService, mockk(relaxed = true))
+
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+        every { TrainingApplication.isAutoPaused() } returns false
+        receiver.onReceive(mockBanalService, autoResumeIntent)
+
+        assertTrue("Pending 120s retry timer must be cancelled on auto-pause resume", cancelledTimers.contains(pendingRetry))
+        assertEquals(null, dm.periodicRetryCoordinator.getLastDelayMsForTesting(953L))
+        assertEquals(3, dm.getMyRemoteDeviceTriesForTesting()[miaPower])
+        assertSame(miaPower, dm.currentlySearchingForRemoteDevice)
+        verify(exactly = 1) { miaPower.startSearching() }
+        verify(exactly = 0) { homeSparePod.startSearching() }
+        verify(exactly = 0) { registry.getPairedRemoteDeviceRecords(any()) }
+
+        // 3. Active search running on another sensor when auto-pause finishes -> appends MIA power behind it without interrupting
+        val otherCur = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 954L; every { deviceType } returns DeviceType.BIKE_CADENCE
+            every { isReceivingData } returns false; every { hasConnectedInSession() } returns false
+        }
+        setCurrentlySearching(dm, otherCur)
+        dm.searchQueue.clear()
+        dm.getMyRemoteDeviceTriesForTesting().remove(miaPower)
+
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.PAUSED
+        every { TrainingApplication.isAutoPaused() } returns true
+        receiver.onReceive(mockBanalService, mockk(relaxed = true))
+
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+        every { TrainingApplication.isAutoPaused() } returns false
+        receiver.onReceive(mockBanalService, autoResumeIntent)
+
+        assertSame("In-flight currentlySearching must NOT be interrupted by MIA merge", otherCur, dm.currentlySearchingForRemoteDevice)
+        verify(exactly = 0) { otherCur.shutDown() }
+        assertEquals(listOf(miaPower), dm.searchQueue.toList())
+        assertEquals(3, dm.getMyRemoteDeviceTriesForTesting()[miaPower])
+
+        setCurrentlySearching(dm, null)
         dm.shutDown()
     }
 }

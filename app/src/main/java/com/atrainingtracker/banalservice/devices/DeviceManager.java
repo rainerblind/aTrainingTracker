@@ -50,9 +50,6 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikeCadenceDev
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikePowerDevice;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikeSpeedAndCadenceDevice;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikeSpeedDevice;
-import com.atrainingtracker.banalservice.devices.RrBeatEvent;
-import com.atrainingtracker.banalservice.devices.RrBeatListener;
-import com.atrainingtracker.banalservice.devices.RrBeatSource;
 import com.atrainingtracker.banalservice.devices.hrv.HRVMetricsDevice;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEHeartRateDevice;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERunSpeedDevice;
@@ -70,6 +67,7 @@ import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.TrackingMode;
+import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager;
 import com.dsi.ant.plugins.antplus.pccbase.MultiDeviceSearch;
 import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GooglePlayServicesUtil;
@@ -236,11 +234,13 @@ public class DeviceManager {
         public void onReceive(Context context, Intent intent) {
             TrackingMode mode = TrainingApplication.getTrackingMode();
             boolean isAutoPaused = TrainingApplication.isAutoPaused();
-            getPeriodicRetryCoordinator().onTrackingModeChanged(mode, mMyRemoteDevices);
+            boolean wasAutoPaused = intent != null && intent.getBooleanExtra(TrainingApplication.EXTRA_WAS_AUTO_PAUSED, false);
+            boolean recoverMia = getPeriodicRetryCoordinator().onTrackingModeChanged(mode, mMyRemoteDevices, wasAutoPaused);
             for (MyRemoteDevice remote : mMyRemoteDevices.values()) remote.onTrackingModeChanged(mode, isAutoPaused);
             if (mode == TrackingMode.READY || mode == TrackingMode.IDLE) {
-                // Direct state check protects against broadcast timing delays
                 startSearchForPairedDevices();
+            } else if (recoverMia) {
+                recoverSessionLostMiaDevices();
             }
         }
     };
@@ -447,7 +447,7 @@ public class DeviceManager {
             final boolean attFusedPaired = mDeviceRegistry.isPaired(mDeviceRegistry.getAttFusedDeviceId());
             runOnMainExecutor(() -> applyLocationDeviceInitialization(gpsPaired, fusedPaired, attFusedPaired));
             if (TrainingApplication.startSearchWhenAppStarts()) {
-                executeStartSearchForPairedDevicesOnDbThread(null);
+                executeSearchPlanOnDbThread(null, false);
             }
         });
 
@@ -982,53 +982,49 @@ public class DeviceManager {
 
     /** Starts or reprioritizes paired-device search, optionally scoped to {@code filterDeviceType} ({@code REQ-CON-076}). */
     public void startSearchForPairedDevices(@Nullable DeviceType filterDeviceType) {
-        runOnDbExecutor(() -> executeStartSearchForPairedDevicesOnDbThread(filterDeviceType));
+        runOnDbExecutor(() -> executeSearchPlanOnDbThread(filterDeviceType, false));
     }
 
-    private void executeStartSearchForPairedDevicesOnDbThread(@Nullable DeviceType filterDeviceType) {
+    /** Recovers session-lost MIA sensors on auto-pause finish without searching never-connected home devices ({@code REQ-CON-052.2.4}). */
+    void recoverSessionLostMiaDevices() {
         if (mIsShutDown) return;
-        if (DEBUG) Log.i(TAG, "startSearchForPairedDevices(" + filterDeviceType + ")");
-        if (filterDeviceType == null && isSearchingForARemoteDevice() && mActiveSearchDeviceTypeFilter == null) return;
-
-        LinkedList<MyRemoteDevice> existingRemoteDevices = getRemoteDeviceList();
-        if (filterDeviceType == null) {
-            getPeriodicRetryCoordinator().cancelAllPending();
-        } else {
-            for (MyRemoteDevice dev : existingRemoteDevices) {
-                if (dev.getDeviceType() == filterDeviceType) getPeriodicRetryCoordinator().cancelDevice(dev.getDeviceId());
-            }
+        BSportType userSport = mBanalService != null ? mBanalService.getUserSelectedBSportType() : null;
+        if (PairedDeviceSearchQueuePlanner.hasSessionLostMiaDevice(
+                mMyRemoteDevices.values(), AntAdapterAvailabilityTracker.isAdapterAbsent(),
+                userSport, TrainingApplication.searchOnlyForSportSpecificDevices())) {
+            runOnDbExecutor(() -> executeSearchPlanOnDbThread(null, true));
         }
-        if (!AntAdapterAvailabilityTracker.isAdapterAbsent()) createPairedRemoteDevices(Protocol.ANT_PLUS, filterDeviceType);
-        createPairedRemoteDevices(Protocol.BLUETOOTH_LE, filterDeviceType);
+    }
 
+    private void executeSearchPlanOnDbThread(@Nullable DeviceType filterDeviceType, boolean miaOnly) {
+        if (mIsShutDown) return;
+        if (DEBUG) Log.i(TAG, "executeSearchPlanOnDbThread(" + filterDeviceType + ", miaOnly=" + miaOnly + ")");
+        if (!miaOnly) {
+            getPeriodicRetryCoordinator().cancelPendingForSearch(filterDeviceType, mMyRemoteDevices.values());
+            if (!AntAdapterAvailabilityTracker.isAdapterAbsent()) createPairedRemoteDevices(Protocol.ANT_PLUS, filterDeviceType);
+            createPairedRemoteDevices(Protocol.BLUETOOTH_LE, filterDeviceType);
+        }
         final TrackingMode mode = TrainingApplication.getTrackingMode();
-        final boolean isWorkoutActive = (mode == TrackingMode.TRACKING || mode == TrackingMode.PAUSED);
+        final BSportType userSport = mBanalService != null ? mBanalService.getUserSelectedBSportType() : null;
+        final boolean sportSpecific = TrainingApplication.searchOnlyForSportSpecificDevices();
+        final int searchTries = Math.max(1, TrainingApplication.getNumberOfSearchTries());
         final PairedDeviceSearchQueuePlanner.PlanResult plan;
         synchronized (mRemoteDeviceLifecycleLock) {
             if (mIsShutDown) return;
             synchronized (mSearchQueue) {
-                plan = PairedDeviceSearchQueuePlanner.planSearchQueue(
-                        cMyRemoteDeviceCurrentlySearchingFor, mActiveSearchDeviceTypeFilter,
-                        existingRemoteDevices, mMyRemoteDevices, mSearchQueue, mMyRemoteDeviceTries,
-                        filterDeviceType, isWorkoutActive, isFreeTierQuotaRestricted(),
-                        com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES,
-                        Math.max(1, TrainingApplication.getNumberOfSearchTries()));
+                plan = miaOnly
+                        ? PairedDeviceSearchQueuePlanner.planMiaRecovery(cMyRemoteDeviceCurrentlySearchingFor, mActiveSearchDeviceTypeFilter, mMyRemoteDevices.values(), mSearchQueue, mMyRemoteDeviceTries, AntAdapterAvailabilityTracker.isAdapterAbsent(), searchTries, userSport, sportSpecific)
+                        : PairedDeviceSearchQueuePlanner.planSearchQueue(cMyRemoteDeviceCurrentlySearchingFor, mActiveSearchDeviceTypeFilter, new ArrayList<>(mMyRemoteDevices.values()), mMyRemoteDevices, mSearchQueue, mMyRemoteDeviceTries, filterDeviceType, mode == TrackingMode.TRACKING || mode == TrackingMode.PAUSED, isFreeTierQuotaRestricted(), SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES, searchTries);
                 mActiveSearchDeviceTypeFilter = plan.getNextActiveFilter();
             }
         }
-        for (MyRemoteDevice evicted : plan.getDevicesToShutDown()) {
-            detachIfRrBeatSource(evicted);
-            evicted.shutDown();
-        }
+        getPeriodicRetryCoordinator().applyPostPlanCleanup(plan.getDeviceIdsToCancelRetry(), plan.getDevicesToShutDown(), this::detachIfRrBeatSource);
         if (mIsShutDown) return;
         if (plan.getShouldStartNewCycle() || plan.getShouldRefreshBleSession()) {
-            BSportType userSport = mBanalService != null ? mBanalService.getUserSelectedBSportType() : null;
-            BleScanCoordinator.beginPairedSearchSessionForDevices(
-                    mContext, plan.getBleSessionDevices(), userSport, TrainingApplication.searchOnlyForSportSpecificDevices(), mSdkInt);
+            BleScanCoordinator.beginPairedSearchSessionForDevices(mContext, plan.getBleSessionDevices(), userSport, sportSpecific, mSdkInt);
         }
         if (plan.getShouldStartNewCycle()) {
-            mContext.sendBroadcast(new Intent(BANALService.SEARCHING_STARTED_FOR_ALL_INTENT)
-                    .setPackage(mContext.getPackageName()));
+            mContext.sendBroadcast(new Intent(BANALService.SEARCHING_STARTED_FOR_ALL_INTENT).setPackage(mContext.getPackageName()));
             searchForNextRemoteDevice();
         }
     }

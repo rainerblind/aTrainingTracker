@@ -18,10 +18,13 @@
 
 package com.atrainingtracker.banalservice.devices
 
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.Protocol
 import java.util.Deque
 
 /**
- * Pure-JVM search-queue planner for [DeviceManager.startSearchForPairedDevices] (`REQ-CON-076`).
+ * Pure-JVM search-queue planner for [DeviceManager.startSearchForPairedDevices] (`REQ-CON-076`)
+ * and auto-pause-resume session-lost MIA recovery (`REQ-CON-052.2.4`).
  * Executes strictly under `mRemoteDeviceLifecycleLock -> mSearchQueue` with zero IPC/teardown under locks.
  */
 object PairedDeviceSearchQueuePlanner {
@@ -30,7 +33,7 @@ object PairedDeviceSearchQueuePlanner {
     data class PlanResult(
         val shouldStartNewCycle: Boolean, val shouldRefreshBleSession: Boolean,
         val bleSessionDevices: List<MyRemoteDevice>, val devicesToShutDown: List<MyRemoteDevice>,
-        val nextActiveFilter: DeviceType?
+        val nextActiveFilter: DeviceType?, val deviceIdsToCancelRetry: List<Long> = emptyList()
     )
 
     private data class PlanInput(
@@ -57,11 +60,77 @@ object PairedDeviceSearchQueuePlanner {
         )
         return when {
             currentlySearching == null -> planIdleCycle(input)
-            filterDeviceType == null && activeSearchDeviceTypeFilter == null ->
-                PlanResult(false, false, emptyList(), emptyList(), null)
             filterDeviceType == null -> planActiveWidening(input, currentlySearching)
             else -> planActiveScoped(input, currentlySearching, filterDeviceType)
         }
+    }
+
+    /** Returns `true` if any session-lost MIA device is eligible for auto-pause recovery (`REQ-CON-052.2.4`). */
+    @JvmStatic @JvmOverloads
+    fun hasSessionLostMiaDevice(
+        devices: Collection<MyRemoteDevice>, antAdapterAbsent: Boolean,
+        userSportType: BSportType? = null, searchOnlySportSpecific: Boolean = false
+    ): Boolean = devices.any { isEligibleSessionLostMia(it, antAdapterAbsent, userSportType, searchOnlySportSpecific) }
+
+    /** Plans targeted recovery strictly for session-lost MIA sensors (`REQ-CON-052.2.4`). */
+    @Suppress("LongParameterList")
+    @JvmStatic @JvmOverloads
+    fun planMiaRecovery(
+        currentlySearching: MyRemoteDevice?, activeSearchDeviceTypeFilter: DeviceType?,
+        remoteDevices: Collection<MyRemoteDevice>, searchQueue: Deque<MyRemoteDevice>,
+        deviceTries: MutableMap<MyRemoteDevice, Int>, antAdapterAbsent: Boolean, defaultSearchTries: Int,
+        userSportType: BSportType? = null, searchOnlySportSpecific: Boolean = false
+    ): PlanResult {
+        val eligible = remoteDevices.filterTo(LinkedHashSet()) {
+            isEligibleSessionLostMia(it, antAdapterAbsent, userSportType, searchOnlySportSpecific)
+        }
+        val tries = defaultSearchTries.coerceAtLeast(1)
+        val idsToCancel = eligible.map { it.deviceId }
+        return when {
+            eligible.isEmpty() ->
+                PlanResult(false, false, emptyList(), emptyList(), activeSearchDeviceTypeFilter)
+            currentlySearching == null -> {
+                for (dev in eligible) {
+                    if (!searchQueue.contains(dev)) searchQueue.addLast(dev)
+                    seedMinimumTries(deviceTries, dev, tries)
+                }
+                PlanResult(true, true, ArrayList(searchQueue), emptyList(), null, idsToCancel)
+            }
+            else -> planActiveMiaMerge(
+                currentlySearching, activeSearchDeviceTypeFilter, eligible, searchQueue, deviceTries, tries, idsToCancel
+            )
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun planActiveMiaMerge(
+        current: MyRemoteDevice, activeFilter: DeviceType?, eligible: Collection<MyRemoteDevice>,
+        searchQueue: Deque<MyRemoteDevice>, deviceTries: MutableMap<MyRemoteDevice, Int>,
+        tries: Int, idsToCancel: List<Long>
+    ): PlanResult {
+        var addedNonMatching = false
+        for (dev in eligible) {
+            seedMinimumTries(deviceTries, dev, tries)
+            if (dev !== current) {
+                if (!searchQueue.contains(dev)) searchQueue.addLast(dev)
+                if (activeFilter != null && dev.deviceType != activeFilter) addedNonMatching = true
+            }
+        }
+        val nextFilter = if (addedNonMatching) null else activeFilter
+        val bleTargets = buildActiveBleTargets(current, searchQueue)
+        return PlanResult(false, true, bleTargets, emptyList(), nextFilter, idsToCancel)
+    }
+
+    private fun isEligibleSessionLostMia(
+        dev: MyRemoteDevice, antAdapterAbsent: Boolean, userSportType: BSportType?, searchOnlySportSpecific: Boolean
+    ): Boolean {
+        val sport = dev.deviceType?.sportType ?: BSportType.UNKNOWN
+        val sportOk = !searchOnlySportSpecific || userSportType == null ||
+            userSportType == BSportType.UNKNOWN || sport == BSportType.UNKNOWN || userSportType == sport
+        return dev.hasConnectedInSession() &&
+            !dev.isReceivingData &&
+            !(dev.protocol == Protocol.ANT_PLUS && antAdapterAbsent) &&
+            sportOk
     }
 
     private fun planIdleCycle(p: PlanInput): PlanResult {
@@ -78,13 +147,20 @@ object PairedDeviceSearchQueuePlanner {
 
     private fun planActiveWidening(p: PlanInput, current: MyRemoteDevice): PlanResult {
         seedMinimumTries(p.deviceTries, current, p.tries)
-        val prioritized = LinkedHashSet<MyRemoteDevice>(); val widened = LinkedHashSet<MyRemoteDevice>()
+        val prioritized = LinkedHashSet<MyRemoteDevice>()
+        val widened = LinkedHashSet<MyRemoteDevice>()
         for (dev in p.searchQueue) {
             if (dev === current || dev.isReceivingData) continue
             if (p.activeFilter != null && dev.deviceType == p.activeFilter) prioritized.add(dev) else widened.add(dev)
         }
-        for (dev in p.existing) if (dev !== current && !dev.isReceivingData && dev !in prioritized) widened.add(dev)
-        p.searchQueue.clear(); prioritized.forEach(p.searchQueue::addLast); widened.forEach(p.searchQueue::addLast)
+        val addIfMissing: (MyRemoteDevice) -> Unit = { dev ->
+            if (dev !== current && !dev.isReceivingData && dev !in prioritized) widened.add(dev)
+        }
+        p.existing.forEach(addIfMissing)
+        p.remoteDevices.values.forEach(addIfMissing)
+        p.searchQueue.clear()
+        prioritized.forEach(p.searchQueue::addLast)
+        widened.forEach(p.searchQueue::addLast)
         val maxQueued = (p.maxFreeDevices - 1).coerceAtLeast(0)
         if (p.freeTierRestricted) while (p.searchQueue.size > maxQueued) p.searchQueue.removeLast()
         for (dev in p.searchQueue) seedMinimumTries(p.deviceTries, dev, p.tries)
