@@ -20,7 +20,7 @@ from verify_requirement_governance import tst
 class TestVerifySkills(unittest.TestCase):
     """Covers 13/13 skill verification including stage6-final-review, unregistered dirs, and template references."""
 
-    @tst("TST-PRO-187.4")
+    @tst("TST-PRO-187.4", "TST-PRO-195.2")
     def test_live_repository_skills_and_templates_pass(self):
         self.assertIn("stage6-final-review", vs.EXPECTED_SKILLS)
         self.assertEqual(len(vs.EXPECTED_SKILLS), 13)

@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.13  
+**Version**: 1.0.15  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 7
+**Total Tests**: 8
 
 ---
 
@@ -148,6 +148,22 @@
 
 ---
 
+### TST-PRO-195: **Lean Android Testing Pyramid & Anti-Fragmentation Policy Governance, Byte-Cap & Stage 2–6 Skill Verification Suite (`ATT-11088`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-195` (`REQ-PRO-195.1`, `REQ-PRO-195.2`)
+- **Component**: `tools/test_aspice_swe_audit.py`, `tools/test_verify_skills.py`, `tools/verify_requirement_governance.py`, `tools/verify_skills.py`, `UiReflectionOnlyTestAuditContractTest.kt`, `ReleaseCiAndLintConfigContractTest.kt`
+- **Jira**: `ATT-11088`
+- **Test Description**:
+  1. *Rulebook `<= 15,360 B` Cap, Header Parity & Coding Standards Verification (`TST-PRO-195.1`, `tools/test_aspice_swe_audit.py`, `tools/verify_requirement_governance.py`, `UiReflectionOnlyTestAuditContractTest.kt`, `ReleaseCiAndLintConfigContractTest.kt`)*:
+     • Verify via existing structural/contract gates (`tools/test_aspice_swe_audit.py` tagged `@tst("TST-PRO-191.1", "TST-PRO-195.1")` with zero brittle live-markdown prose assertions per `Rule 8.10.3`, `tools/test_verify_requirement_governance.py`, `tools/test_baseline_manager.py`, `tools/test_jira_story_points.py`, `tools/test_jira_util.py`, `tools/test_parallel_sprint_lock.py`, `python3 tools/verify_requirement_governance.py --base-ref sprint/2026-12-31_03_Nacht`, and Kotlin `UiReflectionOnlyTestAuditContractTest` + `ReleaseCiAndLintConfigContractTest`) plus adversarial review that `.agents/rules/aspice_governance.md` (`v1.0.65`) stays `<= 15,360` bytes with valid `DOC-GOV-RULES` two-field header and all 9 Core Rules intact, `docs/coding_standards.md` (`v1.0.7`) carries valid `DOC-STD-CODING` two-field header and preserves `REQ-PRO-132` (`createComposeRule()`, `UiReflectionOnlyTestAuditContractTest`, `Excision/decoupling`) & `§5.1a` platform shadows while codifying Pure-JVM First, Extend Existing Suites (max 1 Robolectric UI suite/screen), and Delete Signature-Only Reflection Stubs.
+  2. *Stage 2–6 Skill Structure, Frontmatter & Policy Alignment Verification (`TST-PRO-195.2`, `tools/test_verify_skills.py`, `tools/verify_skills.py`, `UiReflectionOnlyTestAuditContractTest.kt`)*:
+     • Verify via `tools/test_verify_skills.py` (tagged `@tst("TST-PRO-187.4", "TST-PRO-195.2")` with zero brittle live-markdown prose assertions per `Rule 8.10.3`), `python3 tools/verify_skills.py` (`13/13` skills & templates PASS), `UiReflectionOnlyTestAuditContractTest#testBehavioralComposeMandate_codingStandardsAndSkillsAligned`, and adversarial review that `.agents/skills/stage{2,3,4,5,6}*/SKILL.md` align end-to-end on pure-JVM first, extending canonical `*Test.kt` suites, deleting signature-only reflection stubs without 1-for-1 Robolectric inflation, preserving `ATT-11087` Daily Tier-2 slow-corpus deferral (`stage5-verification`), and bouncing unnecessary net-new `<= 3`-test Robolectric micro-files in Stage 6 Section 6.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -166,3 +182,5 @@
 | `1.0.11` | 2026-12-31 | Lane 2 Author (`ATT-10207`, `--as agent1`) | `ATT-10207` | Promoted `TST-ARC-013` (`TST-ARC-013.1`–`.3`, symmetric with `REQ-ARC-013` `v1.0.183`) to `[Verified]` after `549/549` targeted migration/database/conformance unit tests PASS (`ArchitectureConformanceContractTest`, `RepositoryEngineCleanlinessContractTest`, `BackupMigrationCycleTest`, `BackupImportSecurityTest`, `WorkoutImportAtomicityTest`, `WorkoutImportCollisionTest`, `ExistingWorkoutsSnapshotTest`, `StravaBulkExportImporter*Test`, `MigrationEnginePostRestorePrefsPreservationTest`), `PioneerSourceEntitlementAndroidTest` `2/2` PASS on `emulator-5554`, live `ImportBackupTabsScreen` smoke (`0` crashes, `ATT-10207_emulator_import_backup.png` `108 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10207/`. |
 | `1.0.12` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Added `[Planned]` `TST-ARC-014` (`TST-ARC-014.1`–`.4`, symmetric with `REQ-ARC-014` in `req_process_stability_part3.md` `v1.0.184`) covering `BANALServiceRepositoryTest` behavioral rewrite, pure-JVM suites for 5 `repositories/` stores/coordinators, `ioExec`/`Thread.sleep`/reflection cleanup, and `repositories` Kover `critical_packages` verification. |
 | `1.0.13` | 2026-12-31 | Lane 1 Author (`ATT-11040`, `--as agent1`) | `ATT-11040` | Promoted `TST-ARC-014` (`TST-ARC-014.1`–`.4`, symmetric with `REQ-ARC-014` `v1.0.185`) to `[Verified]` after `326/326` targeted `:app:testDebugUnitTest` tests PASS (`38` suites, `0` skipped), `33/33` `tools/test_generate_test_evidence.py` tests PASS (`@tst("TST-ARC-014.4")`), zero `getDeclaredField`/`getDeclaredMethod`/`isAccessible`/`Thread.sleep` code hits in `repositories/` tests, and `BANALServiceRepository.kt` `950 <= 950` LoC. |
+| `1.0.14` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Added `[Planned]` `TST-PRO-195` (`TST-PRO-195.1`–`.2`, symmetric with `REQ-PRO-195` in `req_process_stability_part3.md` `v1.0.186`, honoring `Rule 8.10.3` with zero brittle live-markdown assertions) verifying `aspice_governance.md <= 15,360 B` cap & header/token parity (`tools/test_aspice_swe_audit.py`), `docs/coding_standards.md` §5.4/§5.4a parity (`UiReflectionOnlyTestAuditContractTest`), and Stage 2–6 skill structure & anti-fragmentation alignment (`tools/test_verify_skills.py`, `verify_skills.py`). |
+| `1.0.15` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Promoted `TST-PRO-195` (`TST-PRO-195.1`–`.2`, symmetric with `REQ-PRO-195` `v1.0.187`, `@tst`-linked in `tools/test_aspice_swe_audit.py` & `tools/test_verify_skills.py` with `+0` LoC / zero live-markdown assertions) to `[Verified]` after `677/677` Python tests PASS across `11` governance suites, `verify_skills.py` `13/13` PASS, `aspice_governance.md` `15,243 B <= 15,360 B`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11088/`). |

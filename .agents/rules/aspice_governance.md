@@ -1,7 +1,7 @@
 # Agile Agentic ASPICE (AAA) Core Governance Rules: aTrainingTracker
 
 **Document ID**: `DOC-GOV-RULES`  
-**Version**: 1.0.64  
+**Version**: 1.0.65  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -43,7 +43,7 @@ These **9 Core Rules** bind all agents under ASPICE 4.0 CL1/CL2 (SYS.2–5, SWE.
 
 ## Rule 7: Asymmetric Zipper, Models, Testing & Device Policy
 * **Rule 7.1–7.4 (`Separated Review Authorship` — `REQ-PRO-107`)**: Alternate `lane_author` (`agent1`) and `lane_reviewer` (`agent2`); never self-audit or fuse handoffs; rotate Epic pairs after 3 tickets; replace errored subagents; stage docs `<= 60–80` lines. Run 3 disjoint-Epic lanes with `<= 1` (`1-of-3 Process-Lane` cap) on Process/Governance/Tooling Epics when product tickets exist in `447`. Models: `"flash"` (`M530`) for `tier-c`/routine `tier-b` S1–5; `"pro"` (`M562`) for routine `tier-b` S6; strictly `"inherit"` (`M532`) for `tier-a`, complex, graphical, and S6 Bounce 2–5.
-* **Rule 7.5 (Two-Tier Testing)**: Tier 1 runs `./gradlew :app:testDebugUnitTest --rerun --tests <Modified>` (never `--rerun-tasks`); reuse Gate 4 evidence on unchanged SHA; `TranslationParityTest` only if `strings*.xml` changed; Kover only on `-PenableKover=true`/`kover*`. Ceremony 2: **Fast Merge-Safety Gate** (`01_Früh`/`03_Nacht` <= 24h: compile + `verify_requirement_governance.py` + `check_static_analysis_baselines.py --require-pmd`) vs. **Daily Tier-2 Gate** (`02_Spät`/`> 24h`: cumulative `app/` `:app:lintDebug -PskipTestSourceLint=true` + contract/integration/touched + Python tests; block `02_Spät` failures, `file-process-escape` for pre-existing escapes). Full suite runs weekly & on releases.
+* **Rule 7.5 (Two-Tier Testing)**: Tier 1 runs `./gradlew :app:testDebugUnitTest --rerun --tests <Modified>` (never `--rerun-tasks`); reuse Gate 4 evidence on unchanged SHA; `TranslationParityTest` only if `strings*.xml` changed; Kover only on `-PenableKover=true`/`kover*`; Android tests obey `Rule 8.10.4`. Ceremony 2: **Fast Merge-Safety Gate** (`01_Früh`/`03_Nacht` <= 24h: compile + `verify_requirement_governance.py` + `check_static_analysis_baselines.py --require-pmd`) vs. **Daily Tier-2 Gate** (`02_Spät`/`> 24h`: cumulative `app/` `:app:lintDebug -PskipTestSourceLint=true` + contract/integration/touched + Python tests; block `02_Spät` failures, `file-process-escape` for pre-existing escapes). Full suite runs weekly & on releases.
 * **Rule 7.6–7.10 (`Two-Tier Device Policy` — `REQ-TST-004`)**: Agents test exclusively on `emulator-5554` (`device_testing/agent_emulator.py ensure`/`exec`) in S1–6; never deploy to physical phones mid-`Schicht` or synthesize HW results. Field `SYS.5` -> `454`; PO actions -> `453`. Ceremony 2 installs `:app:assemblePlayDebug` on `Pixel 10`; triage `debug_hprof`/`debug_heap` (`ATT-235`) and archive `files/raw_sensor/*.csv.gz`. Never `adb uninstall`/`pm clear` without confirmation + `.attbackup`. Dispatch ends Coordinator turn; zero peer subagent messaging; one `1200s` watchdog; terminate subagents post-completion.
 
 ## Rule 8: Atomic Commits, Risk Tiers, Visual Quality & Anti-Bloat Cap
@@ -51,10 +51,11 @@ These **9 Core Rules** bind all agents under ASPICE 4.0 CL1/CL2 (SYS.2–5, SWE.
 * **Rule 8.3 (Jira & Risk Tiers)**: `Feature`=new REQ, `Verbesserung`=modify, `Bug`=defect. Fibonacci SP `{0,1,2,3,5,8,13,21}` (`8` PO decision; `>8` split). Tiers `tier-a`/`tier-b`/`tier-c` (upward escalation mandatory, no silent downgrade); `auto_gate.py` auto-escalates control-plane files & core `banalservice/` (excl. `ui/**`/`UIHelper.java`) to `tier-a`; wheel/CSC edits run replay + 1 Hz nominal tests. Parent `FixVersion` only on PO acceptance/release; never on sub-tasks.
 * **Rule 8.4–8.5 (Artifacts & Visual Audit)**: Canonical `docs/engineering/` subdirs (incl. `docs/engineering/community/`, `medtech/`, `tickets/`, `test_evidence/`); `tier-a`=4 docs, `tier-b`=1, `tier-c`=0; `auto_gate.py --write-bundle` emits JSON summaries + SHA-256 `manifest.json`; PNGs `<= 720px` / `<= 250 KB`. Both `agent1` & `agent2` inspect ALL images via `read_file` (geometry, M3/colors, typography/no orphan wraps + `de`/`pl`, ergonomics). Zone visuals MUST use canonical `TTColor.Zone1..Zone6` verbatim across Light/Dark/AMOLED (no darkened variants; narrow `Zone7` Dark/AMOLED fallback only; check `Z1+Z2` + histogram/legend parity).
 * **Rule 8.6–8.9 (Build, Grounding & `SWE.2`)**: `./gradlew` enforces `flock /tmp/att_build_merge.lock`; `gradle.properties` sets `org.gradle.caching=true`, `org.gradle.jvmargs=-Xmx4096m`, `kotlin.daemon.jvmargs=-Xmx6144m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError`; cache-stable debug `versionNameSuffix`. Enforce `Documentation Code-Grounding` against `app/src/main/`, `SYS.2 <-> SYS.3` equality, zero island composables or Repository `*DatabaseManager`/`Cursor` getters, Continuous `SWE.2` `Architecture Maintenance`, and `[Planned]`/`[Implemented]`/`[Verified]` parity.
-* **Rule 8.10 (3-Strikes & Rule-First Policy, Hard Cap & `tools/` Testing Policy)**:
-  1. **3-Strikes & Rule-First**: Default response to a rare slip is fixing the instance + clarifying a 1-line rule or Stage 6 item. Add NO new script/Python check unless the exact same failure recurs `>= 3` times after a clear rule exists AND Gradle/Detekt/Lint/Stage 6 cannot cover it.
-  2. **Hard Cap**: Post-`ATT-10406`, `tools/*.py` process tooling is capped at **`<= 10` non-test scripts** & **`<= 25,000` LoC total** (scripts + smoke tests; `docs/management/tooling_and_doc_inventory.md`).
-  3. **`tools/` Testing Policy**: Python tests MUST NOT assert live repo markdown state, current PO status, or historical retros; limit `tools/test_*.py` to concise behavioral smoke tests (Jira role/gate guards, git flock/merge, traceability parser, CI/release gates).
+* **Rule 8.10 (3-Strikes, Hard Cap & Testing Policy)**:
+  1. **3-Strikes & Rule-First**: Fix rare slips + clarify a 1-line rule/S6 check; add NO script unless the exact failure recurs `>= 3` times post-rule AND Gradle/Detekt/Lint/S6 cannot cover it.
+  2. **Hard Cap**: Post-`ATT-10406`, `tools/*.py` is capped at **`<= 10` non-test scripts** & **`<= 25,000` LoC total** (scripts+smoke tests; `docs/management/tooling_and_doc_inventory.md`).
+  3. **`tools/` Testing Policy**: Python tests MUST NOT assert live markdown, PO status, or old retros; keep `tools/test_*.py` to concise behavioral smoke tests (Jira/git/traceability/CI gates).
+  4. **Android Testing Policy (`REQ-PRO-195`)**: Pure-JVM first (ViewModels/repos/formatters/math/parsers; Robolectric only for `createComposeRule()` UI, SQLite, `§5.1a` shadows); extend canonical `*Test.kt` (max 1 Robolectric UI suite/screen; S6 bounces new `<= 3`-test Robolectric micro-files); delete signature-only `*Kt` reflection stubs & repoint `@Tst` (no 1:1 Robolectric inflation).
 
 ## Rule 9: Parallel Execution & Queue Boundaries
 * **Rule 9.1–9.5**: `pack-sprint --lanes 3` pulls 1 highest-ranked (`ORDER BY rank ASC`) disjoint-Epic ticket per free lane from `447` (`1-of-3 Process-Lane` cap; skip `human-execution`/`>8 SP`/unlabeled). Never promote Backlog to `447` or pull from `453`/`454`. Isolated `Workspace: "share"` worktrees; never symlink/stage `ANT-Android-SDKs`; lock order `/tmp/att_emulator.lock` -> `/tmp/att_build_merge.lock`; partition `strings_<domain>.xml`; `--merge-ticket` runs `--sync-indexes`.
@@ -65,5 +66,6 @@ These **9 Core Rules** bind all agents under ASPICE 4.0 CL1/CL2 (SYS.2–5, SWE.
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
-| `1.0.63` | 2026-12-30 | Lane 3 Author (`--as agent1`) | `ATT-10410` | Condensed rulebook (`111.3 KB -> <= 15 KB`) keeping all 9 Core Rules, CL1/CL2, Wave 1.1–1.3 & KW52 invariants; installed `Rule 8.10` 3-Strikes, `<= 10` scripts / `<= 25,000` LoC cap & `tools/` Testing Policy; archived `v1.0.0`–`v1.0.62` in `docs/engineering/rule_history_archive.md`. |
-| `1.0.64` | 2026-12-30 | Lane 3 (`agent1`) | `ATT-10407` | Pointed Rule 7.6 `agent_emulator.py` to `device_testing/`. |
+| `1.0.63` | 2026-12-30 | Lane 3 | `ATT-10410` | Condensed (`<= 15 KB`), `Rule 8.10`, archived `v1.0.0`–`v1.0.62` in `rule_history_archive.md`. |
+| `1.0.64` | 2026-12-30 | Lane 3 | `ATT-10407` | Pointed Rule 7.6 `agent_emulator.py` to `device_testing/`. |
+| `1.0.65` | 2027-01-01 | Lane 2 | `ATT-11088` | Codified Android Lean Testing Pyramid & Anti-Fragmentation Policy (`Rule 7.5`, `Rule 8.10.4`). |

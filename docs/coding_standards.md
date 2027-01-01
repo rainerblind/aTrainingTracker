@@ -1,11 +1,11 @@
 # aTrainingTracker: Technical Architecture & Coding Standards
 
 **Document ID**: `DOC-STD-CODING`  
-**Version**: 1.0.6  
+**Version**: 1.0.7  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 5c891d1c)  
 
 This document serves as the authoritative living source of truth for software engineering (SWE.1 / SWE.2) construction invariants, technical architecture patterns, and testing standards across **aTrainingTracker**.
 
@@ -256,8 +256,20 @@ This document serves as the authoritative living source of truth for software en
   * UI contracts must be verified via semantic state models, Compose semantics/UI testing (`createComposeRule()`), or behavioral formatters. Vector drawables must be verified via XML DOM parsing and geometric vertex milestone evaluation. Excision/decoupling and ABI/classpath contracts must be verified via programmatic reflection (`Class.forName`, `declaredFields`, `declaredMethods` in `build/` or non-`*Kt` guards) and file existence checks.
 * **Mandatory Behavioral Compose UI Testing & Reflection-Only UI Test Ratchet (`REQ-PRO-132` / `ATT-8198`)**:
   * Whenever `@Composable` screens, sections, dialogs, or sheets are created or modified, UI tests under `ui/` **MUST** render the actual composable tree via Robolectric or instrumented `createComposeRule()` and assert rendered semantics, conditional visibility, and interactive callbacks—never reflection-only `Class.forName("...Kt")` / `declaredMethods` existence stubs or tautological state-holder assertions (`UiReflectionOnlyTestAuditContractTest`).
+  * Place new behavioral `createComposeRule()` assertions inside the screen's single consolidated Robolectric UI suite and delete pure signature-only reflection stubs rather than converting them 1-for-1 into new Robolectric classes (see **§5.4a** below).
 * **Preservation of System Architectural Governance Guards**:
   * System policy and governance guards (such as `TryWithResourcesCursorAuditTest` for leak prevention, `ManifestSecurityContractTest` for Android security boundaries, `TranslationParityTest` for 9-language localization, and Rule 34 empty callback guards) enforce essential repository-wide invariants and **MUST NOT** be confused with prohibited UI source-grep tests.
+
+### 5.4a Lean Android Testing Pyramid & Anti-Fragmentation Policy (ATT-11088 / REQ-PRO-195 / Rule 8.10.4)
+* **1. Pure-JVM First (`~2 ms` vs. `~2,000 ms` Robolectric/Compose Startup)**:
+  * ViewModels, UI state reducers, repositories (with in-memory fakes/ports), formatters, chart/geometry math, DSP filters, and parsers **MUST** be verified in pure-JVM JUnit tests with zero `RobolectricTestRunner` or `createComposeRule()` overhead.
+  * Reserve `@RunWith(RobolectricTestRunner::class)` strictly for tests that genuinely require Android framework behavior: (a) behavioral Compose UI verification via `createComposeRule()` (`REQ-PRO-132`), (b) real SQLite / `SQLiteOpenHelper` migrations and Android lifecycle/resource integration, or (c) real platform state-machine shadow verification (`§5.1a`: `ShadowAudioTrack`, `ShadowBluetoothGatt`, `ShadowSensorManager`).
+* **2. Extend Existing Canonical Suites — Zero Micro-File Sprawl**:
+  * Add new `@Test` methods directly to the existing canonical `<ClassUnderTest>Test.kt` or `<Screen>UiTest.kt` rather than creating per-ticket test files.
+  * Maintain at most **1** consolidated Robolectric `createComposeRule()` UI test class per screen or dialog. Spawning net-new `1–3`-test per-ticket Robolectric micro-files when a canonical component or screen suite already exists is **prohibited** and constitutes an automatic **Stage 6 Cold Review `BOUNCE`** trigger.
+* **3. Delete Signature-Only Reflection Stubs (No 1-for-1 Robolectric Inflation)**:
+  * Pure `Class.forName("...Kt")` / `declaredMethods` signature-existence stubs provide zero behavioral signal beyond `compilePlayDebugKotlin`. When retiring such legacy stubs from `app/ui-reflection-baseline.txt`, **delete** the stub and repoint any linked `@Tst(...)` annotations to existing pure-JVM tests or the screen's consolidated `createComposeRule()` suite rather than converting each stub 1-for-1 into a new Robolectric test class.
+  * Genuine behavioral `createComposeRule()` verification remains mandatory whenever `@Composable` screens, dialogs, sections, or sheets are created or modified (`§5.4` / `REQ-PRO-132`).
 
 ### 5.5 Test Isolation: No Real Background Work with Mocked Android Contexts (Rule 66 — ATT-4840 / ATT-4864)
 * Plain JVM unit tests (MockK, no Robolectric) **MUST NOT** let production code start real asynchronous infrastructure — `DataStore` singletons (`TuningPreferencesDataStore`, `SettingsDataStore`), `stateIn(CoroutineScope(Dispatchers.Default))`, `WorkManager`, executors — with a mocked `Context`.
@@ -365,3 +377,4 @@ This document serves as the authoritative living source of truth for software en
 | `1.0.4` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Added §5.14 codifying SWE requirement-quality rules (`Q1`–`Q5`), feature-structured authoring, diff-scoped automated enforcement (`verify_requirement_governance.py` / `auto_gate.py`), and formal `[Retired]`/`[Superseded]` lifecycle governance (`REQ-PRO-161`, Finding `C-08`). |
 | `1.0.5` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Updated §5.14 upon Wave 4 completion: eliminated `LEGACY_MISSING_DESCRIPTION_REQS` and activated full-repository `Q1`–`Q5` enforcement across all living requirement shards (`REQ-PRO-161.5`). |
 | `1.0.6` | 2026-12-21 | Lane 2 Author (`ATT-10788`, `--as agent1`) | `ATT-10788` | Added §5.1a mandating real platform state-machine tests (e.g. Robolectric `ShadowAudioTrack` / `ShadowBluetoothGatt` / `ShadowSensorManager` or authentic AOSP transition sequences) or explicit on-device smoke verification for `AudioTrack`, `BluetoothGatt`, and `Sensor`/`SensorManager` validators (`Q51-01`), and reset `Status: Reviewed` (`Pending PO Sign-Off`) per §5.13. |
+| `1.0.7` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Clarified §5.4 and added §5.4a codifying the Lean Android Testing Pyramid & Anti-Fragmentation Policy (`REQ-PRO-195` / `Rule 8.10.4`: pure-JVM first with `createComposeRule()`/SQLite/`§5.1a` carve-outs, max 1 consolidated Robolectric UI suite per screen / extend canonical `*Test.kt`, delete signature-only `*Kt` reflection stubs without 1-for-1 Robolectric inflation), and updated `Working-Tip-State: Reviewed (delta since 5c891d1c)` per §5.13. |

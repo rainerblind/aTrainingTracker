@@ -607,7 +607,7 @@ class TestAspiceSweAudit(unittest.TestCase):
         self.assertIn("REQ-PRO-012", req_content)
         self.assertIn("TST-STR-017", req_content)
 
-    @tst("TST-PRO-191.1")
+    @tst("TST-PRO-191.1", "TST-PRO-195.1")
     def test_condensed_aspice_governance_byte_cap_and_core_rules_structure(self):
         """TST-PRO-191.1 / ATT-10410: aspice_governance.md stays <= 15,360 B while retaining all 9 Core Rules & CL1/CL2 invariants."""
         gov_abs = _repo_path(".agents/rules/aspice_governance.md")
