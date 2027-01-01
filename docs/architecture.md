@@ -1,7 +1,7 @@
 # Software Architecture: aTrainingTracker (ASPICE 4.0 SWE.2)
 
 **Document ID**: `DOC-ARC-MAIN`  
-**Version**: 1.0.140  
+**Version**: 1.0.141  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -367,7 +367,7 @@ In accordance with **ADR-001** ([`docs/architecture/adr_001_java_core_services_m
 All 68 telemetry metrics declared in `SensorType` (`SensorType.java`) follow a strict separation between internal SQLite/sensor-bus storage units (`SensorType.getInternalUnit()`), UI display formatting (`MyFormatter`, `MyHelper.getUnitsId()`), and file export conversions (`FitFileWriter`, `TCXFileWriter`, `GPXFileWriter`, `CSVFileWriter`, `GCFileWriter`). The authoritative 68-entry unit, sentinel, and export data dictionary is maintained in [`docs/architecture/sensor_units.md`](architecture/sensor_units.md) and enforced by JVM contract test `SensorTypeUnitsContractTest`.
 
 ### 5.5 Architecture Decision Records Registry (SWE.2.BP3, BP5, `REQ-ARC-005`, `REQ-PRO-116`)
-Foundational architectural choices, evaluated alternatives, and Chesterton's Fence invariants are recorded under `docs/architecture/` and enforced by `JavaCoreMigrationStrategyContractTest` (`ADR-001`) and `AdrCompletenessContractTest` (`ADR-002`..`ADR-007`):
+Foundational architectural choices, evaluated alternatives, and Chesterton's Fence invariants are recorded under `docs/architecture/` and enforced by `JavaCoreMigrationStrategyContractTest` (`ADR-001`) and `AdrCompletenessContractTest` (`ADR-002`..`ADR-008`):
 
 | ADR ID | Decision Title | Status | Document |
 | :--- | :--- | :--- | :--- |
@@ -378,6 +378,13 @@ Foundational architectural choices, evaluated alternatives, and Chesterton's Fen
 | `ADR-005` | Hybrid Preferences (`SharedPreferences` + Jetpack `DataStore`) | Retrospective (Pending PO Sign-Off) | [`adr_005_hybrid_preferences_datastore.md`](architecture/adr_005_hybrid_preferences_datastore.md) |
 | `ADR-006` | Incremental Single-Activity Compose Navigation (`MainActivityWithNavigation`) | Retrospective (Pending PO Sign-Off) | [`adr_006_incremental_compose_navigation.md`](architecture/adr_006_incremental_compose_navigation.md) |
 | `ADR-007` | Unified BLE & ANT+ Hardware Sensor Abstraction (`MyDevice` / `MyRemoteDevice`) | Retrospective (Pending PO Sign-Off) | [`adr_007_ble_ant_sensor_abstraction.md`](architecture/adr_007_ble_ant_sensor_abstraction.md) |
+| `ADR-008` | Multiplatform & Apple OS Readiness — Shared Core vs. Platform Adapter Boundary | Reviewed (Pending PO Sign-Off) | [`adr_008_multiplatform_apple_os_readiness.md`](architecture/adr_008_multiplatform_apple_os_readiness.md) |
+
+### 5.6 Multiplatform Target Boundary Summary (`ADR-008`)
+To prepare for long-term Apple OS (iOS / watchOS) support via Kotlin Multiplatform (KMP) and Compose Multiplatform without prematurely converting `:app` to a KMP Gradle build, [`ADR-008`](architecture/adr_008_multiplatform_apple_os_readiness.md) partitions all 6 SWE.2 layers into two target boundaries:
+- **Portable Shared Core (`commonMain`-targetable)**: Pure-Kotlin scientific, physiology, DSP, EKF/ERTS, spatial, clustering, parser, serializer, and session state-machine engines (`AutoPauseManager`, `PostWorkoutFinalizer`, `MultisportLapCoordinator`, `PowerPhysiologyCalculator`, `UnicycleOdometryEkf`, `ExtendedRtsOdometrySmoother`, `GeoMath`, `WorkoutParser`, `FitFileWriter`), pure-Kotlin domain/coordinate value models, repository port interfaces & `StateFlow` orchestration (`WorkoutRepository`, `ClusterWorkoutDataPort`, `SportingJourneyDataPorts`, `SupporterBillingOfferProvider`), platform-free ViewModel state/reducers, and pure Compose screens & Canvas charts (`TelemetryMetricGraphRenderer.kt`, `MmpDensityHeatmapRenderer`, `ElevationProfile.kt`).
+- **Platform Adapter Shells (`androidMain` / future `iosMain`)**: RF/hardware drivers (`BANALService`, `MyBTLEDevice`, `MyANTDevice` [Android-only], `PolarOnlineStreamingBridge` vs. future `CoreBluetooth`/`CoreLocation`/`CoreMotion`), OS background execution (`TrackerService`, `WorkoutPostProcessingService` vs. `HKWorkoutSession`), SQLite driver implementations behind DAO ports (`WorkoutSummariesDatabaseManager` / `SQLiteOpenHelper` vs. native SQLite), map renderer widget wrappers (`ATrainingTrackerMap.kt`, `GoogleMapsAvailabilityGuard`, `MapsforgeOfflineTileProvider` vs. `MapKit`/`MapLibre`), and Health/Billing/Background schedulers (`HealthConnectManager`, `SupporterBillingClient`, `WorkManager` vs. `HealthKit`, `StoreKit 2`, `BGTaskScheduler`).
+- **`ADR-001` Harmonization & Day-to-Day Rules**: Legacy Java core services and RF drivers remain `Keep` in Java (`ADR-001`) as part of the Android Platform Adapter Shell. Pragmatic day-to-day portability rules scoped strictly to **new and touched shared code** live in [`docs/coding_standards.md`](coding_standards.md) §1.13.
 
 ---
 
@@ -565,3 +572,4 @@ In accordance with **ASPICE SUP.8 (Configuration and Release Management)**, **SW
 | `1.0.138` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Updated developer sensor simulator & self-test runner paths from `tools/` to `device_testing/` (`REQ-PRO-192`). |
 | `1.0.139` | 2026-12-30 | Lane 2 Author (`ATT-10157`, `--as agent1`) | `ATT-10157` | Relocated `WorkoutRepository`, `PeriodsRepository`, `WorkoutDataMapper`, `WorkoutMmpRepositoryHelper`, `WorkoutMultiSourceSampleDiscovery`, `EquipmentDataProvider`, and `SportDataProvider` from `ui/aftermath/` to `repositories/` with zero-DB `typealias` shims; decomposed `WorkoutRepository` into a `< 1,000`-LoC thin facade + 6 `< 1,000`-LoC collaborators (`WorkoutRepositoryCacheSyncService`, `WorkoutLiveIngestionService`, `WorkoutTelemetryStreamService`, `WorkoutCropTransactionService`, `WorkoutLapMutationService`, `WorkoutBackfillAndRaceService`); encapsulated raw SQLite/`Cursor` access in `database/WorkoutSummariesRepositoryDao.kt` & `database/WorkoutSamplesRepositoryDao.kt`; migrated maintenance flags to `SettingsDataStore`; ratcheted `BASELINE_ALLOWED_UI_DB_CALLERS` (`9 -> 5`), `BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS` (`14 -> 13`), and `MAX_MONOLITH_FILE_LOC_BASELINE` (`2 -> 1`, removing `WorkoutRepository.kt`) (`REQ-DAT-057`, `Rule 8.8`). |
 | `1.0.140` | 2027-01-01 | Lane 3 Author (`ATT-11026`, `--as agent1`) | `ATT-11026` | Updated `HealthConnectHrvImporter` (`IF-SWE-08`) description in §2 (`Post-Workout Analytics & Periods`) for per-permission multi-signal Health Connect recovery ingestion (HRV, resting HR & overnight sleep into `OVERNIGHT_WEARABLE` without requiring HRV records) (`REQ-PER-031`, `REQ-HRV-041.6`, `REQ-SET-153.6`, `Rule 8.7`). |
+| `1.0.141` | 2027-01-01 | Lane 1 Author (`ATT-11105`, `--as agent1`) | `ATT-11105` | Registered `ADR-008` (`adr_008_multiplatform_apple_os_readiness.md`) in §5.5 and added §5.6 summarizing the 6-layer portable Shared Core (`commonMain`-targetable) vs. Platform Adapter Shell (`androidMain` / future `iosMain`) boundary harmonized with `ADR-001` (`REQ-PRO-116`, `Rule 8.8`). |

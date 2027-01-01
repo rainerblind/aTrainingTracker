@@ -24,10 +24,10 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Contract test enforcing retrospective Architecture Decision Record (`ADR-002`..`ADR-007`)
+ * Contract test enforcing Architecture Decision Record (`ADR-002`..`ADR-008`)
  * completeness, evaluated alternatives, honest PO sign-off metadata, architecture index links,
  * and JVM-reflection class grounding with strictly zero production source-text reading
- * (`REQ-PRO-049`, `REQ-PRO-116`, `TST-PRO-116`, `ATT-8161`).
+ * (`REQ-PRO-049`, `REQ-PRO-116`, `TST-PRO-116`, `ATT-8161`, `ATT-11105`).
  */
 // Linked test specs: TST-PRO-116
 class AdrCompletenessContractTest {
@@ -108,6 +108,35 @@ class AdrCompletenessContractTest {
                     "com.atrainingtracker.banalservice.devices.DeviceManager",
                     "com.atrainingtracker.banalservice.sensor.SensorType"
                 )
+            ),
+            AdrSpec(
+                id = "ADR-008",
+                filePath = "docs/architecture/adr_008_multiplatform_apple_os_readiness.md",
+                requiredClassFqcns = listOf(
+                    "com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseManager",
+                    "com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizer",
+                    "com.atrainingtracker.trainingtracker.tracker.MultisportLapCoordinator",
+                    "com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator",
+                    "com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf",
+                    "com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother",
+                    "com.atrainingtracker.trainingtracker.geo.GeoMath",
+                    "com.atrainingtracker.trainingtracker.ui.components.MmpDensityHeatmapRenderer",
+                    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModel",
+                    "com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard",
+                    "com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProvider",
+                    "com.atrainingtracker.trainingtracker.repositories.WorkoutRepository",
+                    "com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPort",
+                    "com.atrainingtracker.trainingtracker.database.WorkoutSummariesRepositoryDao",
+                    "com.atrainingtracker.trainingtracker.monetization.SupporterBillingOfferProvider",
+                    "com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriter",
+                    "com.atrainingtracker.trainingtracker.migration.parsers.WorkoutParser",
+                    "com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager",
+                    "com.atrainingtracker.trainingtracker.tracker.TrackerService",
+                    "com.atrainingtracker.banalservice.BANALService",
+                    "com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice",
+                    "com.atrainingtracker.banalservice.devices.ant_plus.MyANTDevice",
+                    "com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOnlineStreamingBridge"
+                )
             )
         )
 
@@ -137,7 +166,7 @@ class AdrCompletenessContractTest {
     }
 
     /**
-     * TST-PRO-116.1: Verifies ADR-002..007 structural completeness, >= 2 evaluated alternatives,
+     * TST-PRO-116.1: Verifies ADR-002..008 structural completeness, >= 2 evaluated alternatives,
      * honest PO sign-off status, and absence of phantom class names.
      */
     @Test
@@ -184,8 +213,8 @@ class AdrCompletenessContractTest {
 
     /**
      * TST-PRO-116.2: Verifies via JVM reflection (`Class.forName`) that all core classes
-     * cited across ADR-002..007 exist on the compiled classpath (zero production file reading)
-     * and that `docs/architecture.md` indexes ADR-001..007.
+     * cited across ADR-002..008 exist on the compiled classpath (zero production file reading)
+     * and that `docs/architecture.md` indexes ADR-001..008.
      */
     @Test
     fun testRetrospectiveAdrs_classesResolveViaReflectionAndIndexedInArchitectureDoc() {
@@ -204,6 +233,31 @@ class AdrCompletenessContractTest {
                 val simpleName = clazz.simpleName
                 assertTrue("${spec.id} must cite authentic class `$simpleName`", adrText.contains(simpleName))
             }
+        }
+    }
+
+    /**
+     * Verifies ADR-008 explicitly documents the 6-layer Shared Core vs. Platform Adapter boundary,
+     * Apple OS constraints, ADR-001 `Keep` harmonization, and coding standards cross-reference (ATT-11105).
+     */
+    @Test
+    fun testAdr008_definesSixLayerMultiplatformBoundaryAndAdr001Harmonization() {
+        val adr008Text = findRepoRootFile("docs/architecture/adr_008_multiplatform_apple_os_readiness.md").readText()
+        val requiredBoundaryTokens = listOf(
+            "commonMain",
+            "androidMain",
+            "iosMain",
+            "1. Presentation",
+            "2. Domain",
+            "3. Background Services",
+            "4. Data Layer",
+            "5. Persistence",
+            "6. Hardware",
+            "ADR-001",
+            "docs/coding_standards.md"
+        )
+        for (token in requiredBoundaryTokens) {
+            assertTrue("ADR-008 must document '$token'", adr008Text.contains(token))
         }
     }
 }
