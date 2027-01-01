@@ -36,11 +36,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.font.FontWeight
@@ -51,10 +53,10 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceSca
 import com.atrainingtracker.banalservice.ui.devices.devicedata.BikePowerFeatures
 import com.atrainingtracker.banalservice.ui.devices.devicedata.PowerFeatureDisplay
 import com.atrainingtracker.testing.GoldenScreenshotOutput
-import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -65,8 +67,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Behavioral Robolectric Compose UI tests & `Rule 8.5` multi-locale (`en`, `de`, `pl`) visual
- * proofs for [PowerMeterBalanceScaleSection] inside [PowerMeterSectionContent]
- * (`REQ-CON-084.5`, `TST-CON-085.4`).
+ * proofs for the conditional [PowerMeterBalanceScaleSection] explanatory card + toggle inside
+ * [PowerMeterSectionContent] (`REQ-CON-084.5`, `TST-CON-085.4`).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -75,44 +77,74 @@ class EditDevicePowerBalanceScaleUiTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private fun assertSegmentedRowSingleLineNoOverflow(labelPrefix: String) {
-        val rowBounds = composeRule.onNodeWithTag("power_meter_balance_scale_row").getUnclippedBoundsInRoot()
-        val buttonNodes = listOf(
-            "power_meter_balance_scale_auto",
-            "power_meter_balance_scale_half",
-            "power_meter_balance_scale_one"
-        ).map { tag ->
-            StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                node = composeRule.onNodeWithTag(tag, useUnmergedTree = true),
-                label = "$labelPrefix/$tag",
-                containerBounds = rowBounds
-            )
-        }
-        StressLocaleComposeTestHelper.assertNodesUniformSingleLineHeight(
-            nodes = buttonNodes,
-            label = "$labelPrefix/uniform_height"
-        )
-    }
-
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h800dp-xhdpi")
     @Tst("TST-CON-085.4")
-    fun bleBalanceSupportedShowsSegmentedSelectorAndDispatchesCallbacks_whileAntAndNonBalanceHideIt_tstCon085_4() {
+    fun compliantAntAndNonBalanceHideCard_whileAutoCorrectedAndOptedOutRenderToggleCard_tstCon085_4() {
+        // Pure gating contract
+        assertFalse(
+            shouldShowPowerBalanceScaleSection(
+                Protocol.BLUETOOTH_LE,
+                BikePowerFeatures(
+                    pedalPowerBalanceSupported = true,
+                    powerBalanceScaleMode = BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT
+                )
+            )
+        )
+        assertFalse(
+            shouldShowPowerBalanceScaleSection(
+                Protocol.ANT_PLUS,
+                BikePowerFeatures(
+                    pedalPowerBalanceSupported = true,
+                    powerBalanceScaleMode = BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
+                )
+            )
+        )
+        assertFalse(
+            shouldShowPowerBalanceScaleSection(
+                Protocol.BLUETOOTH_LE,
+                BikePowerFeatures(
+                    pedalPowerBalanceSupported = false,
+                    powerBalanceScaleMode = BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
+                )
+            )
+        )
+        assertTrue(
+            shouldShowPowerBalanceScaleSection(
+                Protocol.BLUETOOTH_LE,
+                BikePowerFeatures(
+                    pedalPowerBalanceSupported = true,
+                    powerBalanceScaleMode = BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
+                )
+            )
+        )
+        assertTrue(
+            shouldShowPowerBalanceScaleSection(
+                Protocol.BLUETOOTH_LE,
+                BikePowerFeatures(
+                    pedalPowerBalanceSupported = true,
+                    powerBalanceScaleMode = BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT
+                )
+            )
+        )
+
         val selectedEvents = mutableListOf<BlePowerBalanceScaleMode>()
 
         composeRule.setContent {
             ATrainingTrackerTheme(darkTheme = false, amoled = false) {
-                var currentMode by remember { mutableStateOf(BlePowerBalanceScaleMode.AUTO) }
+                var affectedMode by remember {
+                    mutableStateOf(BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT)
+                }
                 Column(
                     modifier = Modifier
                         .width(360.dp)
                         .background(MaterialTheme.colorScheme.background)
                         .padding(16.dp)
-                        .testTag("att10989_en_light_panel"),
+                        .testTag("att11049_en_light_panel"),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "ZW73-59847 (BLE, Balance supported)",
+                        text = "Compliant 0.5% BLE Power Meter (UI hidden)",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
@@ -122,7 +154,28 @@ class EditDevicePowerBalanceScaleUiTest {
                         features = BikePowerFeatures(
                             pedalPowerBalanceSupported = true,
                             crankRevolutionDataSupported = true,
-                            powerBalanceScaleMode = currentMode
+                            powerBalanceScaleMode = BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT
+                        ),
+                        displayFeatures = listOf(
+                            PowerFeatureDisplay("• Instantaneous Power", false),
+                            PowerFeatureDisplay("• Crank Revolution Data", false),
+                            PowerFeatureDisplay("• Pedal Power Balance", false)
+                        ),
+                        onPowerBalanceScaleModeSelected = {}
+                    )
+                    HorizontalDivider()
+                    Text(
+                        text = "Affected 1% BLE Power Meter (Card visible)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    PowerMeterSectionContent(
+                        protocol = Protocol.BLUETOOTH_LE,
+                        features = BikePowerFeatures(
+                            pedalPowerBalanceSupported = true,
+                            crankRevolutionDataSupported = true,
+                            powerBalanceScaleMode = affectedMode
                         ),
                         displayFeatures = listOf(
                             PowerFeatureDisplay("• Instantaneous Power", false),
@@ -130,7 +183,7 @@ class EditDevicePowerBalanceScaleUiTest {
                             PowerFeatureDisplay("• Pedal Power Balance", false)
                         ),
                         onPowerBalanceScaleModeSelected = { next ->
-                            currentMode = next
+                            affectedMode = next
                             selectedEvents.add(next)
                         }
                     )
@@ -143,62 +196,55 @@ class EditDevicePowerBalanceScaleUiTest {
                     )
                     PowerMeterSectionContent(
                         protocol = Protocol.ANT_PLUS,
-                        features = BikePowerFeatures(pedalPowerBalanceSupported = true),
+                        features = BikePowerFeatures(
+                            pedalPowerBalanceSupported = true,
+                            powerBalanceScaleMode = BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
+                        ),
                         displayFeatures = listOf(
                             PowerFeatureDisplay("• Instantaneous Power", false),
                             PowerFeatureDisplay("• Pedal Power Balance", false)
                         ),
                         onPowerBalanceScaleModeSelected = {}
                     )
-                    HorizontalDivider()
-                    Text(
-                        text = "BLE Single-Sided (no balance, hidden)",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    PowerMeterSectionContent(
-                        protocol = Protocol.BLUETOOTH_LE,
-                        features = BikePowerFeatures(pedalPowerBalanceSupported = false),
-                        displayFeatures = listOf(PowerFeatureDisplay("• Instantaneous Power", false)),
-                        onPowerBalanceScaleModeSelected = {}
-                    )
                 }
             }
         }
 
-        // Only the BLE+balance section renders the segmented row
+        // Strictly ONE balance quirk card rendered across all three power meters
+        composeRule.onAllNodesWithTag("power_meter_balance_scale_section").assertCountEquals(1)
         composeRule.onNodeWithTag("power_meter_balance_scale_section").assertIsDisplayed()
-        composeRule.onNodeWithTag("power_meter_balance_scale_auto").assertIsSelected()
-        assertSegmentedRowSingleLineNoOverflow("en-light")
+        composeRule.onNodeWithTag("power_meter_balance_scale_subtitle").assertIsDisplayed()
+        composeRule.onNodeWithTag("power_meter_balance_scale_switch").assertIsOn()
 
-        composeRule.onNodeWithTag("power_meter_balance_scale_one").performClick()
-        composeRule.onNodeWithTag("power_meter_balance_scale_one").assertIsSelected()
-        composeRule.onNodeWithTag("power_meter_balance_scale_half").performClick()
-        composeRule.onNodeWithTag("power_meter_balance_scale_half").assertIsSelected()
-        composeRule.onNodeWithTag("power_meter_balance_scale_auto").performClick()
-        composeRule.onNodeWithTag("power_meter_balance_scale_auto").assertIsSelected()
+        val bmp = composeRule.onNodeWithTag("att11049_en_light_panel").captureToImage().asAndroidBitmap()
+        val out = GoldenScreenshotOutput.saveBitmapPng(
+            bmp,
+            "docs/engineering/walkthroughs/img/ATT-11049_en_light_balance_card.png"
+        )
+        assertTrue(out.exists() && out.length() > 0L)
+
+        // Toggle OFF -> USER_OPTED_OUT_HALF_PERCENT (card remains visible so user can re-enable)
+        composeRule.onNodeWithTag("power_meter_balance_scale_switch").performClick()
+        composeRule.onNodeWithTag("power_meter_balance_scale_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("power_meter_balance_scale_switch").assertIsOff()
+
+        // Toggle ON -> AUTO_CORRECTED_ONE_PERCENT
+        composeRule.onNodeWithTag("power_meter_balance_scale_switch").performClick()
+        composeRule.onNodeWithTag("power_meter_balance_scale_switch").assertIsOn()
+
         assertEquals(
             listOf(
-                BlePowerBalanceScaleMode.ONE_PERCENT,
-                BlePowerBalanceScaleMode.HALF_PERCENT,
-                BlePowerBalanceScaleMode.AUTO
+                BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT,
+                BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
             ),
             selectedEvents
         )
-
-        val bmp = composeRule.onNodeWithTag("att10989_en_light_panel").captureToImage().asAndroidBitmap()
-        val out = GoldenScreenshotOutput.saveBitmapPng(
-            bmp,
-            "docs/engineering/walkthroughs/img/ATT-10989_en_light_balance_scale.png"
-        )
-        assertTrue(out.exists() && out.length() > 0L)
     }
 
     @Test
     @Config(qualifiers = "de-rDE-w360dp-h800dp-xhdpi")
     @Tst("TST-CON-085.4")
-    fun germanStressLocale130PctFontScaleLight_rendersSingleLineSegmentedButtonsCleanly_tstCon085_4() {
+    fun germanStressLocale130PctFontScaleLight_rendersExplanatoryToggleCardCleanly_tstCon085_4() {
         composeRule.setContent {
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(
@@ -210,10 +256,10 @@ class EditDevicePowerBalanceScaleUiTest {
                             .width(360.dp)
                             .background(MaterialTheme.colorScheme.background)
                             .padding(16.dp)
-                            .testTag("att10989_de_light_130")
+                            .testTag("att11049_de_light_130")
                     ) {
                         PowerMeterBalanceScaleSection(
-                            selectedMode = BlePowerBalanceScaleMode.AUTO,
+                            selectedMode = BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT,
                             onModeSelected = {}
                         )
                     }
@@ -221,12 +267,14 @@ class EditDevicePowerBalanceScaleUiTest {
             }
         }
 
-        assertSegmentedRowSingleLineNoOverflow("de-light-130")
+        composeRule.onNodeWithTag("power_meter_balance_scale_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("power_meter_balance_scale_subtitle").assertIsDisplayed()
+        composeRule.onNodeWithTag("power_meter_balance_scale_switch").assertIsOn()
 
-        val bmp = composeRule.onNodeWithTag("att10989_de_light_130").captureToImage().asAndroidBitmap()
+        val bmp = composeRule.onNodeWithTag("att11049_de_light_130").captureToImage().asAndroidBitmap()
         val out = GoldenScreenshotOutput.saveBitmapPng(
             bmp,
-            "docs/engineering/walkthroughs/img/ATT-10989_de_light_130_balance_scale.png"
+            "docs/engineering/walkthroughs/img/ATT-11049_de_light_130_balance_card.png"
         )
         assertTrue(out.exists() && out.length() > 0L)
     }
@@ -234,7 +282,7 @@ class EditDevicePowerBalanceScaleUiTest {
     @Test
     @Config(qualifiers = "pl-rPL-w360dp-h800dp-xhdpi")
     @Tst("TST-CON-085.4")
-    fun polishStressLocale130PctFontScaleDark_rendersSingleLineSegmentedButtonsCleanly_tstCon085_4() {
+    fun polishStressLocale130PctFontScaleDark_rendersExplanatoryToggleCardCleanly_tstCon085_4() {
         composeRule.setContent {
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(
@@ -246,10 +294,10 @@ class EditDevicePowerBalanceScaleUiTest {
                             .width(360.dp)
                             .background(MaterialTheme.colorScheme.background)
                             .padding(16.dp)
-                            .testTag("att10989_pl_dark_130")
+                            .testTag("att11049_pl_dark_130")
                     ) {
                         PowerMeterBalanceScaleSection(
-                            selectedMode = BlePowerBalanceScaleMode.ONE_PERCENT,
+                            selectedMode = BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT,
                             onModeSelected = {}
                         )
                     }
@@ -257,12 +305,14 @@ class EditDevicePowerBalanceScaleUiTest {
             }
         }
 
-        assertSegmentedRowSingleLineNoOverflow("pl-dark-130")
+        composeRule.onNodeWithTag("power_meter_balance_scale_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("power_meter_balance_scale_subtitle").assertIsDisplayed()
+        composeRule.onNodeWithTag("power_meter_balance_scale_switch").assertIsOff()
 
-        val bmp = composeRule.onNodeWithTag("att10989_pl_dark_130").captureToImage().asAndroidBitmap()
+        val bmp = composeRule.onNodeWithTag("att11049_pl_dark_130").captureToImage().asAndroidBitmap()
         val out = GoldenScreenshotOutput.saveBitmapPng(
             bmp,
-            "docs/engineering/walkthroughs/img/ATT-10989_pl_dark_130_balance_scale.png"
+            "docs/engineering/walkthroughs/img/ATT-11049_pl_dark_130_balance_card.png"
         )
         assertTrue(out.exists() && out.length() > 0L)
     }

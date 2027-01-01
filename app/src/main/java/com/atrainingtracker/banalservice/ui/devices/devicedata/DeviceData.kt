@@ -312,7 +312,7 @@ data class BikePowerFeatures(
     val offsetCompensationSupported: Boolean = false,
     val crankLengthAdjustmentSupported: Boolean = false,
     val enhancedOffsetCompensationSupported: Boolean = false,
-    val powerBalanceScaleMode: BlePowerBalanceScaleMode = BlePowerBalanceScaleMode.AUTO
+    val powerBalanceScaleMode: BlePowerBalanceScaleMode = BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT
 ) {
     /**
      * A companion object to hold the logic for creating an instance

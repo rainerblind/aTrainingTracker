@@ -445,7 +445,7 @@ class EditDeviceViewModelTest {
             calibrationFactor = null,
             powerFeatures = BikePowerFeatures(
                 pedalPowerBalanceSupported = true,
-                powerBalanceScaleMode = com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.AUTO
+                powerBalanceScaleMode = com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT
             ),
             isConnected = false,
             mainValue = null,
@@ -464,16 +464,16 @@ class EditDeviceViewModelTest {
         viewModel.loadInitialDeviceData(105L)
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(
-            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.AUTO,
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.AUTO_CORRECTED_ONE_PERCENT,
             viewModel.deviceSnapshot.value?.powerFeatures?.powerBalanceScaleMode
         )
 
         // Draft mutation does not persist before Save
         viewModel.onPowerBalanceScaleModeChanged(
-            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.ONE_PERCENT
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT
         )
         assertEquals(
-            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.ONE_PERCENT,
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT,
             viewModel.deviceSnapshot.value?.powerFeatures?.powerBalanceScaleMode
         )
         coVerify(exactly = 0) { mockRepo.updateDevice(any(), any()) }
@@ -483,11 +483,11 @@ class EditDeviceViewModelTest {
         assertEquals(null, viewModel.deviceSnapshot.value)
         coVerify(exactly = 0) { mockRepo.updateDevice(any(), any()) }
 
-        // Reload, change to HALF_PERCENT, Save -> persists updated mode
+        // Reload, change to USER_OPTED_OUT_HALF_PERCENT, Save -> persists updated mode
         viewModel.loadInitialDeviceData(105L)
         testDispatcher.scheduler.advanceUntilIdle()
         viewModel.onPowerBalanceScaleModeChanged(
-            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.HALF_PERCENT
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT
         )
         viewModel.saveChanges()
         testDispatcher.scheduler.advanceUntilIdle()
@@ -496,7 +496,7 @@ class EditDeviceViewModelTest {
                 match {
                     it.id == 105L &&
                         it.powerFeatures?.powerBalanceScaleMode ==
-                        com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.HALF_PERCENT
+                        com.atrainingtracker.banalservice.devices.bluetooth_le.BlePowerBalanceScaleMode.USER_OPTED_OUT_HALF_PERCENT
                 },
                 any()
             )

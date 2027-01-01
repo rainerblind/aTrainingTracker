@@ -732,8 +732,9 @@ class EditDeviceViewModel internal constructor(
     }
 
     /**
-     * Stages a per-device BLE pedal power balance scaling override in draft state without writing
-     * to `Devices.db` or broadcasting until [saveChanges] is called (`REQ-CON-084.5`, `REQ-UI-2799.2`).
+     * Stages a per-device BLE pedal power balance correction toggle (`AUTO_CORRECTED_ONE_PERCENT`
+     * <-> `USER_OPTED_OUT_HALF_PERCENT`) in draft state without writing to `Devices.db` or
+     * broadcasting until [saveChanges] is called (`REQ-CON-084.5`, `REQ-UI-2799.2`).
      */
     fun onPowerBalanceScaleModeChanged(mode: BlePowerBalanceScaleMode) {
         updateState { current ->

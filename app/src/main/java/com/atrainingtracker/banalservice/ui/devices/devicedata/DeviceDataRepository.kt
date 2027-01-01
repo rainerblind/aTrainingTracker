@@ -169,6 +169,16 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
                     list.map { if (it.id == deviceId) it.copy(baselineCircumference = baselineMeters) else it }
                 }
             }
+            BikePowerSensorsHelper.setPowerBalanceScalePersistedListener { deviceId, mergedFlags ->
+                val features = BikePowerFeatures.fromFeatureFlags(mergedFlags)
+                INSTANCE?._allDevices?.update { list ->
+                    list.map { dev ->
+                        if (dev.id == deviceId && dev.deviceType == DeviceType.BIKE_POWER) {
+                            dev.copy(powerFeaturesFlags = mergedFlags, powerFeatures = features)
+                        } else dev
+                    }
+                }
+            }
             CrankLengthPersistencePort.registerProvider { ctx -> getInstance(ctx) }
         }
 
@@ -536,13 +546,17 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     ): Int? {
         val isBlePower = finalState.protocol == Protocol.BLUETOOTH_LE &&
             finalState.deviceType == DeviceType.BIKE_POWER
-        val oldMode = originalState.powerFeatures?.powerBalanceScaleMode ?: BlePowerBalanceScaleMode.AUTO
-        val newMode = finalState.powerFeatures?.powerBalanceScaleMode ?: BlePowerBalanceScaleMode.AUTO
+        val oldMode = originalState.powerFeatures?.powerBalanceScaleMode
+            ?: BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT
+        val newMode = finalState.powerFeatures?.powerBalanceScaleMode
+            ?: BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT
         return if (isBlePower && oldMode != newMode) {
-            val freshFlags = devicesDatabaseManager.getBikePowerSensorFlags(finalState.id)
-            val mergedFlags = BikePowerSensorsHelper.withPowerBalanceScaleMode(freshFlags, newMode)
-            devicesDatabaseManager.putBikePowerSensorFlags(finalState.id, mergedFlags)
-            mergedFlags
+            synchronized(BikePowerSensorsHelper.BIKE_POWER_SENSOR_FLAGS_LOCK) {
+                val freshFlags = devicesDatabaseManager.getBikePowerSensorFlags(finalState.id)
+                val mergedFlags = BikePowerSensorsHelper.withPowerBalanceScaleMode(freshFlags, newMode)
+                devicesDatabaseManager.putBikePowerSensorFlags(finalState.id, mergedFlags)
+                mergedFlags
+            }
         } else {
             null
         }
@@ -614,7 +628,8 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
         ) {
             sendPowerBalanceScaleChangedBroadcast(
                 finalState.id,
-                finalState.powerFeatures?.powerBalanceScaleMode ?: BlePowerBalanceScaleMode.AUTO
+                finalState.powerFeatures?.powerBalanceScaleMode
+                    ?: BlePowerBalanceScaleMode.STANDARD_HALF_PERCENT
             )
         }
         dispatchRunSpeedSyncIfNeeded(originalState, finalState, preserveRunSpeedFallbackFactor, equipmentLinksModified)
