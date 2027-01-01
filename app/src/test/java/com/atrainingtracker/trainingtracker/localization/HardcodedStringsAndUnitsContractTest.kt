@@ -97,7 +97,8 @@ class HardcodedStringsAndUnitsContractTest {
 
     @Test
     fun `MainActivityWithNavigation and ZoneCalculatorDialog use extracted string resources`() {
-        val mainNav = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/activities/MainActivityWithNavigation.kt")
+        val mainNav = loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/activities/MainActivityWithNavigation.kt") +
+            loadSource("app/src/main/java/com/atrainingtracker/trainingtracker/activities/SensorBatteryMonitorDelegate.kt")
         assertTrue("MainActivityWithNavigation must use destination_not_yet_implemented", mainNav.contains("R.string.destination_not_yet_implemented"))
         assertTrue("MainActivityWithNavigation must use sensor string resource fallback", mainNav.contains("R.string.sensor"))
 
