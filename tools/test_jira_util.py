@@ -5979,6 +5979,8 @@ class TestAtt10505WeeklyQaSampleFrame(unittest.TestCase):
     @tst("TST-PRO-186.1")
     def test_weekly_qa_pool_jql_uses_resolved_and_final_review_human_and_draw_cli_finalizes(self):
         jql = jira_util._build_weekly_qa_pool_jql("2026-12-07", "2026-12-14")
+        self.assertIn("issuetype in (10006, 10007, 10008)", jql)
+        self.assertNotIn("Verbesserung", jql)
         self.assertIn('status = "Erledigt" AND resolved >= "2026-12-07" AND resolved < "2026-12-14"', jql)
         self.assertIn('status = "Final Review (Human)" AND updated >= "2026-12-07" AND updated < "2026-12-14"', jql)
         self.assertNotIn('status in ("Final Review (Human)", "Erledigt") AND updated', jql)
@@ -6019,11 +6021,13 @@ class TestAtt10505WeeklyQaSampleFrame(unittest.TestCase):
             self.assertEqual(cli_out["week"], "2026-KW50")
             self.assertEqual(cli_out["seed"], 202650)
             self.assertEqual(cli_out["population_size"], 8)
+            self.assertEqual(cli_out["issue_type_counts"], {"Bug": 1, "Feature": 6, "Verbesserung": 1})
             self.assertEqual(cli_out["ceremony_excluded_count"], 1)
             self.assertTrue(os.path.isfile(meta_file))
             mock_upd_desc.assert_called_once()
             updated_desc = mock_upd_desc.call_args.args[1]
             self.assertIn("Finalized Audit-Time Sample", updated_desc)
+            self.assertIn("*Issue Types (`N=8`)*: `Bug`=1, `Feature`=6, `Verbesserung`=1", updated_desc)
             self.assertIn("ATT-10300 (tier-a)", updated_desc)
             self.assertIn("ATT-10301 (tier-b)", updated_desc)
 
@@ -6154,6 +6158,96 @@ class TestAtt10505WeeklyQaSampleFrame(unittest.TestCase):
         self.assertEqual(res2["ceremony_excluded_count"], 0)
         self.assertEqual(res2["selected_keys"], res1["selected_keys"])
         self.assertEqual(res2["candidate_pool"], res1["candidate_pool"])
+
+    @tst("TST-PRO-186.1")
+    def test_att11002_jql_uses_numeric_issuetype_ids_and_no_sibling_verbesserung_jql(self):
+        self.assertEqual(jira_util.WEEKLY_QA_POOL_ISSUETYPE_IDS, ("10006", "10007", "10008"))
+        self.assertEqual(jira_util.ISSUE_TYPE_ALIASES["bug"], "10006")
+        self.assertEqual(jira_util.ISSUE_TYPE_ALIASES["feature"], "10007")
+        self.assertEqual(jira_util.ISSUE_TYPE_ALIASES["verbesserung"], "10008")
+        self.assertEqual(jira_util.ISSUE_TYPE_ALIASES["improvement"], "10008")
+
+        jql = jira_util._build_weekly_qa_pool_jql("2026-12-21", "2026-12-28")
+        self.assertIn("issuetype in (10006, 10007, 10008)", jql)
+        self.assertNotIn("Verbesserung", jql)
+
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        bad_jql_re = re.compile(r"\bissuetype\b[^\n'\"]*\bVerbesserung\b", re.IGNORECASE)
+        offenders = []
+        for root, dirs, files in os.walk(tools_dir):
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", "hoechstmass")]
+            for fname in sorted(files):
+                if not fname.endswith(".py") or fname.startswith("test_"):
+                    continue
+                fpath = os.path.join(root, fname)
+                with open(fpath, "r", encoding="utf-8") as fh:
+                    for lineno, line in enumerate(fh, start=1):
+                        if bad_jql_re.search(line):
+                            offenders.append(f"{os.path.relpath(fpath, tools_dir)}:{lineno}: {line.strip()}")
+        self.assertEqual(offenders, [], f"Localized 'Verbesserung' in JQL issuetype filter: {offenders}")
+
+    @tst("TST-PRO-186.3")
+    def test_att11002_verbesserung_and_improvement_counted_persisted_printed_and_flagged(self):
+        mixed_pool = [
+            {"key": "ATT-11001", "fields": {"summary": "Bug fix", "labels": ["tier-a"], "issuetype": {"id": "10006", "name": "Bug"}}},
+            {"key": "ATT-11002", "fields": {"summary": "New feat", "labels": ["tier-b"], "issuetype": {"id": "10007", "name": "Feature"}}},
+            {"key": "ATT-11003", "fields": {"summary": "Localized Verbesserung", "labels": ["tier-a"], "issuetype": {"id": "10008", "name": "Verbesserung"}}},
+            {"key": "ATT-11004", "fields": {"summary": "Canonical Improvement", "labels": ["tier-b"], "issuetype": {"name": "Improvement"}}},
+            {"key": "ATT-11005", "fields": {"summary": "ID-only 10008", "labels": ["tier-c"], "issuetype": {"id": "10008"}}},
+            {"key": "ATT-11009", "fields": {"summary": "Wochen Review & Retro - 2026-KW52", "labels": ["weekly-retro"], "issuetype": {"id": "10008", "name": "Verbesserung"}}},
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            meta_file = os.path.join(tmpdir, "weekly_qa_2026_KW52_pool.json")
+            stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=mixed_pool), \
+                 patch("jira_util.update_issue_description") as mock_upd, \
+                 contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+                jira_util._run_draw_weekly_qa_sample_cli(
+                    ["draw-weekly-qa-sample", "--week", "2026-KW52", "--ticket", "ATT-10935", "--persist", "--out-meta", meta_file],
+                    active_role="qa",
+                )
+            with open(meta_file, "r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            desc = mock_upd.call_args.args[1]
+
+        self.assertEqual(loaded["population_size"], 5)
+        self.assertEqual(loaded["issue_type_counts"], {"Bug": 1, "Feature": 1, "Verbesserung": 3})
+        self.assertEqual(sum(loaded["issue_type_counts"].values()), loaded["population_size"])
+        self.assertIn("*Issue Types (`N=5`)*: `Bug`=1, `Feature`=1, `Verbesserung`=3", desc)
+        self.assertNotIn("warning: 0", desc)
+        self.assertIn("issue_types=(Bug=1, Feature=1, Verbesserung=3)", stdout_buf.getvalue())
+        self.assertEqual(stderr_buf.getvalue(), "")
+
+        reproduced = jira_util.select_stratified_weekly_qa_sample(loaded["candidate_pool"], seed=loaded["seed"])
+        self.assertEqual(reproduced["issue_type_counts"], loaded["issue_type_counts"])
+        self.assertEqual(reproduced["selected_keys"], loaded["selected_keys"])
+        self.assertEqual(reproduced["candidate_pool"], loaded["candidate_pool"])
+
+        missing_verb_pool = [
+            {"key": "ATT-11011", "fields": {"summary": "Bug only", "labels": ["tier-a"], "issuetype": {"id": "10006", "name": "Bug"}}},
+            {"key": "ATT-11012", "fields": {"summary": "Feature only", "labels": ["tier-b"], "issuetype": {"id": "10007", "name": "Feature"}}},
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            meta_file = os.path.join(tmpdir, "weekly_qa_2026_KW52_missing.json")
+            stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=missing_verb_pool), \
+                 patch("jira_util.update_issue_description") as mock_upd, \
+                 contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+                jira_util._run_draw_weekly_qa_sample_cli(
+                    ["draw-weekly-qa-sample", "--week", "2026-KW52", "--ticket", "ATT-10935", "--persist", "--out-meta", meta_file],
+                    active_role="qa",
+                )
+            with open(meta_file, "r", encoding="utf-8") as fh:
+                loaded_missing = json.load(fh)
+            desc_missing = mock_upd.call_args.args[1]
+
+        self.assertEqual(loaded_missing["issue_type_counts"], {"Bug": 1, "Feature": 1, "Verbesserung": 0})
+        self.assertIn("*(warning: 0 Verbesserung tickets in pool)*", desc_missing)
+        self.assertIn("issue_types=(Bug=1, Feature=1, Verbesserung=0)", stdout_buf.getvalue())
+        self.assertIn("Warning:", stderr_buf.getvalue())
+        self.assertIn("Verbesserung", stderr_buf.getvalue())
 
 
 class TestATT10503QuotaProbeCapAndTruncation(unittest.TestCase):

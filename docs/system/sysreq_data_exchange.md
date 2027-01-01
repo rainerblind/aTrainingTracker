@@ -1,7 +1,7 @@
 # System Requirements Specification: Data Exchange and Cloud Integration
 
 **Document ID**: `DOC-SYS-DEX`  
-**Version**: 2.0.30  
+**Version**: 2.0.31  
 **ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1–BP5)  
 **Requirement Reference**: `REQ-PRO-055` (`REQ-PRO-055.1`, `REQ-PRO-055.2`), `REQ-PRO-152` (`REQ-PRO-152.2`)  
 **Test Reference**: `TST-PRO-055` (`TST-PRO-055.1`–`TST-PRO-055.3`), `TST-PRO-152` (`TST-PRO-152.2`)  
@@ -245,3 +245,4 @@ Generated deterministically from authoritative `- **System Requirement(s)**:` fi
 | `2.0.29` | 2026-12-25 | Lane 1 Author (`ATT-10258`, `--as agent1`) | `ATT-10258` | Linked `[Planned]` `REQ-EXP-060` (`ExportManager.java`, `ExportStatusGroup.kt`, `ExportStatusDataProvider.kt`, `ExportStatusRepository.kt`, `ExportNotificationManager.kt`) under `SYSREQ-DEX-001` and `SYSREQ-DEX-004` in §4 parity (`Rule 8.7`: zero net-new production filenames). |
 | `2.0.30` | 2026-12-29 | Lane 1 Author (`ATT-11014`, `--as agent1`) | `ATT-11014` | Linked `[Planned]` `REQ-DAT-056` (`MigrationEngine.kt`, `AuthCredentialsStore.kt`) under `SYSREQ-DEX-005` and `SYSREQ-DEX-006` in §4 parity (`Rule 8.7`: zero net-new production filenames). |
 | `2.0.31` | 2027-01-01 | Lane 1 Author (`ATT-11023`, `--as agent1`) | `ATT-11023` | Linked `[Verified]` `REQ-MIG-074` (`DropboxBackupManager.kt`) under `SYSREQ-DEX-004` and `SYSREQ-DEX-005` in §4 parity (`Rule 8.7`: zero net-new production filenames). |
+| `2.0.31` | 2027-01-01 | Lane 3 Author (`ATT-11119`, `--as agent1`) | `ATT-11119` | Retroactive monotonic `**Version**` header bump (`2.0.30` -> `2.0.31`) for `ATT-11023` (`e7ba8125`) chunked Dropbox Upload Sessions (`REQ-PRO-120.2`). |

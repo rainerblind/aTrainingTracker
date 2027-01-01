@@ -798,32 +798,6 @@ private fun formatPrimaryHrvTooltipLine(
  * (`HealthConnect:com.ouraring.oura,fi.polar.polarflow`) provenance formats.
  */
 @VisibleForTesting
-internal fun parseProvenanceBadge(notes: String?): String {
-    if (notes == null || !notes.startsWith("HealthConnect", ignoreCase = true)) return "Health Connect"
-    val parts = notes.split(":")
-    if (parts.size >= 2) {
-        val appNames = parts[1]
-            .split(",")
-            .map { resolveWearableAppName(it.trim().lowercase()) }
-            .filter { it.isNotBlank() }
-            .distinct()
-        if (appNames.isNotEmpty()) {
-            return "Health Connect (${appNames.joinToString(" / ")})"
-        }
-    }
-    return "Health Connect"
-}
-
-private fun resolveWearableAppName(pkg: String): String = when {
-    pkg.isBlank() -> ""
-    pkg.contains("oura") -> "Oura"
-    pkg.contains("fitbit") -> "Fitbit"
-    pkg.contains("whoop") -> "Whoop"
-    pkg.contains("garmin") -> "Garmin"
-    pkg.contains("shealth") || pkg.contains("samsung") -> "Samsung Health"
-    pkg.contains("fitness") || pkg.contains("google") -> "Google Fit"
-    pkg.contains("withings") -> "Withings"
-    pkg.contains("polar") -> "Polar"
-    pkg.contains("coros") -> "Coros"
-    else -> pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
-}
+internal fun parseProvenanceBadge(notes: String?): String =
+    com.atrainingtracker.trainingtracker.ui.athleteprofile.formatHealthConnectProvenanceOrNull(notes)
+        ?: "Health Connect"

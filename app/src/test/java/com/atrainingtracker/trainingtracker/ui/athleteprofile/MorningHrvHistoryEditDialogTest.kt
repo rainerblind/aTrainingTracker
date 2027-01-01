@@ -33,10 +33,13 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -594,10 +597,10 @@ class MorningHrvHistoryEditDialogTest {
             ) {
                 ATrainingTrackerTheme(darkTheme = false) {
                     Column(modifier = Modifier.width(360.dp)) {
-                        HrvHistoryEntryRow(
-                            entry = sample,
-                            onClick = {},
-                            onDeleteClick = {}
+                        HrvHistoryDayCard(
+                            dayGroup = HrvHistoryDayGroup(sample.dateIso, listOf(sample)),
+                            onEditEntry = {},
+                            onDeleteEntry = {}
                         )
                         MorningHrvHistoryEditDialog(
                             entry = sample,
@@ -661,15 +664,15 @@ class MorningHrvHistoryEditDialogTest {
         composeRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
                 Column {
-                    HrvHistoryEntryRow(
-                        entry = legacyFresh,
-                        onClick = { editingEntry = legacyFresh },
-                        onDeleteClick = {}
+                    HrvHistoryDayCard(
+                        dayGroup = HrvHistoryDayGroup(legacyFresh.dateIso, listOf(legacyFresh)),
+                        onEditEntry = { editingEntry = it },
+                        onDeleteEntry = {}
                     )
-                    HrvHistoryEntryRow(
-                        entry = legacySore,
-                        onClick = { editingEntry = legacySore },
-                        onDeleteClick = {}
+                    HrvHistoryDayCard(
+                        dayGroup = HrvHistoryDayGroup(legacySore.dateIso, listOf(legacySore)),
+                        onEditEntry = { editingEntry = it },
+                        onDeleteEntry = {}
                     )
                 }
                 editingEntry?.let { entry ->
@@ -1023,9 +1026,21 @@ class MorningHrvHistoryEditDialogTest {
         composeRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
                 Column {
-                    HrvHistoryEntryRow(entry = polarRhrAndSleep, onClick = {}, onDeleteClick = {})
-                    HrvHistoryEntryRow(entry = sleepOnly, onClick = {}, onDeleteClick = {})
-                    HrvHistoryEntryRow(entry = legacyZeroRhrAndNanHrv, onClick = {}, onDeleteClick = {})
+                    HrvHistoryDayCard(
+                        dayGroup = HrvHistoryDayGroup(polarRhrAndSleep.dateIso, listOf(polarRhrAndSleep)),
+                        onEditEntry = {},
+                        onDeleteEntry = {}
+                    )
+                    HrvHistoryDayCard(
+                        dayGroup = HrvHistoryDayGroup(sleepOnly.dateIso, listOf(sleepOnly)),
+                        onEditEntry = {},
+                        onDeleteEntry = {}
+                    )
+                    HrvHistoryDayCard(
+                        dayGroup = HrvHistoryDayGroup(legacyZeroRhrAndNanHrv.dateIso, listOf(legacyZeroRhrAndNanHrv)),
+                        onEditEntry = {},
+                        onDeleteEntry = {}
+                    )
                     HrvEntryReadOnlyHeaderCard(entry = legacyZeroRhrAndNanHrv)
                 }
             }
@@ -1033,10 +1048,14 @@ class MorningHrvHistoryEditDialogTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("hrv_history_entry_51").assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_entry_metrics_51").assertIsDisplayed()
         composeRule.onNodeWithTag("hrv_history_entry_sleep_51").assertIsDisplayed()
-        composeRule.onNodeWithText("ln(rMSSD): -- | rMSSD: -- | HR: 51 bpm").assertIsDisplayed()
+        composeRule.onNodeWithText("HR: 51 bpm").assertIsDisplayed()
         composeRule.onNodeWithTag("hrv_history_entry_52").assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_entry_metrics_52").assertDoesNotExist()
         composeRule.onNodeWithTag("hrv_history_entry_53").assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_entry_metrics_53").assertDoesNotExist()
+        composeRule.onNodeWithText("--", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("0 bpm", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("0.0 ms", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("NaN", substring = true).assertDoesNotExist()
@@ -1051,5 +1070,241 @@ class MorningHrvHistoryEditDialogTest {
                 bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
         }
+    }
+
+    @Test
+    @Tst("TST-HRV-040")
+    fun groupedDayCards_renderSingleDateHeading_omitEmptyPlaceholders_andIsolatePerEntryActions_ATT11132() {
+        val wakingJan01 = HrvReadinessEntry(
+            id = 101L,
+            timestampMs = 1_798_786_800_000L,
+            dateIso = "2027-01-01",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 70,
+            rmssdMs = 17.9,
+            lnRmssd = 2.89,
+            posture = HrvPosture.SEATED,
+            isPrimaryForDay = true,
+            sleepDurationMin = 300,
+            sleepBedtimeMin = 180,
+            sleepWakeMin = 480,
+            sleepQuality1To5 = 4,
+            morningEnergy1To5 = 4,
+            muscleSoreness1To5 = 1,
+            contextTags = "Alcohol:4+"
+        )
+        val polarSleepOnlyJan01 = HrvReadinessEntry(
+            id = 102L,
+            timestampMs = 1_798_788_960_000L,
+            dateIso = "2027-01-01",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = null,
+            rmssdMs = null,
+            lnRmssd = null,
+            posture = HrvPosture.OVERNIGHT_WEARABLE,
+            notes = "HealthConnect:fi.polar.polarflow",
+            sleepDurationMin = 330,
+            sleepBedtimeMin = 186,
+            sleepWakeMin = 516
+        )
+        val polarRhrOnlyDec31 = HrvReadinessEntry(
+            id = 103L,
+            timestampMs = 1_798_702_500_000L,
+            dateIso = "2026-12-31",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 51,
+            rmssdMs = null,
+            lnRmssd = null,
+            posture = HrvPosture.OVERNIGHT_WEARABLE,
+            notes = "HealthConnect:fi.polar.polarflow",
+            sleepDurationMin = 389,
+            sleepBedtimeMin = 106,
+            sleepWakeMin = 495
+        )
+        val hrvOnlyDec30 = HrvReadinessEntry(
+            id = 104L,
+            timestampMs = 1_798_614_000_000L,
+            dateIso = "2026-12-30",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = null,
+            rmssdMs = 62.0,
+            lnRmssd = 4.13,
+            posture = HrvPosture.SUPINE
+        )
+
+        val deletedIds = mutableListOf<Long>()
+        val hrvTabIndex = resolveFitnessHubTabs(
+            enablePmcModel = false,
+            enableCardioPowerDynamics = false,
+            hasMmpBenchmarks = false
+        ).indexOf(R.string.fitness_tab_hrv)
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                AthleteProfileContent(
+                    uiState = AthleteProfileUiState(
+                        enablePmcModel = false,
+                        enableCardioPowerDynamics = false,
+                        hasHrvReadings = true,
+                        hrvReadinessEntries = listOf(
+                            hrvOnlyDec30,
+                            polarSleepOnlyJan01,
+                            wakingJan01,
+                            polarRhrOnlyDec31
+                        ),
+                        morningCheckEditConfig = MorningCheckEditConfig()
+                    ),
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> },
+                    onDeleteHrvReading = { deletedIds.add(it) },
+                    initialTab = hrvTabIndex
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Single date heading per calendar day (zero duplicate "2027-01-01" headings)
+        composeRule.onNodeWithTag("hrv_history_day_2027-01-01").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("2027-01-01").assertCountEquals(1)
+
+        // Waking SEATED entry appears above passive OVERNIGHT_WEARABLE import even though wearable has later timestamp
+        val wakingBounds = composeRule.onNodeWithTag("hrv_history_entry_101").getUnclippedBoundsInRoot()
+        val wearableBounds = composeRule.onNodeWithTag("hrv_history_entry_102").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Waking entry (${wakingBounds.top}) must appear above overnight wearable (${wearableBounds.top})",
+            wakingBounds.top < wearableBounds.top
+        )
+
+        // Health Connect provenance rendered for wearable import, omitted for waking check
+        composeRule.onNodeWithTag("hrv_history_entry_source_101").assertDoesNotExist()
+        composeRule.onNodeWithTag("hrv_history_entry_source_102")
+            .assertIsDisplayed()
+            .assertTextEquals("Health Connect (Polar)")
+
+        // Sleep-only wearable omits empty placeholder metrics line completely
+        composeRule.onNodeWithTag("hrv_history_entry_metrics_101").assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_entry_metrics_102").assertDoesNotExist()
+        composeRule.onNodeWithTag("hrv_history_entry_sleep_102").assertIsDisplayed()
+        composeRule.onNodeWithText("--", substring = true).assertDoesNotExist()
+
+        // Partial-metric rows render only populated metrics without "--"
+        composeRule.onNodeWithTag("hrv_history_day_2026-12-31").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("2026-12-31").assertCountEquals(1)
+        composeRule.onNodeWithText("HR: 51 bpm").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("hrv_history_day_2026-12-30").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("2026-12-30").assertCountEquals(1)
+        composeRule.onNodeWithText("ln(rMSSD): 4.13 | rMSSD: 62.0 ms").assertIsDisplayed()
+
+        // Independent per-entry tap-to-edit on paired day: entry 102 opens Wellness-only edit dialog
+        composeRule.onNodeWithTag("hrv_history_entry_102").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        composeRule.onNodeWithTag("hrv_history_edit_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText(ctx.getString(R.string.hrv_history_edit_no_hrv_badge)).assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_edit_cancel").performClick()
+        composeRule.waitForIdle()
+
+        // Independent per-entry Delete on paired day targets ONLY entry 102
+        composeRule.onNodeWithTag("hrv_history_delete_102").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(ctx.getString(R.string.delete)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(102L), deletedIds)
+    }
+
+    @Test
+    @Tst("TST-HRV-041")
+    fun groupedDayCard_stressLocalesDeAndPl_360dp_fontScale1_3_rendersLocalizedPartialMetricsAnd48dpTargets_ATT11132() {
+        val pairedGroup = HrvHistoryDayGroup(
+            dateIso = "2027-01-01",
+            entries = listOf(
+                HrvReadinessEntry(
+                    id = 201L,
+                    timestampMs = 1_798_786_800_000L,
+                    dateIso = "2027-01-01",
+                    timezoneId = "Europe/Berlin",
+                    restingHrBpm = 70,
+                    rmssdMs = 17.9,
+                    lnRmssd = 2.89,
+                    posture = HrvPosture.SEATED,
+                    sleepDurationMin = 300,
+                    sleepBedtimeMin = 180,
+                    sleepWakeMin = 480
+                ),
+                HrvReadinessEntry(
+                    id = 202L,
+                    timestampMs = 1_798_788_960_000L,
+                    dateIso = "2027-01-01",
+                    timezoneId = "Europe/Berlin",
+                    restingHrBpm = null,
+                    rmssdMs = null,
+                    lnRmssd = null,
+                    posture = HrvPosture.OVERNIGHT_WEARABLE,
+                    notes = "HealthConnect:fi.polar.polarflow",
+                    sleepDurationMin = 330,
+                    sleepBedtimeMin = 186,
+                    sleepWakeMin = 516
+                ),
+                HrvReadinessEntry(
+                    id = 203L,
+                    timestampMs = 1_798_788_000_000L,
+                    dateIso = "2027-01-01",
+                    timezoneId = "Europe/Berlin",
+                    restingHrBpm = 51,
+                    rmssdMs = null,
+                    lnRmssd = null,
+                    posture = HrvPosture.OVERNIGHT_WEARABLE,
+                    notes = "HealthConnect:com.ouraring.oura"
+                )
+            )
+        )
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        var currentLocale by mutableStateOf(Locale.forLanguageTag("de"))
+
+        composeRule.setContent {
+            val localizedConfig = Configuration(baseContext.resources.configuration).apply {
+                setLocale(currentLocale)
+            }
+            val localizedContext = baseContext.createConfigurationContext(localizedConfig)
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedConfig,
+                LocalDensity provides Density(density = LocalDensity.current.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Column(modifier = Modifier.width(360.dp)) {
+                        HrvHistoryDayCard(
+                            dayGroup = pairedGroup,
+                            onEditEntry = {},
+                            onDeleteEntry = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        // German stress check
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("2027-01-01").assertCountEquals(1)
+        composeRule.onNodeWithText("HF: 51 bpm").assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_entry_metrics_202").assertDoesNotExist()
+        composeRule.onNodeWithText("--", substring = true).assertDoesNotExist()
+        val delete201Bounds = composeRule.onNodeWithTag("hrv_history_delete_201").getUnclippedBoundsInRoot()
+        val delete202Bounds = composeRule.onNodeWithTag("hrv_history_delete_202").getUnclippedBoundsInRoot()
+        assertTrue("Delete 201 >= 48dp", (delete201Bounds.right - delete201Bounds.left) >= 47.5.dp)
+        assertTrue("Delete 202 >= 48dp", (delete202Bounds.bottom - delete202Bounds.top) >= 47.5.dp)
+
+        // Polish stress check
+        currentLocale = Locale.forLanguageTag("pl")
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("2027-01-01").assertCountEquals(1)
+        composeRule.onNodeWithText("Tętno: 51 bpm").assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_entry_metrics_202").assertDoesNotExist()
+        composeRule.onNodeWithText("--", substring = true).assertDoesNotExist()
     }
 }

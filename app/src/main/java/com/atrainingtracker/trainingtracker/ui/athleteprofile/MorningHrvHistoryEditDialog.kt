@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -500,9 +503,9 @@ internal fun HrvEntryReadOnlyHeaderCard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = entry.dateIso,
@@ -515,6 +518,13 @@ internal fun HrvEntryReadOnlyHeaderCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
+                formatHealthConnectProvenanceOrNull(entry.notes)?.let { provenance ->
+                    Text(
+                        text = provenance,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             HrvReadOnlyMetricsSummary(entry = entry)
         }
@@ -523,13 +533,10 @@ internal fun HrvEntryReadOnlyHeaderCard(
 
 @Composable
 private fun HrvReadOnlyMetricsSummary(entry: HrvReadinessEntry) {
-    val hasMeasuredBiometrics =
-        entry.rmssdMs?.let { it.isFinite() && it > 0.0 } == true ||
-            entry.lnRmssd?.isFinite() == true ||
-            (entry.restingHrBpm ?: 0) > 0
-    if (hasMeasuredBiometrics) {
+    val metricsSummary = formatHrvHistoryMetricsSummary(entry)
+    if (metricsSummary != null) {
         Text(
-            text = formatHrvHistoryMetricsSummary(entry),
+            text = metricsSummary,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -555,68 +562,105 @@ private fun HrvReadOnlyMetricsSummary(entry: HrvReadinessEntry) {
 }
 
 /**
- * Clickable Morning HRV History row with independent Delete action (`REQ-HRV-040`, `REQ-HRV-041`).
- * Tapping the row opens [MorningHrvHistoryEditDialog] to edit manual Morning Check values; tapping
- * the Delete icon independently triggers the Delete confirmation dialog.
+ * Calendar-day card for Morning HRV History (`REQ-HRV-040.4`, `REQ-HRV-041.5`, `ATT-11132`).
+ *
+ * Renders **exactly one** date heading (`dayGroup.dateIso`) at the top of the card, followed by
+ * independently clickable per-source sub-entries separated by subtle dividers so each entry keeps
+ * unambiguous edit and delete affordances while avoiding repeated date headings.
  */
 @Composable
-internal fun HrvHistoryEntryRow(
-    entry: HrvReadinessEntry,
-    onClick: () -> Unit,
-    onDeleteClick: () -> Unit,
+internal fun HrvHistoryDayCard(
+    dayGroup: HrvHistoryDayGroup,
+    onEditEntry: (HrvReadinessEntry) -> Unit,
+    onDeleteEntry: (HrvReadinessEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("hrv_history_day_${dayGroup.dateIso}"),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         )
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = dayGroup.dateIso,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
-                    .matchParentSize()
-                    .testTag("hrv_history_entry_${entry.id}")
-                    .clickable(
-                        onClickLabel = stringResource(R.string.hrv_history_edit_entry_cd),
-                        onClick = onClick
+                    .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 2.dp)
+                    .testTag("hrv_history_day_header_${dayGroup.dateIso}")
+            )
+            dayGroup.entries.forEachIndexed { index, entry ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                     )
+                }
+                HrvHistorySubEntryRow(
+                    entry = entry,
+                    onClick = { onEditEntry(entry) },
+                    onDeleteClick = { onDeleteEntry(entry) }
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun HrvHistorySubEntryRow(
+    entry: HrvReadinessEntry,
+    onClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .testTag("hrv_history_entry_${entry.id}")
+                .clickable(
+                    onClickLabel = stringResource(R.string.hrv_history_edit_entry_cd),
+                    onClick = onClick
+                )
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            HrvHistoryEntryDetailsColumn(
+                entry = entry,
+                modifier = Modifier.weight(1f)
             )
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                HrvHistoryEntryDetailsColumn(
-                    entry = entry,
-                    modifier = Modifier.weight(1f)
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                IconButton(
+                    onClick = onDeleteClick,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("hrv_history_delete_${entry.id}")
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = stringResource(R.string.hrv_delete_entry_title),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp)
                     )
-                    IconButton(
-                        onClick = onDeleteClick,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("hrv_history_delete_${entry.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = stringResource(R.string.hrv_delete_entry_title),
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
             }
         }
@@ -628,31 +672,20 @@ private fun HrvHistoryEntryDetailsColumn(
     entry: HrvReadinessEntry,
     modifier: Modifier = Modifier
 ) {
+    val metricsSummary = formatHrvHistoryMetricsSummary(entry)
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        HrvHistorySourceHeaderRow(entry = entry)
+        if (metricsSummary != null) {
             Text(
-                text = entry.dateIso,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = postureLabel(entry.posture),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
+                text = metricsSummary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("hrv_history_entry_metrics_${entry.id}")
             )
         }
-        Text(
-            text = formatHrvHistoryMetricsSummary(entry),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         if (entry.sleepDurationMin != null) {
             HrvSleepSummaryRow(
                 entry = entry,
@@ -681,14 +714,56 @@ private fun HrvHistoryEntryDetailsColumn(
 }
 
 @Composable
-private fun formatHrvHistoryMetricsSummary(entry: HrvReadinessEntry): String {
+private fun HrvHistorySourceHeaderRow(entry: HrvReadinessEntry) {
+    val provenance = formatHealthConnectProvenanceOrNull(entry.notes)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = postureLabel(entry.posture),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        if (provenance != null) {
+            Text(
+                text = provenance,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .align(Alignment.CenterVertically)
+                    .testTag("hrv_history_entry_source_${entry.id}")
+            )
+        }
+    }
+}
+
+@Composable
+private fun formatHrvHistoryMetricsSummary(entry: HrvReadinessEntry): String? {
+    val visible = extractVisibleHrvHistoryMetrics(entry)
     val locale = LocalConfiguration.current.safePrimaryLocale()
-    val lnStr = entry.lnRmssd?.takeIf { it.isFinite() }?.let { String.format(locale, "%.2f", it) } ?: "--"
-    val rmssdStr = entry.rmssdMs?.takeIf { it.isFinite() && it > 0.0 }
-        ?.let { stringResource(R.string.hrv_value_ms_fmt, it) } ?: "--"
-    val hrStr = entry.restingHrBpm?.takeIf { it > 0 }
-        ?.let { stringResource(R.string.hrv_value_bpm_fmt, it) } ?: "--"
-    return stringResource(R.string.hrv_history_metrics_summary_fmt, lnStr, rmssdStr, hrStr)
+    return when {
+        !visible.hasAnyMetric -> null
+        visible.hasAllThreeMetrics -> {
+            val lnStr = String.format(locale, "%.2f", requireNotNull(visible.lnRmssd))
+            val rmssdStr = stringResource(R.string.hrv_value_ms_fmt, requireNotNull(visible.rmssdMs))
+            val hrStr = stringResource(R.string.hrv_value_bpm_fmt, requireNotNull(visible.restingHrBpm))
+            stringResource(R.string.hrv_history_metrics_summary_fmt, lnStr, rmssdStr, hrStr)
+        }
+        else -> buildList {
+            visible.lnRmssd?.let { add(stringResource(R.string.morning_hrv_summary_ln_rmssd, it)) }
+            visible.rmssdMs?.let { add(stringResource(R.string.morning_hrv_summary_rmssd, it)) }
+            visible.restingHrBpm?.let { hr ->
+                add(
+                    stringResource(
+                        R.string.hrv_history_metric_hr_fmt,
+                        stringResource(R.string.hrv_value_bpm_fmt, hr)
+                    )
+                )
+            }
+        }.joinToString(separator = " | ")
+    }
 }
 
 @Composable
@@ -701,7 +776,7 @@ private fun postureLabel(posture: HrvPosture): String = when (posture) {
 
 /**
  * Compact wrapping summary displaying persisted subjective `1..5` Morning Check ratings
- * (Sleep quality, Morning feeling, Muscle soreness) inside `HrvHistoryEntryRow` (`REQ-HRV-040`,
+ * (Sleep quality, Morning feeling, Muscle soreness) inside `HrvHistoryDayCard` (`REQ-HRV-040`,
  * `REQ-HRV-041`).
  */
 @Composable
@@ -864,5 +939,81 @@ private fun MorningHrvHistoryEditDialogAmoledPreview() {
                 onDraftChange = {}
             )
         }
+    }
+}
+
+private fun previewPairedHrvDayGroup(): HrvHistoryDayGroup = HrvHistoryDayGroup(
+    dateIso = "2027-01-01",
+    entries = listOf(
+        HrvReadinessEntry(
+            id = 10L,
+            timestampMs = 1_798_786_800_000L,
+            dateIso = "2027-01-01",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 70,
+            rmssdMs = 17.9,
+            lnRmssd = 2.89,
+            posture = HrvPosture.SEATED,
+            sleepDurationMin = 300,
+            sleepBedtimeMin = 180,
+            sleepWakeMin = 480,
+            sleepQuality1To5 = 4,
+            morningEnergy1To5 = 4,
+            muscleSoreness1To5 = 1,
+            contextTags = "Alcohol:4+"
+        ),
+        HrvReadinessEntry(
+            id = 11L,
+            timestampMs = 1_798_788_960_000L,
+            dateIso = "2027-01-01",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = null,
+            rmssdMs = null,
+            lnRmssd = null,
+            posture = HrvPosture.OVERNIGHT_WEARABLE,
+            notes = "HealthConnect:fi.polar.polarflow",
+            sleepDurationMin = 330,
+            sleepBedtimeMin = 186,
+            sleepWakeMin = 516
+        )
+    )
+)
+
+@Preview(name = "HRV History Day Card - Light", showBackground = true)
+@Composable
+private fun HrvHistoryDayCardLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        HrvHistoryDayCard(
+            dayGroup = previewPairedHrvDayGroup(),
+            onEditEntry = {},
+            onDeleteEntry = {},
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@Preview(name = "HRV History Day Card - Dark", showBackground = true)
+@Composable
+private fun HrvHistoryDayCardDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        HrvHistoryDayCard(
+            dayGroup = previewPairedHrvDayGroup(),
+            onEditEntry = {},
+            onDeleteEntry = {},
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@Preview(name = "HRV History Day Card - AMOLED", showBackground = true)
+@Composable
+private fun HrvHistoryDayCardAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        HrvHistoryDayCard(
+            dayGroup = previewPairedHrvDayGroup(),
+            onEditEntry = {},
+            onDeleteEntry = {},
+            modifier = Modifier.padding(16.dp)
+        )
     }
 }

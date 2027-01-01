@@ -38,7 +38,10 @@ import javax.xml.parsers.DocumentBuilderFactory
  * 1. UI layer files must not reference raw SQLite *DatabaseManager or *DbHelper singletons
  *    outside the ratcheted baseline allow-list (REQ-PRO-050.1, REQ-PRO-050.3).
  * 2. Domain calculation engines remain pure JVM without Android UI or database coupling (REQ-PRO-050.2).
- * 3. Tripwires detect unallow-listed UI database references or domain UI imports (REQ-PRO-050.3).
+ *    Audited pure domain/scientific/DSP/spatial/parser/formatter packages also enforce a monotonic
+ *    downward ratchet against android.*, com.atrainingtracker.R, and com.google.android.gms.*
+ *    imports backing ADR-008 (REQ-PRO-050.6).
+ * 3. Tripwires detect unallow-listed UI database references, domain UI/platform imports, or stale baseline entries (REQ-PRO-050.3, REQ-PRO-050.6).
  * 4. docs/architecture.md defines explicit resource and timing budgets (SWE.2.BP4, REQ-PRO-052, REQ-PRO-130).
  */
 // Linked test specs: TST-PRO-050, TST-PRO-052, TST-PRO-129, TST-PRO-130, TST-STR-001, TST-DAT-055, TST-ARC-011, TST-ARC-012, TST-ARC-013, TST-ARC-014, TST-ARC-015
@@ -48,12 +51,99 @@ class ArchitectureConformanceContractTest {
         private val DB_PATTERN = Regex("""\b[A-Za-z0-9_]*(?:DatabaseManager|DbHelper)\b""")
         private val BLOCK_COMMENT_PATTERN = Regex("""/\*[\s\S]*?\*/""")
         private val LINE_COMMENT_PATTERN = Regex("""//.*""")
+        private val SINGLE_PASS_COMMENT_PATTERN = Regex("""//[^\n]*|/\*[\s\S]*?\*/""")
 
         private val FORBIDDEN_DOMAIN_PATTERNS = listOf(
             Regex("""\bandroid\.view\b"""),
             Regex("""\bandroidx\.compose\b"""),
             Regex("""\bandroid\.widget\b"""),
             Regex("""\b[A-Za-z0-9_]*(?:DatabaseManager|DbHelper)\b""")
+        )
+
+        private val FORBIDDEN_DOMAIN_PLATFORM_IMPORT_PATTERN = Regex(
+            """^\s*import\s+(?:static\s+)?(?:android\.|com\.atrainingtracker\.R(?:\b|\.)|com\.google\.android\.gms\.)"""
+        )
+
+        /**
+         * Pure algorithmic, domain, scientific, DSP, spatial, parser, and formatter packages
+         * audited for Android SDK / resource / GMS Maps import isolation under ADR-008 (REQ-PRO-050.6).
+         * Platform adapter packages (devices/, TrackerService, database/, activities/, UI/map wrappers)
+         * are explicitly excluded.
+         */
+        val DOMAIN_PLATFORM_AUDITED_PACKAGES: List<String> = listOf(
+            "com/atrainingtracker/trainingtracker/domain",
+            "com/atrainingtracker/trainingtracker/physiology",
+            "com/atrainingtracker/trainingtracker/routes",
+            "com/atrainingtracker/banalservice/filters",
+            "com/atrainingtracker/banalservice/odometry",
+            "com/atrainingtracker/banalservice/sensor/formater",
+            "com/atrainingtracker/trainingtracker/geo",
+            "com/atrainingtracker/trainingtracker/zones",
+            "com/atrainingtracker/trainingtracker/tcx",
+            "com/atrainingtracker/trainingtracker/climbs",
+            "com/atrainingtracker/trainingtracker/tracker/model"
+        )
+
+        /**
+         * Strict monotonic downward-ratchet baseline of pre-existing files inside
+         * [DOMAIN_PLATFORM_AUDITED_PACKAGES] that still import `android.*`, `com.atrainingtracker.R`,
+         * or `com.google.android.gms.*` (REQ-PRO-050.6, ADR-008, ATT-11106).
+         * Any net-new file (or clean file adding one) fails immediately; any cleaned file MUST be
+         * pruned from this set (stale entries fail the downward ratchet).
+         */
+        val BASELINE_ALLOWED_DOMAIN_PLATFORM_IMPORTS: Set<String> = setOf(
+            "com/atrainingtracker/banalservice/filters/FilterManager.kt",
+            "com/atrainingtracker/banalservice/filters/FilterType.kt",
+            "com/atrainingtracker/banalservice/filters/MaxValueFilter.kt",
+            "com/atrainingtracker/banalservice/filters/TimedMovingAverageFilter.kt",
+            "com/atrainingtracker/banalservice/odometry/MultisportTransitionBridge.kt",
+            "com/atrainingtracker/banalservice/odometry/PhoneCarriageMode.kt",
+            "com/atrainingtracker/banalservice/odometry/PhoneRawBaroSidecarExtractor.kt",
+            "com/atrainingtracker/banalservice/odometry/RawSidecarPdrRtsRefiner.kt",
+            "com/atrainingtracker/banalservice/odometry/VehicleDrivingBridge.kt",
+            "com/atrainingtracker/banalservice/sensor/formater/BatteryRemainingTimeFormatter.kt",
+            "com/atrainingtracker/banalservice/sensor/formater/GroundContactBalanceFormatter.kt",
+            "com/atrainingtracker/banalservice/sensor/formater/PhoneCarriageModeFormatter.kt",
+            "com/atrainingtracker/trainingtracker/climbs/Climb.kt",
+            "com/atrainingtracker/trainingtracker/climbs/ClimbDeduplicator.kt",
+            "com/atrainingtracker/trainingtracker/climbs/ClimbDetector.kt",
+            "com/atrainingtracker/trainingtracker/climbs/LiveClimbsRepository.kt",
+            "com/atrainingtracker/trainingtracker/climbs/WorkoutClimbIngestionCoordinator.kt",
+            "com/atrainingtracker/trainingtracker/domain/crop/CropSamplePoint.kt",
+            "com/atrainingtracker/trainingtracker/domain/crop/CropWorkoutMath.kt",
+            "com/atrainingtracker/trainingtracker/geo/GeoMath.kt",
+            "com/atrainingtracker/trainingtracker/geo/PathPoint.kt",
+            "com/atrainingtracker/trainingtracker/geo/PolylineProgressTracker.kt",
+            "com/atrainingtracker/trainingtracker/routes/AndroidGeoDistance.kt",
+            "com/atrainingtracker/trainingtracker/routes/ElevationAwareEtaCalculator.kt",
+            "com/atrainingtracker/trainingtracker/routes/ForkModels.kt",
+            "com/atrainingtracker/trainingtracker/routes/ForkNavigationRepository.kt",
+            "com/atrainingtracker/trainingtracker/routes/ForkRouteMatcher.kt",
+            "com/atrainingtracker/trainingtracker/routes/GpxRouteImporter.kt",
+            "com/atrainingtracker/trainingtracker/routes/HomeLocationResolver.kt",
+            "com/atrainingtracker/trainingtracker/routes/NavigationAudioAlertManager.kt",
+            "com/atrainingtracker/trainingtracker/routes/ReturnCorridorSnapper.kt",
+            "com/atrainingtracker/trainingtracker/routes/ReturnNavigationRepository.kt",
+            "com/atrainingtracker/trainingtracker/routes/RouteAutoDetector.kt",
+            "com/atrainingtracker/trainingtracker/routes/RouteDivergenceDetector.kt",
+            "com/atrainingtracker/trainingtracker/routes/RouteSegmentMatcher.kt",
+            "com/atrainingtracker/trainingtracker/routes/RouteWaypoint.kt",
+            "com/atrainingtracker/trainingtracker/routes/StravaRoutesSyncWorker.kt",
+            "com/atrainingtracker/trainingtracker/routes/TcxCourseParser.kt",
+            "com/atrainingtracker/trainingtracker/routes/TurnByTurnNavigationEngine.kt",
+            "com/atrainingtracker/trainingtracker/routes/TurnByTurnNavigationRepository.kt",
+            "com/atrainingtracker/trainingtracker/routes/TurnCue.kt",
+            "com/atrainingtracker/trainingtracker/routes/TurnCueDetector.kt",
+            "com/atrainingtracker/trainingtracker/tracker/model/ExtremaUpdate.kt",
+            "com/atrainingtracker/trainingtracker/tracker/model/LiveWorkoutCardStateStore.kt",
+            "com/atrainingtracker/trainingtracker/zones/HrvZoneComparisonMath.kt",
+            "com/atrainingtracker/trainingtracker/zones/ZoneValidator.kt"
+        )
+
+        data class DomainPlatformImportHit(
+            val filePath: String,
+            val lineNumber: Int,
+            val importStatement: String
         )
 
         private val DATABASE_COMPOSE_IMPORT_PATTERN = Regex("""\bandroidx\.compose\b""")
@@ -334,6 +424,76 @@ class ArchitectureConformanceContractTest {
         fun stripComments(content: String): String {
             return content.replace(BLOCK_COMMENT_PATTERN, "").replace(LINE_COMMENT_PATTERN, "")
         }
+
+        /**
+         * Strips line and block comments in a single left-to-right pass while preserving newline
+         * counts so reported 1-based line numbers match the original source file and a
+         * block-comment start token inside a line comment cannot swallow subsequent code before a
+         * later block comment.
+         */
+        fun stripCommentsPreservingLines(content: String): String {
+            return SINGLE_PASS_COMMENT_PATTERN.replace(content) { match ->
+                if (match.value.startsWith("//")) {
+                    ""
+                } else {
+                    buildString(match.value.length) {
+                        for (ch in match.value) {
+                            append(if (ch == '\n') '\n' else ' ')
+                        }
+                    }
+                }
+            }
+        }
+
+        fun findDomainPlatformImports(filePath: String, content: String): List<DomainPlatformImportHit> {
+            val stripped = stripCommentsPreservingLines(content)
+            val hits = mutableListOf<DomainPlatformImportHit>()
+            stripped.lines().forEachIndexed { lineIdx, line ->
+                val trimmed = line.trim()
+                if (FORBIDDEN_DOMAIN_PLATFORM_IMPORT_PATTERN.containsMatchIn(trimmed)) {
+                    hits.add(DomainPlatformImportHit(filePath, lineIdx + 1, trimmed))
+                }
+            }
+            return hits
+        }
+
+        internal fun evaluateDomainPlatformImportRatchet(
+            hits: List<DomainPlatformImportHit>,
+            baseline: Set<String>
+        ): AuditBaselineRatchet.Evaluation {
+            val failures = mutableListOf<String>()
+            val unallowlistedHits = hits
+                .filter { it.filePath !in baseline }
+                .sortedWith(compareBy({ it.filePath }, { it.lineNumber }))
+            if (unallowlistedHits.isNotEmpty()) {
+                val formattedHits = unallowlistedHits.joinToString("\n  ") { hit ->
+                    "${hit.filePath}:${hit.lineNumber}: ${hit.importStatement}"
+                }
+                failures.add(
+                    "Pure domain/scientific packages must not introduce android.*, com.atrainingtracker.R, or " +
+                        "com.google.android.gms.* imports (ADR-008: docs/architecture/adr_008_multiplatform_apple_os_readiness.md, " +
+                        "docs/coding_standards.md §1.13, REQ-PRO-050.6). Remove the platform import or move platform " +
+                        "adapters out of the shared core:\n  $formattedHits"
+                )
+            }
+
+            val detectedFiles = hits.map { it.filePath }.toSet()
+            val staleBaselineEntries = (baseline - detectedFiles).sorted()
+            if (staleBaselineEntries.isNotEmpty()) {
+                failures.add(
+                    "Downward ratchet failure (REQ-PRO-050.7, ADR-008: docs/architecture/adr_008_multiplatform_apple_os_readiness.md, " +
+                        "docs/coding_standards.md §1.13): ${staleBaselineEntries.size} grandfathered file(s) no longer contain " +
+                        "android.*, com.atrainingtracker.R, or com.google.android.gms.* imports and MUST be removed from " +
+                        "ArchitectureConformanceContractTest.BASELINE_ALLOWED_DOMAIN_PLATFORM_IMPORTS:\n  " +
+                        staleBaselineEntries.joinToString("\n  ")
+                )
+            }
+
+            return AuditBaselineRatchet.Evaluation(
+                passed = failures.isEmpty(),
+                failureMessage = failures.joinToString("\n\n").ifEmpty { null }
+            )
+        }
     }
 
     private fun findMainSourceDir(): File {
@@ -420,6 +580,33 @@ class ArchitectureConformanceContractTest {
                 "(REQ-PRO-050.2):\n  " + violations.joinToString("\n  "),
             violations.isEmpty()
         )
+    }
+
+    /**
+     * Enforces a monotonic downward ratchet against `android.*` (excluding compile-only
+     * `androidx.annotation.*`), `com.atrainingtracker.R`, and `com.google.android.gms.*` imports across
+     * pure algorithmic, domain, scientific, DSP, spatial, parser, and formatter packages
+     * (`ADR-008`, `docs/coding_standards.md` §1.13, `REQ-PRO-050.6`, `TST-PRO-050.6`).
+     */
+    @Test
+    @Tst("TST-PRO-050.6")
+    fun testDomainAndScientificPackages_platformImportDownwardRatchet() {
+        val mainDir = findMainSourceDir()
+        val allHits = mutableListOf<DomainPlatformImportHit>()
+
+        for (pkg in DOMAIN_PLATFORM_AUDITED_PACKAGES) {
+            val dir = File(mainDir, pkg)
+            assertTrue("Audited domain/scientific package directory must exist: ${dir.absolutePath}", dir.exists() && dir.isDirectory)
+            dir.walkTopDown().forEach { file ->
+                if (file.isFile && (file.name.endsWith(".kt") || file.name.endsWith(".java"))) {
+                    val relPath = normalizePath(file, mainDir)
+                    allHits.addAll(findDomainPlatformImports(relPath, file.readText()))
+                }
+            }
+        }
+
+        val eval = evaluateDomainPlatformImportRatchet(allHits, BASELINE_ALLOWED_DOMAIN_PLATFORM_IMPORTS)
+        assertTrue(eval.failureMessage ?: "", eval.passed)
     }
 
     @Test
@@ -708,6 +895,119 @@ class ArchitectureConformanceContractTest {
         assertTrue(
             "Tripwire must catch forbidden Compose import in domain layer (REQ-PRO-050.2, REQ-PRO-050.3)",
             matched
+        )
+    }
+
+    @Test
+    @Tst("TST-PRO-050.6")
+    fun testRatchetingTripwire_detectsForbiddenDomainPlatformImportsAndEnforcesDownwardRatchet() {
+        val offendingSource = """
+            package com.atrainingtracker.trainingtracker.physiology
+
+            import androidx.annotation.NonNull
+            import androidx.annotation.VisibleForTesting
+            import com.atrainingtracker.Routes
+            import android.content.Context
+            import android.util.Log // trailing comment
+            import	android.os.Build
+            import static android.util.Log.d;
+            import com.atrainingtracker.R
+            import com.atrainingtracker.R.*
+            import com.atrainingtracker.R as AppR
+            import com.google.android.gms.maps.model.LatLng
+
+            class SyntheticCalculator
+        """.trimIndent()
+        val samplePath = "com/atrainingtracker/trainingtracker/physiology/SyntheticCalculator.kt"
+
+        val hits = findDomainPlatformImports(samplePath, offendingSource)
+        assertEquals(
+            "Must detect all forbidden platform/R/gms imports (incl. tab, static, R.*, alias, trailing comment) while excluding androidx.annotation.* and Routes",
+            listOf(
+                DomainPlatformImportHit(samplePath, 6, "import android.content.Context"),
+                DomainPlatformImportHit(samplePath, 7, "import android.util.Log"),
+                DomainPlatformImportHit(samplePath, 8, "import\tandroid.os.Build"),
+                DomainPlatformImportHit(samplePath, 9, "import static android.util.Log.d;"),
+                DomainPlatformImportHit(samplePath, 10, "import com.atrainingtracker.R"),
+                DomainPlatformImportHit(samplePath, 11, "import com.atrainingtracker.R.*"),
+                DomainPlatformImportHit(samplePath, 12, "import com.atrainingtracker.R as AppR"),
+                DomainPlatformImportHit(samplePath, 13, "import com.google.android.gms.maps.model.LatLng")
+            ),
+            hits
+        )
+
+        val regressionEval = evaluateDomainPlatformImportRatchet(
+            hits = hits,
+            baseline = setOf("com/atrainingtracker/trainingtracker/geo/LegacyFile.kt")
+        )
+        assertFalse("Unallowlisted platform imports and stale baseline entries must fail", regressionEval.passed)
+        val msg = regressionEval.failureMessage!!
+        assertTrue("Failure message must include offending file and line number", msg.contains("$samplePath:6: import android.content.Context"))
+        assertTrue("Failure message must reference ADR-008", msg.contains("ADR-008"))
+        assertTrue("Failure message must reference docs/coding_standards.md", msg.contains("docs/coding_standards.md"))
+        assertTrue(
+            "Downward ratchet must fail citing REQ-PRO-050.7 when a grandfathered file becomes clean/stale",
+            msg.contains("Downward ratchet failure") &&
+                msg.contains("REQ-PRO-050.7") &&
+                msg.contains("com/atrainingtracker/trainingtracker/geo/LegacyFile.kt")
+        )
+    }
+
+    @Test
+    @Tst("TST-PRO-050.6")
+    fun testRatchetingTripwire_domainPlatformCommentStrippingPreventsFalsePositive() {
+        val commentOnlyAndShiftedImportSource = """
+            package com.atrainingtracker.trainingtracker.domain
+            // import android.content.Context
+            // import com.atrainingtracker.R
+            /*
+             * import android.util.Log
+             * import com.google.android.gms.maps.model.LatLng
+             */
+            class CleanDomainModel
+        """.trimIndent()
+        val path = "com/atrainingtracker/trainingtracker/domain/CleanDomainModel.kt"
+        assertTrue(
+            "Commented-out android.*/R/gms.* imports must produce 0 false positives",
+            findDomainPlatformImports(path, commentOnlyAndShiftedImportSource).isEmpty()
+        )
+
+        val lineCommentWithSlashStarBeforeKdoc = """
+            package com.atrainingtracker.trainingtracker.domain
+            // Note: handles /* wildcards
+            import android.content.Context
+            /**
+             * KDoc block comment
+             */
+            class LeakyBetweenLineSlashStarAndKdoc
+        """.trimIndent()
+        assertEquals(
+            "A /* token inside a // line comment must NOT swallow a real import before a later KDoc comment",
+            listOf(
+                DomainPlatformImportHit(
+                    "LeakyBetweenLineSlashStarAndKdoc.kt",
+                    3,
+                    "import android.content.Context"
+                )
+            ),
+            findDomainPlatformImports("LeakyBetweenLineSlashStarAndKdoc.kt", lineCommentWithSlashStarBeforeKdoc)
+        )
+
+        val realImportAfterMultilineComment = """
+            /*
+             * Multi-line header comment
+             */
+            package com.atrainingtracker.trainingtracker.domain
+
+            import android.util.Log
+
+            class LeakyAfterComment
+        """.trimIndent()
+        val hits = findDomainPlatformImports("LeakyAfterComment.kt", realImportAfterMultilineComment)
+        assertEquals(
+            "Line-preserving comment stripping must report exact 1-based line number 6",
+            listOf(DomainPlatformImportHit("LeakyAfterComment.kt", 6, "import android.util.Log")),
+            hits
         )
     }
 

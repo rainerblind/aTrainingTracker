@@ -91,6 +91,8 @@ def is_weekly_qa_sample_overdue(qa_dir=None, days_threshold=5, repo_root=None, n
 
 WEEKLY_QA_STRATA_ORDER = ("tier-a", "tier-b", "tier-c", "unlabeled")
 WEEKLY_QA_SAMPLE_ALGORITHM = "stratified_proportional_min1_per_tier_seeded_v1"
+WEEKLY_QA_POOL_ISSUETYPE_IDS = ("10006", "10007", "10008")  # Bug (10006), Feature (10007), Verbesserung/Improvement (10008)
+WEEKLY_QA_EXPECTED_ISSUE_TYPES = ("Bug", "Feature", "Verbesserung")
 
 
 def _weekly_qa_ticket_sort_key(ticket):
@@ -131,7 +133,53 @@ def _weekly_qa_ticket_summary(ticket):
 def _weekly_qa_ticket_issuetype(ticket):
     fields = (ticket.get("fields") or {}) if isinstance(ticket, dict) else {}
     it = ticket.get("issuetype") if isinstance(ticket, dict) and ticket.get("issuetype") is not None else fields.get("issuetype")
-    return {"name": str(it["name"])} if isinstance(it, dict) and it.get("name") else ({"name": str(it)} if isinstance(it, str) and it else {})
+    if isinstance(it, dict):
+        out = {}
+        if it.get("id"):
+            out["id"] = str(it["id"])
+        if it.get("name"):
+            out["name"] = str(it["name"])
+        return out
+    return {"name": str(it)} if isinstance(it, str) and it else {}
+
+
+def _weekly_qa_ticket_issuetype_label(ticket):
+    """Normalize a Jira issue or candidate_pool entry to canonical issue-type label ('Bug'|'Feature'|'Verbesserung'|<other>|'Unknown')."""
+    it = _weekly_qa_ticket_issuetype(ticket)
+    tid = str(it.get("id") or "").strip()
+    name = str(it.get("name") or "").strip()
+    if tid == "10006" or name.lower() in ("bug", "fehler"):
+        return "Bug"
+    if tid == "10007" or name.lower() in ("feature", "new feature", "story"):
+        return "Feature"
+    if tid == "10008" or name.lower() in ("verbesserung", "improvement"):
+        return "Verbesserung"
+    return name if name else "Unknown"
+
+
+def _compute_weekly_qa_issue_type_counts(tickets):
+    """Return deterministic per-issue-type counts including expected product types (Bug, Feature, Verbesserung)."""
+    counts = {t: 0 for t in WEEKLY_QA_EXPECTED_ISSUE_TYPES}
+    extras = {}
+    for ticket in (tickets or []):
+        lbl = _weekly_qa_ticket_issuetype_label(ticket)
+        if lbl in counts:
+            counts[lbl] += 1
+        else:
+            extras[lbl] = extras.get(lbl, 0) + 1
+    for k in sorted(extras):
+        counts[k] = extras[k]
+    return counts
+
+
+def _find_missing_weekly_qa_issue_types(issue_type_counts, population_size):
+    """Return expected issue types with count 0 when population > 0 and at least one typed item exists."""
+    if not population_size or not isinstance(issue_type_counts, dict):
+        return []
+    typed_total = sum(int(v or 0) for k, v in issue_type_counts.items() if k != "Unknown")
+    if typed_total <= 0:
+        return []
+    return [t for t in WEEKLY_QA_EXPECTED_ISSUE_TYPES if int(issue_type_counts.get(t) or 0) == 0]
 
 
 def _resolve_strict_iso_week(week=None, now=None):
@@ -150,10 +198,13 @@ def _resolve_strict_iso_week(week=None, now=None):
 
 def _build_weekly_qa_pool_jql(week_start, week_end):
     """Build JQL selecting ISO-week resolved Erledigt tickets plus active Final Review (Human) tickets in-window.
+    Uses numeric issue-type IDs (10006=Bug, 10007=Feature, 10008=Verbesserung/Improvement) so localized
+    display names ('Verbesserung') never silently match 0 rows in Cloud v3 JQL (ATT-11002 / Q52-01).
     Caveat: Final Review (Human) uses updated in [week_start, week_end), so Monday 05:00 archive-po-acceptance
     or post-week comments shift updated into next week; run draw-weekly-qa-sample before archive-po-acceptance."""
+    ids_csv = ", ".join(WEEKLY_QA_POOL_ISSUETYPE_IDS)
     return (
-        'project = ATT AND issuetype in (Feature, Verbesserung, Bug) '
+        f'project = ATT AND issuetype in ({ids_csv}) '
         f'AND ((status = "Erledigt" AND resolved >= "{week_start}" AND resolved < "{week_end}") '
         f'OR (status = "Final Review (Human)" AND updated >= "{week_start}" AND updated < "{week_end}")) '
         'ORDER BY key ASC'
@@ -236,10 +287,12 @@ def select_stratified_weekly_qa_sample(tickets, seed=None, sample_rate=0.05, min
     ceremony_pool = [{"key": str((i or {}).get("key") or ""), "summary": _weekly_qa_ticket_summary(i)} for i in ceremony_raw]
     ceremony_sample = random.Random(f"{resolved_seed}-ceremony").sample(ceremony_pool, 1) if ceremony_pool else []
     reported_tiers = [t for t in WEEKLY_QA_STRATA_ORDER if t != "unlabeled" or strata["unlabeled"]]
+    issue_type_counts = _compute_weekly_qa_issue_type_counts(candidate_pool)
     return {
         "seed": resolved_seed, "algorithm": WEEKLY_QA_SAMPLE_ALGORITHM, "population_size": total_n,
         "sample_rate": rate, "min_sample": min_req, "target_sample_size": target_size,
         "tier_counts": {t: len(strata[t]) for t in reported_tiers},
+        "issue_type_counts": issue_type_counts,
         "allocated_counts": {t: alloc[t] for t in reported_tiers},
         "selected": selected_items, "selected_keys": [e["key"] for e in selected_items],
         "candidate_pool": candidate_pool, "ceremony_excluded_count": len(ceremony_pool),
@@ -254,12 +307,24 @@ def build_weekly_qa_sample_description(week_label, qa_target, sample_info=None, 
     algorithm = info.get("algorithm") or WEEKLY_QA_SAMPLE_ALGORITHM
     pop_n, target_k = int(info.get("population_size") or 0), int(info.get("target_sample_size") or 0)
     tier_counts, alloc_counts = info.get("tier_counts") or {}, info.get("allocated_counts") or {}
+    issue_type_counts = info.get("issue_type_counts")
     selected = info.get("selected") or []
     raw_pool = info.get("candidate_pool")
+    if issue_type_counts is None and isinstance(raw_pool, list) and len(raw_pool) == pop_n and pop_n > 0:
+        issue_type_counts = _compute_weekly_qa_issue_type_counts(raw_pool)
     ceremony_pool, ceremony_sample = info.get("ceremony_pool") or [], info.get("ceremony_sample") or []
 
     tier_summary = ", ".join(f"`{t}`={tier_counts.get(t, 0)}" for t in ("tier-a", "tier-b", "tier-c") + (("unlabeled",) if tier_counts.get("unlabeled", 0) > 0 else ()))
     alloc_summary = ", ".join(f"`{t}`={alloc_counts.get(t, 0)}" for t in ("tier-a", "tier-b", "tier-c") + (("unlabeled",) if alloc_counts.get("unlabeled", 0) > 0 else ()))
+    issue_type_line = ""
+    if isinstance(issue_type_counts, dict) and issue_type_counts:
+        ordered_it_keys = [k for k in WEEKLY_QA_EXPECTED_ISSUE_TYPES if k in issue_type_counts] + [
+            k for k in sorted(issue_type_counts) if k not in WEEKLY_QA_EXPECTED_ISSUE_TYPES and int(issue_type_counts.get(k) or 0) > 0
+        ]
+        it_summary = ", ".join(f"`{k}`={int(issue_type_counts.get(k) or 0)}" for k in ordered_it_keys)
+        missing_types = _find_missing_weekly_qa_issue_types(issue_type_counts, pop_n)
+        missing_note = f" *(warning: 0 {', '.join(missing_types)} tickets in pool)*" if missing_types else ""
+        issue_type_line = f"  * *Issue Types (`N={pop_n}`)*: {it_summary}{missing_note}\n"
     ceremony_line = ""
     if ceremony_pool:
         c_keys = ", ".join(c["key"] for c in ceremony_pool)
@@ -280,6 +345,7 @@ def build_weekly_qa_sample_description(week_label, qa_target, sample_info=None, 
         finalize_note = "" if finalized else f"  * *Audit-Time Finalization (`Q50-06`)*: Before auditing, run `{draw_cmd}` so late-week `resolved` and `Final Review (Human)` tickets are included.\n"
         sample_block = (
             f"  * *Population (`N={pop_n}`)*: {tier_summary}\n"
+            f"{issue_type_line}"
             f"  * *Sample Size (`max(5, ceil(0.05 * N)) = {target_k}`)*: {alloc_summary}\n"
             f"  * *Seed & Algorithm*: `seed={seed}`, `algorithm={algorithm}` (key-sorted per stratum, >=1 per non-empty tier, largest-remainder proportional allocation, `random.Random(seed).sample`)\n"
             f"  * *{sample_heading}*:\n{picks_lines}\n"
@@ -307,7 +373,7 @@ def build_weekly_qa_sample_description(week_label, qa_target, sample_info=None, 
         f"{sample_block}"
         "  * *Plus 1 Process Check*: e.g., `Rule 2.7` allowlist, Stage 6 `[STAGE6-PROVENANCE]` / fallback honesty, `close-retro` rollup routing, or `po_sessions.jsonl`.\n"
         "3. *Forensic Cross-Check*: Independently verify Jira workflow/changelog, git commits/diffs, `auto_gate.py` SHA-256 bundles (`verify_ticket_evidence_bundle`), JUnit summary/XML totals, and `[STAGE6-PROVENANCE]` tags.\n"
-        f"4. *Archive Report*: Record the seed, algorithm, population & per-tier counts, full candidate pool reference, unedited findings, vendor, model, `conv_id`, `planModel`, and ticket links in `{qa_target}`.\n"
+        f"4. *Archive Report*: Record the seed, algorithm, population, per-tier & per-issue-type counts, full candidate pool reference, unedited findings, vendor, model, `conv_id`, `planModel`, and ticket links in `{qa_target}`.\n"
         "5. *Remediation (CL1/CL2 Pragmatism Filter — `Rule 3.5`, `ATT-10666`)*: Auto-file net-new Jira tickets (deduplicated against open `ATT-232` / `ATT-9494` / `ATT-10406` tickets) ONLY for (a) real functional/stability/security defects OR (b) hard ASPICE CL1/CL2 compliance blockers (traceability break, bypassed gate/role separation, release-gate integrity flaw). Log non-blocking CL3–CL5 polish, formatting nits, or one-off telemetry tweaks as concise 1-line observations in `Wochen Review & Retro` (escalating to a Jira ticket only at the `ATT-10410` 3-Strikes threshold).\n"
     )
 

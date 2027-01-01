@@ -410,14 +410,8 @@ internal fun HrvTabPageContent(
     onDeleteHrvEntry: (HrvReadinessEntry) -> Unit,
     navBarBottomPadding: Dp
 ) {
-    val sortedHrvHistory = remember(hrvState.hrvReadinessEntries) {
-        val entries = hrvState.hrvReadinessEntries
-        val alreadySorted = (1 until entries.size).all { i ->
-            val prev = entries[i - 1]
-            val curr = entries[i]
-            prev.timestampMs > curr.timestampMs || (prev.timestampMs == curr.timestampMs && prev.id >= curr.id)
-        }
-        if (alreadySorted) entries else sortHrvHistoryNewestFirst(entries)
+    val hrvHistoryByDay = remember(hrvState.hrvReadinessEntries) {
+        groupHrvHistoryByDay(hrvState.hrvReadinessEntries)
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -459,13 +453,13 @@ internal fun HrvTabPageContent(
             }
 
             items(
-                items = sortedHrvHistory,
-                key = { it.id }
-            ) { entry ->
-                HrvHistoryEntryRow(
-                    entry = entry,
-                    onClick = { onEditHrvEntry(entry) },
-                    onDeleteClick = { onDeleteHrvEntry(entry) }
+                items = hrvHistoryByDay,
+                key = { it.dateIso }
+            ) { dayGroup ->
+                HrvHistoryDayCard(
+                    dayGroup = dayGroup,
+                    onEditEntry = onEditHrvEntry,
+                    onDeleteEntry = onDeleteHrvEntry
                 )
             }
         }
