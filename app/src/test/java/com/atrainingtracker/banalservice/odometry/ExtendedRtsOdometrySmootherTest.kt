@@ -2742,6 +2742,111 @@ class ExtendedRtsOdometrySmootherTest {
     }
 
     @Test
+    @Tst("TST-FIL-095.2")
+    fun testFootPodOpenSkyTrajectoryGuard_reconcilesUnderScaledPodWhilePreservingCanopyTunnelAndWheelAuthority_tstFil095_2() {
+        val baseLat = 48.66
+        val baseLon = 9.05
+        val baseTs = 700_000_000L
+
+        fun polylineHaversineM(pts: List<SmoothedOdometryPoint>): Double {
+            var sum = 0.0
+            for (k in 1 until pts.size) {
+                sum += FootPodCalibrator.computeDistance2dMeters(
+                    pts[k - 1].latitude, pts[k - 1].longitude, pts[k].latitude, pts[k].longitude
+                )
+            }
+            return sum
+        }
+
+        // 1. Continuous open-sky run (acc = 4.0 m) with -3.0% under-scaled foot pod (with distance column)
+        val openSkyWithDist = (0 until 400).map { t ->
+            val trueDist = t * 2.5 // 997.5 m
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(trueDist, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L, latitude = lat, longitude = lon,
+                speedMps = 2.5, bearingDeg = 90.0, accuracyMeters = 4.0,
+                footPodSpeedMps = 2.5 * 0.97, footPodDistanceM = trueDist * 0.97,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val smoothedOpenWithDist = ExtendedRtsOdometrySmoother.smoothSamples(openSkyWithDist)
+        val distOpenWithDist = smoothedOpenWithDist.sumOf { it.deltaDistanceMeters }
+        val polyOpenWithDist = polylineHaversineM(smoothedOpenWithDist)
+        val gapPctWithDist = abs(distOpenWithDist - polyOpenWithDist) / polyOpenWithDist * 100.0
+        assertTrue(
+            "Open-sky under-scaled pod with distance col must reconcile within <= 1.0% of smoothed track (gap=$gapPctWithDist%, dist=$distOpenWithDist vs poly=$polyOpenWithDist)",
+            gapPctWithDist <= 1.0
+        )
+
+        // 2. Speed-only open-sky run (footPodDistanceM == null, acc = 4.0 m) with -3.0% under-scaled foot pod (G3)
+        val openSkySpeedOnly = openSkyWithDist.map { it.copy(footPodDistanceM = null) }
+        val smoothedSpeedOnly = ExtendedRtsOdometrySmoother.smoothSamples(openSkySpeedOnly)
+        val distSpeedOnly = smoothedSpeedOnly.sumOf { it.deltaDistanceMeters }
+        val polySpeedOnly = polylineHaversineM(smoothedSpeedOnly)
+        val gapPctSpeedOnly = abs(distSpeedOnly - polySpeedOnly) / polySpeedOnly * 100.0
+        assertTrue(
+            "Speed-only open-sky under-scaled pod must reconcile within <= 1.0% of smoothed track (gap=$gapPctSpeedOnly%)",
+            gapPctSpeedOnly <= 1.0
+        )
+
+        // 3. Mixed open-sky (0..199 s, acc=4m, -3% pod) + heavy canopy (200..299 s, acc=18m, true pod 3.0 vs -18% GPS)
+        //    + GNSS tunnel dropout (300..359 s, lat=null, true pod 3.0)
+        val mixed = mutableListOf<RawOdometrySample>()
+        var eastM = 0.0; var podM = 0.0
+        for (t in 0 until 360) {
+            val isOpen = t < 200
+            val isCanopy = t in 200..299
+            val trueStep = if (isOpen) 2.5 else 3.0
+            val podStep = if (isOpen) 2.5 * 0.97 else 3.0
+            if (t > 0) { eastM += trueStep; podM += podStep }
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastM, 0.0, baseLat, baseLon)
+            mixed += RawOdometrySample(
+                timestampMs = baseTs + 500_000L + t * 1_000L,
+                latitude = if (isOpen || isCanopy) lat else null,
+                longitude = if (isOpen || isCanopy) lon else null,
+                speedMps = when { isOpen -> 2.5; isCanopy -> 2.45; else -> null },
+                bearingDeg = if (isOpen || isCanopy) 90.0 else null,
+                accuracyMeters = when { isOpen -> 4.0; isCanopy -> 18.0; else -> null },
+                footPodSpeedMps = podStep,
+                footPodDistanceM = podM,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val mixedSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(mixed)
+        val openDist = (1 until 200).sumOf { mixedSmoothed[it].deltaDistanceMeters }
+        val openPoly = polylineHaversineM(mixedSmoothed.subList(0, 200))
+        assertTrue(
+            "Open-sky sub-span must reconcile within <= 1.0% (dist=$openDist vs poly=$openPoly)",
+            abs(openDist - openPoly) / openPoly <= 0.01
+        )
+        val canopyTunnelDist = (200 until 360).sumOf { mixedSmoothed[it].deltaDistanceMeters }
+        val expectedCanopyTunnel = 160.0 * 3.0
+        assertTrue(
+            "Canopy (acc=18m) + GNSS tunnel dropout must retain 100% foot-pod authority (dist=$canopyTunnelDist vs $expectedCanopyTunnel)",
+            abs(canopyTunnelDist - expectedCanopyTunnel) / expectedCanopyTunnel <= 0.01
+        )
+
+        // 4. Cycling SOURCE_WHEEL with -3.0% wheel distance vs open-sky GNSS remains 100% wheel-authoritative
+        val wheelRun = (0 until 200).map { t ->
+            val gpsEast = t * 6.0
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(gpsEast, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 900_000L + t * 1_000L, latitude = lat, longitude = lon,
+                speedMps = 6.0, bearingDeg = 90.0, accuracyMeters = 4.0,
+                wheelSpeedMps = 6.0 * 0.97, wheelDistanceM = gpsEast * 0.97,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val wheelSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(wheelRun)
+        val wheelTotal = wheelSmoothed.sumOf { it.deltaDistanceMeters }
+        val expectedWheel = 199.0 * 6.0 * 0.97
+        assertTrue(
+            "SOURCE_WHEEL conservation must remain 100% wheel-authoritative (dist=$wheelTotal vs $expectedWheel)",
+            abs(wheelTotal - expectedWheel) / expectedWheel <= 0.002
+        )
+    }
+
+    @Test
     @Tst("TST-FIL-095.4")
     fun testColdStartDopplerBurstAndDismountChordGate_clampsZeroDisplacementWhilePreservingRealWalk_tstFil095_4() {
         val baseLat = 48.66

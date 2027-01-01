@@ -25,6 +25,7 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
 import com.atrainingtracker.banalservice.odometry.FootPodCalibrator
 import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
 import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
@@ -51,6 +52,13 @@ object FootPodPostWorkoutCalibrator {
     private const val MAX_SAMPLE_DT_SEC = 10.0
     private const val PERCENT_TO_RATIO = 100.0
     private const val MS_PER_SECOND = 1000.0
+    internal const val INTER_SESSION_SYS_VARIANCE = 1e-4
+    internal const val INTER_SESSION_WEAR_PROCESS_NOISE = 2.5e-5
+    internal const val INTER_SESSION_PRIOR_VAR_FLOOR = 2.5e-5
+    internal const val INTER_SESSION_REF_DISTANCE_M = 2_000.0
+    internal const val INTER_SESSION_MAX_PRIOR_DISTANCE_M = 20_000.0
+    internal const val INTER_SESSION_MAX_STEP_DELTA = 0.015
+    private const val ONLINE_SESSION_DEDUP_WINDOW_MS = 14_400_000L
 
     @Volatile
     internal var broadcastDispatcher: (Context, Intent) -> Unit = { ctx, intent -> ctx.sendBroadcast(intent) }
@@ -73,6 +81,95 @@ object FootPodPostWorkoutCalibrator {
     internal data class InMemoryRefinedFactor(
         val deviceId: Long, val refinedFactor: Double, val qualifiedDistanceMeters: Double, val isStale: Boolean
     )
+
+    internal data class ConvergedPrior(
+        val factor: Double,
+        val priorQualifiedDistanceMeters: Double
+    )
+
+    /**
+     * Resolves a converged pre-workout auto-calibration prior for `(deviceId, targetShoeId)` strictly
+     * after any `MANUAL_RESET` or `MANUAL_OVERRIDE` (`REQ-SEN-044.2`, `ATT-11025`).
+     */
+    internal fun resolveConvergedPrior(
+        targetHistoryAsc: List<FootPodCalibrationRecord>,
+        workoutStartMs: Long,
+        currentWorkoutId: Long
+    ): ConvergedPrior? {
+        val preWorkout = targetHistoryAsc.filter { rec ->
+            rec.timestampMs <= workoutStartMs && (rec.workoutId == null || rec.workoutId != currentWorkoutId)
+        }
+        val lastManualIdx = preWorkout.indexOfLast {
+            it.source == FootPodCalibrationSource.MANUAL_RESET || it.source == FootPodCalibrationSource.MANUAL_OVERRIDE
+        }
+        val afterManual = if (lastManualIdx >= 0) preWorkout.subList(lastManualIdx + 1, preWorkout.size) else preWorkout
+        val autoRecords = afterManual.filter(::isConvergedAutoRecord)
+        val totalPriorDist = if (autoRecords.isEmpty()) 0.0 else computeDeduplicatedPriorDistance(autoRecords)
+        return if (totalPriorDist >= FootPodCalibrator.MIN_CONVERGENCE_DISTANCE_METERS) {
+            ConvergedPrior(sanitizeFactor(autoRecords.last().calibrationFactor), totalPriorDist)
+        } else {
+            null
+        }
+    }
+
+    private fun isConvergedAutoRecord(rec: FootPodCalibrationRecord): Boolean {
+        val isAuto = rec.source == FootPodCalibrationSource.POST_WORKOUT_ERTS ||
+            rec.source == FootPodCalibrationSource.ONLINE_GNSS
+        val dist = rec.qualifiedDistanceMeters
+        return isAuto && dist != null && dist.isFinite() && dist >= FootPodCalibrator.MIN_CONVERGENCE_DISTANCE_METERS
+    }
+
+    private fun computeDeduplicatedPriorDistance(autoRecords: List<FootPodCalibrationRecord>): Double {
+        val postWorkoutTs = autoRecords
+            .filter { it.source == FootPodCalibrationSource.POST_WORKOUT_ERTS }
+            .map { it.timestampMs }
+        val distByWorkout = HashMap<Long, Double>()
+        var unlinkedDist = 0.0
+        for (rec in autoRecords) {
+            val dist = rec.qualifiedDistanceMeters ?: continue
+            val wId = rec.workoutId
+            if (wId != null) {
+                distByWorkout[wId] = maxOf(distByWorkout[wId] ?: 0.0, dist)
+            } else if (rec.source == FootPodCalibrationSource.POST_WORKOUT_ERTS ||
+                postWorkoutTs.none { pwTs ->
+                    pwTs >= rec.timestampMs && pwTs - rec.timestampMs <= ONLINE_SESSION_DEDUP_WINDOW_MS
+                }
+            ) {
+                unlinkedDist += dist
+            }
+        }
+        return (distByWorkout.values.sum() + unlinkedDist).coerceAtMost(INTER_SESSION_MAX_PRIOR_DISTANCE_M)
+    }
+
+    /**
+     * Applies two-level Bayesian inter-session Kalman fusion with a bounded single-session step
+     * (`±0.015`) when a converged prior exists, preserving uncapped cold-start convergence when
+     * [prior] is `null` (`REQ-SEN-044.2`, `ATT-11025`).
+     */
+    internal fun fuseSessionWithPrior(
+        sessionFactor: Double,
+        sessionVariance: Double,
+        sessionQualifiedDistM: Double,
+        prior: ConvergedPrior?
+    ): Double {
+        val cleanSession = sanitizeFactor(sessionFactor)
+        if (prior == null) return cleanSession
+        val pPrior = maxOf(
+            INTER_SESSION_PRIOR_VAR_FLOOR,
+            INTER_SESSION_SYS_VARIANCE / maxOf(1.0, prior.priorQualifiedDistanceMeters / INTER_SESSION_REF_DISTANCE_M)
+        ) + INTER_SESSION_WEAR_PROCESS_NOISE
+        val withinVar = if (sessionVariance.isFinite() && sessionVariance >= 0.0) sessionVariance else 0.0
+        val sessDist = if (sessionQualifiedDistM.isFinite() && sessionQualifiedDistM > 0.0) {
+            sessionQualifiedDistM
+        } else {
+            1.0
+        }
+        val rSess = withinVar + INTER_SESSION_SYS_VARIANCE * maxOf(1.0, INTER_SESSION_REF_DISTANCE_M / sessDist)
+        val kGain = pPrior / (pPrior + rSess)
+        val delta = (kGain * (cleanSession - prior.factor))
+            .coerceIn(-INTER_SESSION_MAX_STEP_DELTA, INTER_SESSION_MAX_STEP_DELTA)
+        return sanitizeFactor(prior.factor + delta)
+    }
 
     /** Pure in-memory post-workout foot-pod factor estimation for ERTS Pass-2 (`REQ-FIL-086.3`). Zero DB writes. */
     @Suppress("LongParameterList", "ReturnCount")
@@ -118,8 +215,11 @@ object FootPodPostWorkoutCalibrator {
             return null
         }
         val targetHist = allHist.filter { it.equipmentId == targetShoeId }
+        val prior = resolveConvergedPrior(targetHist, startMs, workoutId)
         val stale = isNewerCalibrationPresent(equipmentRepo, deviceId, targetShoeId, workoutId, endMs, targetHist)
-        val refined = sanitizeFactor(diag.calibrationFactor)
+        val refined = fuseSessionWithPrior(
+            diag.calibrationFactor, diag.variance, diag.totalQualifiedDistanceMeters, prior
+        )
         logInfoOrDebug(
             isInfo = false,
             "Pass-2 estimate converged workout=%d device=%d updates=%d qualifiedDistM=%.1f factor=%.4f stale=%s",
@@ -141,9 +241,19 @@ object FootPodPostWorkoutCalibrator {
         val cal = FootPodCalibrator(initialFactor)
         for (i in rawRows.indices) {
             if (i > 0 && i < pauseMask.size && pauseMask[i]) cal.breakSegment()
-            val odom = smoothedOdometry[i]; val alt = smoothedAltitude?.getOrNull(i); val row = rawRows[i]
-            val acc = row.accuracyM?.takeIf { it.isFinite() && it > 0.0 }
-                ?.let { (it * ACCURACY_SCALE).coerceIn(MIN_ACCURACY_M, MAX_ACCURACY_M) } ?: MIN_ACCURACY_M
+            val row = rawRows[i]
+            if (!ExtendedRtsOdometrySmoother.hasValidGnssFix(row.latitude, row.longitude)) {
+                cal.breakSegment()
+                continue
+            }
+            val odom = smoothedOdometry[i]
+            val alt = smoothedAltitude?.getOrNull(i)
+            val rawAcc = row.accuracyM?.takeIf { it.isFinite() && it > 0.0 }
+            val acc = when {
+                rawAcc == null -> MIN_ACCURACY_M
+                rawAcc > FootPodCalibrator.MAX_ONLINE_GNSS_ACCURACY_METERS -> rawAcc
+                else -> (rawAcc * ACCURACY_SCALE).coerceIn(MIN_ACCURACY_M, MAX_ACCURACY_M)
+            }
             cal.processTelemetry(
                 odom.latitude, odom.longitude, alt?.altitudeM, rawCumulative[i], acc, odom.speedMps,
                 series.cadencesSpm.getOrNull(i), null, odom.bearingDeg,
@@ -329,7 +439,10 @@ object FootPodPostWorkoutCalibrator {
             return false
         }
 
-        val refinedFactor = sanitizeFactor(diag.calibrationFactor)
+        val prior = resolveConvergedPrior(targetHistoryAsc, workoutStartMs, workoutId)
+        val refinedFactor = fuseSessionWithPrior(
+            diag.calibrationFactor, diag.variance, diag.totalQualifiedDistanceMeters, prior
+        )
         val qualifiedDist = diag.totalQualifiedDistanceMeters
 
         // Staleness guard: ignore own-workout ONLINE_GNSS flush rows; block only genuinely newer calibrations.

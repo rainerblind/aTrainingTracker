@@ -818,4 +818,107 @@ class FootPodPostWorkoutCalibratorTest {
             )
         )
     }
+
+    @Test
+    @Tst("TST-SEN-044.2")
+    fun postWorkoutErts_convergedPriorStabilityAndColdResetFastConvergence_tstSen044_2() {
+        val devicesDb = DevicesDatabaseManager.getInstance(context)
+        val equipRepo = EquipmentRepository.getInstance(context)
+        val activeDb = ActiveDevicesDbHelper.getInstance(context)
+        val startMs = 1_767_006_961_000L // 2026-12-29_121601
+
+        // 1. Direct Bayesian prior deduplication & single-session step cap (+/-0.015) verification
+        val history = listOf(
+            FootPodCalibrationRecord(1L, 7L, 11L, startMs - 200_000L, 1.018, FootPodCalibrationSource.ONLINE_GNSS, null, 2_000.0),
+            FootPodCalibrationRecord(2L, 7L, 11L, startMs - 100_000L, 1.0207, FootPodCalibrationSource.POST_WORKOUT_ERTS, 8509L, 3_780.8)
+        )
+        val prior = FootPodPostWorkoutCalibrator.resolveConvergedPrior(history, startMs, 8577L)
+        assertNotNull(prior)
+        assertEquals(1.0207, prior!!.factor, 1e-6)
+        assertEquals("Shadowed online row must not double-count workout 8509 distance", 3_780.8, prior.priorQualifiedDistanceMeters, 1e-3)
+        val fusedAdversarial = FootPodPostWorkoutCalibrator.fuseSessionWithPrior(0.950, 5e-5, 4_600.0, prior)
+        assertEquals("Converged prior must cap single-session step at -0.015", 1.0207 - 0.015, fusedAdversarial, 1e-6)
+        val fusedMild = FootPodPostWorkoutCalibrator.fuseSessionWithPrior(1.005, 5e-5, 3_000.0, prior)
+        assertTrue("Mild 1.005 session blends smoothly to ~1.015 (was $fusedMild)", fusedMild in 1.010..1.019)
+
+        // 2. End-to-end post-workout ERTS on Saucony Trail with converged prior 1.0207 + GNSS dropout + 25 m canopy
+        val podId = devicesDb.insertNewAntDeviceIntoDB(DeviceType.RUN_SPEED, "Run Pod 1", 60847, true, "Garmin", 90)
+        devicesDb.setCalibrationFactor(podId, 1.0207)
+        devicesDb.setFootPodAutoCalibrateEnabled(podId, true)
+        val sauconyId = equipRepo.addEquipment("Saucony Trail", 0, listOf(podId))
+        equipRepo.recordFootPodCalibration(
+            deviceId = podId, equipmentId = sauconyId, calibrationFactor = 1.0207,
+            timestampMs = startMs - 86_400_000L, source = FootPodCalibrationSource.POST_WORKOUT_ERTS,
+            workoutId = 8509L, qualifiedDistanceMeters = 3_780.8, updateActiveFactor = true
+        )
+        val workoutId = insertWorkoutSummaryWithEquipment(sauconyId, "2026-12-29_121601")
+        activeDb.addActiveDevice(workoutId, podId)
+
+        // Synthetic run with true ratio 0.978 on clean segments + dropout (lat=null) + poor 25 m canopy rows
+        val track = buildSyntheticRunSamples(
+            deviceName = "Run Pod 1", trueFactor = 0.978, appliedFactorTimeline = { 1.0207 },
+            durationSec = 420, startWallMs = startMs
+        )
+        val rawWithDropouts = track.rawRows.mapIndexed { idx, row ->
+            when {
+                idx in 150..180 -> row.copy(latitude = null, longitude = null, accuracyM = null) // GNSS tunnel dropout
+                idx in 220..260 -> row.copy(accuracyM = 25.0) // Poor heavy canopy (> 15 m)
+                else -> row
+            }
+        }
+        val updated = FootPodPostWorkoutCalibrator.calibratePostWorkout(
+            context, workoutId, samplesDb, track.tableName, rawWithDropouts,
+            track.smoothedOdom, track.smoothedAlt, track.pauseMask
+        )
+        assertEquals(1, updated)
+        val persistedFactor = equipRepo.getFootPodShoeCalibrationFactor(podId, sauconyId)!!.calibrationFactor
+        assertTrue(
+            "Converged shoe prior must prevent single-session swing < 0.985 (was $persistedFactor)",
+            persistedFactor in 1.005..1.021
+        )
+
+        // 3. GNSS-dropout-only & > 15 m canopy-only tracks must NOT converge or update calibration (G2)
+        val podCanopy = devicesDb.insertNewAntDeviceIntoDB(DeviceType.RUN_SPEED, "Canopy Pod", 60848, true, "Garmin", 90)
+        devicesDb.setFootPodAutoCalibrateEnabled(podCanopy, true)
+        val canopyWid = insertWorkoutSummaryWithEquipment(sauconyId, "canopy_dropout_only")
+        activeDb.addActiveDevice(canopyWid, podCanopy)
+        val canopyTrack = buildSyntheticRunSamples("Canopy Pod", trueFactor = 1.05, appliedFactorTimeline = { 1.0 }, durationSec = 240)
+        val allBadRows = canopyTrack.rawRows.mapIndexed { i, r ->
+            if (i < 120) r.copy(latitude = null, longitude = null, accuracyM = null) else r.copy(accuracyM = 25.0)
+        }
+        assertEquals(
+            "Pure GNSS-dropout + >15 m canopy track must yield 0 calibration updates",
+            0,
+            FootPodPostWorkoutCalibrator.calibratePostWorkout(
+                context, canopyWid, samplesDb, canopyTrack.tableName, allBadRows,
+                canopyTrack.smoothedOdom, canopyTrack.smoothedAlt, canopyTrack.pauseMask
+            )
+        )
+
+        // 4. MANUAL_RESET clears converged prior so next cold-start run converges uncapped in >= 400 m
+        equipRepo.recordFootPodCalibration(
+            deviceId = podId, equipmentId = sauconyId, calibrationFactor = 1.000,
+            timestampMs = startMs + 3_600_000L, source = FootPodCalibrationSource.MANUAL_RESET,
+            workoutId = null, qualifiedDistanceMeters = null, updateActiveFactor = true
+        )
+        val resetWid = insertWorkoutSummaryWithEquipment(sauconyId, "post_manual_reset_run")
+        activeDb.addActiveDevice(resetWid, podId)
+        val resetTrack = buildSyntheticRunSamples(
+            deviceName = "Run Pod 1", trueFactor = 1.055, appliedFactorTimeline = { 1.000 },
+            durationSec = 300, startWallMs = startMs + 7_200_000L
+        )
+        assertEquals(
+            1,
+            FootPodPostWorkoutCalibrator.calibratePostWorkout(
+                context, resetWid, samplesDb, resetTrack.tableName, resetTrack.rawRows,
+                resetTrack.smoothedOdom, resetTrack.smoothedAlt, resetTrack.pauseMask
+            )
+        )
+        assertEquals(
+            "After MANUAL_RESET, shoe must retain uncapped cold-start convergence to 1.055",
+            1.055,
+            equipRepo.getFootPodShoeCalibrationFactor(podId, sauconyId)!!.calibrationFactor,
+            0.005
+        )
+    }
 }

@@ -713,6 +713,7 @@ object ExtendedRtsOdometrySmoother {
         val footPodOnlyActiveMask = BooleanArray(samples.size)
         val footPodStoppedMask = BooleanArray(samples.size)
         val gnssAnchoredMask = BooleanArray(samples.size)
+        val openSkyAnchoredMask = BooleanArray(samples.size)
 
         val segFirstValidIdx = samples.indexOfFirst { it.hasValidGnssFix() }
         val initSeedIdx = resolveCleanStartSeedIdx(effectiveSamples, stationaryMask, segFirstValidIdx)
@@ -919,6 +920,8 @@ object ExtendedRtsOdometrySmoother {
                 false
             }
             gnssAnchoredMask[i] = gnssAccepted && hasTrustedGnss
+            openSkyAnchoredMask[i] = gnssAnchoredMask[i] &&
+                acc <= ErtsExternalDistanceConserver.OPEN_SKY_TRAJECTORY_GUARD_MAX_ACC_M
             if (!isStationary && !isDiscontinuity) {
                 // 4. Doppler / running-pace GNSS bearing heading update
                 if (trustedDopplerSpeed != null && sample.bearingDeg != null && sample.bearingDeg.isFinite()) {
@@ -964,15 +967,10 @@ object ExtendedRtsOdometrySmoother {
         val reconcileAnchorMask = expandBracketedCanopyAnchorMask(
             effectiveSamples, stationaryMask, discontinuityMask, wheelSpeedActiveMask, gatedSpeeds, gnssAnchoredMask
         )
-        val externalConservation = if (segWheelDist != null || segPodDist != null) {
+        val externalConservation = if (segWheelDist != null || segPodDist != null || hasFootPod) {
             ErtsExternalDistanceConserver.ExternalConservationInputs(
-                wheelActive = wheelOnlyActiveMask,
-                wheelStopped = wheelStoppedMask,
-                wheelIsolatedSpike = wheelIsolatedSpikeMask,
-                wheelDistancesM = segWheelDist,
-                footPodActive = footPodOnlyActiveMask,
-                footPodStopped = footPodStoppedMask,
-                footPodDistancesM = segPodDist
+                wheelOnlyActiveMask, wheelStoppedMask, wheelIsolatedSpikeMask, segWheelDist,
+                footPodOnlyActiveMask, footPodStoppedMask, segPodDist, openSkyAnchoredMask
             )
         } else null
         return smoothSnapshotsInternal(
