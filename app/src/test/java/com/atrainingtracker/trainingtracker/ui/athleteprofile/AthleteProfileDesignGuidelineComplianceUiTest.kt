@@ -357,19 +357,24 @@ class AthleteProfileDesignGuidelineComplianceUiTest {
                         pmcSummary = PmcSummaryResult(),
                         pmcPlotPoints = emptyList()
                     )
-                    HrvHistoryEntryRow(
-                        entry = HrvReadinessEntry(
-                            id = 42L,
+                    HrvHistoryDayCard(
+                        dayGroup = HrvHistoryDayGroup(
                             dateIso = "2026-12-26",
-                            timestampMs = now,
-                            timezoneId = "UTC",
-                            posture = HrvPosture.SUPINE,
-                            rmssdMs = 54.0,
-                            lnRmssd = 3.99,
-                            restingHrBpm = 51
+                            entries = listOf(
+                                HrvReadinessEntry(
+                                    id = 42L,
+                                    dateIso = "2026-12-26",
+                                    timestampMs = now,
+                                    timezoneId = "UTC",
+                                    posture = HrvPosture.SUPINE,
+                                    rmssdMs = 54.0,
+                                    lnRmssd = 3.99,
+                                    restingHrBpm = 51
+                                )
+                            )
                         ),
-                        onClick = {},
-                        onDeleteClick = {}
+                        onEditEntry = {},
+                        onDeleteEntry = {}
                     )
                     AthleteMmpCurveCard(
                         selectedWindow = MmpTimeWindow.LAST_42_DAYS,
@@ -486,19 +491,24 @@ class AthleteProfileDesignGuidelineComplianceUiTest {
             content = { _, _ ->
                 ATrainingTrackerTheme(darkTheme = false) {
                     Surface(modifier = Modifier.width(360.dp).padding(8.dp)) {
-                        HrvHistoryEntryRow(
-                            entry = HrvReadinessEntry(
-                                id = 99L,
+                        HrvHistoryDayCard(
+                            dayGroup = HrvHistoryDayGroup(
                                 dateIso = "2026-12-26",
-                                timestampMs = 1_766_736_000_000L,
-                                timezoneId = "UTC",
-                                posture = HrvPosture.OVERNIGHT_WEARABLE,
-                                rmssdMs = 62.5,
-                                lnRmssd = 4.14,
-                                restingHrBpm = 47
+                                entries = listOf(
+                                    HrvReadinessEntry(
+                                        id = 99L,
+                                        dateIso = "2026-12-26",
+                                        timestampMs = 1_766_736_000_000L,
+                                        timezoneId = "UTC",
+                                        posture = HrvPosture.OVERNIGHT_WEARABLE,
+                                        rmssdMs = 62.5,
+                                        lnRmssd = 4.14,
+                                        restingHrBpm = 47
+                                    )
+                                )
                             ),
-                            onClick = {},
-                            onDeleteClick = {}
+                            onEditEntry = {},
+                            onDeleteEntry = {}
                         )
                     }
                 }
