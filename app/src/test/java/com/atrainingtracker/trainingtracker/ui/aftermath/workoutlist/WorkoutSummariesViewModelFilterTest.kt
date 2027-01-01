@@ -54,6 +54,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -479,7 +481,9 @@ class WorkoutSummariesViewModelFilterTest {
             }
             viewModel.setFilterCriteria(spyCriteria)
             advanceUntilIdle()
-            val result = kotlinx.coroutines.withTimeout(3_000L) { emitted.await() }
+            val result = withContext(Dispatchers.Default.limitedParallelism(1)) {
+                withTimeout(3_000L) { emitted.await() }
+            }
             assertEquals(listOf(2L, 1L), result.map { it.id })
             assertTrue(
                 "Filter/sort must execute on injected defaultDispatcher worker, saw: $observedThreads",
