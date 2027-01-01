@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.297  
+**Version**: 1.0.298  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -1671,7 +1671,6 @@
      • *Given* real Robolectric SQLite `PebbleView.db` initialized via `PebbleDatabaseManager.getInstance(context)`, *When* `close()` / `closeIfInitialized()` runs and subsequently `ConfigPebbleViews*` callers (`getName()`, `getSensorTypeList()`, `getFirstViewId()`) query the manager, *Then* open `SQLiteDatabase` handles are closed (`isOpen == false`), subsequent queries transparently reopen `PebbleView.db` via `isOpen()` check without `IllegalStateException`, and final `close()` leaves zero open handles. Tag tests with `TST-STB-024.3`.
   4. *Architecture & Static Contract Parity (`TST-STB-024.4`, `LifecycleServiceReceiverSafetyAuditTest.kt`, `TryWithResourcesCursorAuditTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
      • *Given* `LifecycleServiceReceiverSafetyAuditTest`, `TryWithResourcesCursorAuditTest`, `ArchitectureConformanceContractTest`, and `verify_requirement_governance.py`, *When* executed, *Then* `0` unshielded `startService`/`unregisterReceiver` calls exist, `0` unclosed `Cursor` leaks exist in `smartwatch/pebble/`, `TrainingApplication.java` remains `<= 2,135` LoC, `Localization Parity: N/A - no UI strings`, and governance exits `0`. Tag tests with `TST-STB-024.4`.
-
 
 ### TST-STB-025: **Mid-Workout Crash-Recovery Lap Continuity, Polar Raw `.tmp` Salvage, and Barometer Reset ERTS Resilience Suite (`ATT-9344`)** [Verified]
 - **Priority**: High
@@ -3547,21 +3546,21 @@
 
 ---
 
-### TST-PRO-186: **Weekly QA Sample Frame (`resolved`), Ceremony Exclusion & Full Candidate Pool Persistence Suite (`ATT-10505`, `Q50-06`)** [Verified]
+### TST-PRO-186: **Weekly QA Sample Frame (`resolved`, Numeric Issue-Type IDs), Ceremony Exclusion & Full Candidate Pool / Issue-Type Persistence Suite (`ATT-10505`, `Q50-06`; `ATT-11002`, `Q52-01`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit, Review
 - **Requirement(s)**: `REQ-PRO-186` (`REQ-PRO-186.1`, `REQ-PRO-186.2`, `REQ-PRO-186.3`)
-- **Component**: `tools/jira_util.py`, `tools/test_jira_util.py`
-- **Jira**: `ATT-10505`
+- **Component**: `tools/jira_util.py`, `tools/_jira/weekly_pillars_tail.py`, `tools/_jira/cli.py`, `tools/test_jira_util.py`
+- **Jira**: `ATT-10505`, `ATT-11002`
 - **Test Description**:
-  1. *Audit-Time / Post-Week-Close Sample Frame (`TST-PRO-186.1`, `tools/test_jira_util.py`)*:
-     • Verify `_build_weekly_qa_pool_jql()`, `ensure_weekly_qa_sample_ticket()`, and `draw_weekly_qa_sample()` query `status = "Erledigt" AND resolved >= ... AND resolved < ...` plus `status = "Final Review (Human)" AND updated >= ... AND updated < ...` (never `Erledigt` by `updated`), mark creation-time previews provisional, include `--ticket <KEY>` in both `N>0` and `N=0` brief commands, reject invalid `--week` values, `--persist` without `--ticket`, and conflicting `--out-meta`/`--no-meta` flags, and finalize at audit time via `draw-weekly-qa-sample` CLI. Tag `@tst("TST-PRO-186.1")`.
+  1. *Audit-Time / Post-Week-Close Sample Frame & Numeric Issue-Type IDs (`TST-PRO-186.1`, `tools/test_jira_util.py`)*:
+     • Verify `_build_weekly_qa_pool_jql()`, `ensure_weekly_qa_sample_ticket()`, and `draw_weekly_qa_sample()` query `issuetype in (10006, 10007, 10008)` aligned with `ISSUE_TYPE_ALIASES` (never bare localized `Verbesserung` in `_build_weekly_qa_pool_jql()` or any non-test sibling JQL under `tools/`), query `status = "Erledigt" AND resolved >= ... AND resolved < ...` plus `status = "Final Review (Human)" AND updated >= ... AND updated < ...` (never `Erledigt` by `updated`), mark creation-time previews provisional, include `--ticket <KEY>` in both `N>0` and `N=0` brief commands, reject invalid `--week` values, `--persist` without `--ticket`, and conflicting `--out-meta`/`--no-meta` flags, and finalize at audit time via `draw-weekly-qa-sample` CLI. Tag `@tst("TST-PRO-186.1")`.
   2. *Ceremony Exclusion & Separate Compliance Tracking (`TST-PRO-186.2`, `tools/test_jira_util.py`)*:
-     • Verify `select_stratified_weekly_qa_sample()` excludes `Review & Retro` and `Wochen Review & Retro` ceremony tickets from `population_size`, `tier_counts`, `unlabeled`, and `selected` while tracking `ceremony_pool` and deterministic `ceremony_sample` separately without altering product stratum RNG draws. Tag `@tst("TST-PRO-186.2")`.
-  3. *Full Candidate Pool Persistence & Exact Reproducibility (`TST-PRO-186.3`, `tools/test_jira_util.py`)*:
-     • Verify `build_weekly_qa_sample_description()` and `draw_weekly_qa_sample()` persist every candidate key + tier + `issuetype` (`candidate_pool`) in the Jira brief/update and metadata JSON (`weekly_qa_<YYYY>_KW<ww>_pool.json`) without falling back to `selected` when `candidate_pool` is absent/incomplete, and confirm re-running `select_stratified_weekly_qa_sample()` from persisted pool data reproduces identical `selected_keys` (including `Bug` items with ceremony-like summaries) within `tools/jira_util.py <= 13,540` LoC. Tag `@tst("TST-PRO-186.3")`.
+     • Verify `select_stratified_weekly_qa_sample()` excludes `Review & Retro` and `Wochen Review & Retro` ceremony tickets from `population_size`, `tier_counts`, `issue_type_counts`, `unlabeled`, and `selected` while tracking `ceremony_pool` and deterministic `ceremony_sample` separately without altering product stratum RNG draws. Tag `@tst("TST-PRO-186.2")`.
+  3. *Full Candidate Pool & Per-Issue-Type Counts Persistence (`TST-PRO-186.3`, `tools/test_jira_util.py`)*:
+     • Verify `select_stratified_weekly_qa_sample()`, `build_weekly_qa_sample_description()`, `draw_weekly_qa_sample()`, and `_run_draw_weekly_qa_sample_cli()` persist every candidate key + tier + `issuetype` (`candidate_pool`) and canonical `issue_type_counts` (including `Verbesserung`, `Improvement`, and `id=10008` items, flagging missing expected types when `0` in typed pools) in the Jira brief/update, CLI brief output, and metadata JSON (`weekly_qa_<YYYY>_KW<ww>_pool.json`) without falling back to `selected` when `candidate_pool` is absent/incomplete, and confirm re-running `select_stratified_weekly_qa_sample()` from persisted pool data reproduces identical `selected_keys` and `issue_type_counts` (including `Bug` items with ceremony-like summaries) within `tools/jira_util.py <= 13,540` LoC. Tag `@tst("TST-PRO-186.3")`.
 
 ---
 
@@ -3998,3 +3997,4 @@
 | `1.0.295` | 2026-12-30 | Lane 3 Author (`ATT-10407`, `--as agent1`) | `ATT-10407` | Promoted `TST-PRO-192` (`TST-PRO-192.1`–`.4`, symmetric with `REQ-PRO-192` `v1.0.169`, `@tst`-linked across `device_testing/test_agent_emulator.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_generate_test_evidence.py`) to `[Verified]` after `215/215` `device_testing/` + `1,050/1,050` `tools/` (`1,265/1,265` Python) tests PASS, `PromoVideoAssetsContractTest` `3/3` PASS + `:app:compilePlayDebugAndroidTestKotlin` PASS, `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle`. |
 | `1.0.296` | 2026-12-30 | Lane 1 Author (`ATT-11043`, `--as agent1`) | `ATT-11043` | Added and verified `TST-STB-065` (`TST-STB-065.1`–`.2`, symmetric with `REQ-STB-065` `v1.0.170`, `@Tst`-linked in `DatabaseContextExceptionAndHygieneHardeningTest.kt` & `SportTypeRealSqliteMigrationTest.kt`) after `81/81` Tier-1 targeted/contract tests + `auto_gate.py` PASS (`0` failed, `0` skipped), `:app:detekt` `0`, live `emulator-5554` smoke (`ATT-11043_emulator_smoke.png`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11043/`. |
 | `1.0.297` | 2026-12-30 | Lane 1 Author (`ATT-11029`, `--as agent1`) | `ATT-11029` | Updated `[Verified]` `TST-PRO-125.1` (symmetric with `REQ-PRO-125` `v1.0.133`, `@tst`-linked in `tools/test_parallel_sprint_lock.py` & `tools/test_flock_serialization.py`) covering unchanged-sprint-HEAD fast-path skip, `:app:compilePlayDebugUnitTestKotlin --max-workers=1`, and `900.0s`/`--cmd-timeout`/`ATT_POST_SQUASH_COMPILE_TIMEOUT` precedence + rollback. |
+| `1.0.298` | 2027-01-01 | Lane 3 Author (`ATT-11002`, `--as agent1`) | `ATT-11002` | Updated `[Verified]` `TST-PRO-186` (`TST-PRO-186.1`, `TST-PRO-186.3`, symmetric with `REQ-PRO-186` in `req_process_stability_part3.md` `v1.0.197`, `@tst`-linked in `tools/test_jira_util.py` `TestAtt10505WeeklyQaSampleFrame`) verifying numeric issue-type IDs `(10006, 10007, 10008)`, zero bare `Verbesserung` sibling JQL filters across `tools/`, `Verbesserung`/`Improvement`/`10008` inclusion & `issue_type_counts` persistence/brief/CLI output, lossless roundtrip reproducibility, and missing-type warnings (`126/126` `tools/test_jira_util.py` PASS). |

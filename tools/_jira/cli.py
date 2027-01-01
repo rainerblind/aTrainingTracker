@@ -187,7 +187,25 @@ def _run_draw_weekly_qa_sample_cli(remaining_argv, active_role="qa"):
     except ValueError as err:
         print(f"Error: {err}", file=sys.stderr)
         sys.exit(1)
-    print(json.dumps(res_meta, indent=2, ensure_ascii=False) if ns.json else f"Weekly QA sample {res_meta['week']}: N={res_meta['population_size']}, selected={res_meta['selected_keys']}, ceremony_excluded={res_meta['ceremony_excluded_count']}")
+    if ns.json:
+        print(json.dumps(res_meta, indent=2, ensure_ascii=False))
+    else:
+        it_counts = res_meta.get("issue_type_counts") or {}
+        it_keys = [k for k in ju.WEEKLY_QA_EXPECTED_ISSUE_TYPES if k in it_counts] + [
+            k for k in sorted(it_counts) if k not in ju.WEEKLY_QA_EXPECTED_ISSUE_TYPES and int(it_counts.get(k) or 0) > 0
+        ]
+        it_str = ", ".join(f"{k}={int(it_counts.get(k) or 0)}" for k in it_keys)
+        print(
+            f"Weekly QA sample {res_meta['week']}: N={res_meta['population_size']}, "
+            f"issue_types=({it_str}), selected={res_meta['selected_keys']}, "
+            f"ceremony_excluded={res_meta['ceremony_excluded_count']}"
+        )
+        missing_types = ju._find_missing_weekly_qa_issue_types(it_counts, res_meta.get("population_size", 0))
+        if missing_types:
+            print(
+                f"Warning: Weekly QA sample {res_meta['week']} pool (N={res_meta['population_size']}) has 0 tickets for expected issue type(s): {', '.join(missing_types)}",
+                file=sys.stderr,
+            )
 
 
 
