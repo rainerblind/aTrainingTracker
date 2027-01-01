@@ -2368,6 +2368,206 @@ class TestGenerateTestEvidence(unittest.TestCase):
         self.assertIn("device_testing/test_agent_emulator.py", discovered)
         self.assertIn("device_testing/test_replay_workout.py", discovered)
 
+    @tst("TST-PRO-196.2")
+    def test_att_11008_all_critical_subsystems_and_grouped_subpackages_match(self):
+        """ATT-11008 / TST-PRO-196.2: All 11 CRITICAL_SUBSYSTEMS (incl. all 9 KW52 floors), subpackages, and <group>/<package> match cleanly."""
+        xml = """<?xml version="1.0" encoding="UTF-8"?>
+<report name="reportDebug">
+    <counter type="LINE" missed="100" covered="900"/>
+    <counter type="BRANCH" missed="200" covered="800"/>
+    <group name=":app">
+        <package name="com/atrainingtracker/trainingtracker/tracker">
+            <counter type="LINE" missed="20" covered="80"/>
+            <counter type="BRANCH" missed="30" covered="70"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/tracker/autopause">
+            <counter type="LINE" missed="10" covered="90"/>
+            <counter type="BRANCH" missed="20" covered="80"/>
+        </package>
+        <package name="com/atrainingtracker/banalservice/filters">
+            <counter type="LINE" missed="15" covered="85"/>
+            <counter type="BRANCH" missed="25" covered="75"/>
+        </package>
+        <package name="com/atrainingtracker/banalservice/devices">
+            <counter type="LINE" missed="20" covered="80"/>
+            <counter type="BRANCH" missed="30" covered="70"/>
+        </package>
+        <package name="com/atrainingtracker/banalservice/devices/bluetooth_le">
+            <counter type="LINE" missed="10" covered="90"/>
+            <counter type="BRANCH" missed="20" covered="80"/>
+        </package>
+        <package name="com/atrainingtracker/banalservice/sensor">
+            <counter type="LINE" missed="20" covered="80"/>
+            <counter type="BRANCH" missed="30" covered="70"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/physiology">
+            <counter type="LINE" missed="15" covered="85"/>
+            <counter type="BRANCH" missed="25" covered="75"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/geo">
+            <counter type="LINE" missed="10" covered="90"/>
+            <counter type="BRANCH" missed="20" covered="80"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/elevation">
+            <counter type="LINE" missed="25" covered="75"/>
+            <counter type="BRANCH" missed="35" covered="65"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/segments">
+            <counter type="LINE" missed="20" covered="80"/>
+            <counter type="BRANCH" missed="30" covered="70"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/climbs">
+            <counter type="LINE" missed="15" covered="85"/>
+            <counter type="BRANCH" missed="25" covered="75"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/ui/map">
+            <counter type="LINE" missed="20" covered="80"/>
+            <counter type="BRANCH" missed="35" covered="65"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/ui/map/offline">
+            <counter type="LINE" missed="10" covered="90"/>
+            <counter type="BRANCH" missed="25" covered="75"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/database">
+            <counter type="LINE" missed="20" covered="80"/>
+            <counter type="BRANCH" missed="30" covered="70"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/database/hrv">
+            <counter type="LINE" missed="10" covered="90"/>
+            <counter type="BRANCH" missed="20" covered="80"/>
+        </package>
+        <package name="com/atrainingtracker/trainingtracker/repositories">
+            <counter type="LINE" missed="15" covered="85"/>
+            <counter type="BRANCH" missed="25" covered="75"/>
+        </package>
+    </group>
+</report>
+"""
+        with tempfile.TemporaryDirectory() as tmp_root:
+            kover_path = os.path.join(tmp_root, "reportDebug.xml")
+            with open(kover_path, "w", encoding="utf-8") as f:
+                f.write(xml)
+            res = parse_kover_xml_report(kover_path)
+            self.assertTrue(res["measured"])
+            self.assertEqual(res["critical_floors_status"], "PASS")
+            self.assertTrue(res["critical_floors_passed"])
+            self.assertEqual(res["failed_critical_subsystems"], [])
+            self.assertEqual(res["unmatched_critical_subsystems"], [])
+            crit = res["critical_packages"]
+            expected_9_plus_2 = (
+                "tracking", "filters", "sensors",
+                "physiology", "geo", "elevation", "segments", "climbs", "ui_map",
+                "database", "repositories",
+            )
+            for sub_id in expected_9_plus_2:
+                self.assertIn(sub_id, crit)
+                self.assertTrue(crit[sub_id]["matched"], f"Expected matched=True for {sub_id}")
+                self.assertEqual(crit[sub_id]["status"], "PASS")
+                self.assertEqual(crit[sub_id]["line_status"], "PASS")
+                self.assertEqual(crit[sub_id]["branch_status"], "PASS")
+            # Subpackage aggregations verified
+            self.assertEqual(crit["tracking"]["line_percent"], 85.0)
+            self.assertEqual(crit["ui_map"]["line_percent"], 85.0)
+            self.assertEqual(crit["sensors"]["line_percent"], 83.33)
+            self.assertEqual(crit["physiology"]["line_percent"], 85.0)
+            self.assertEqual(crit["geo"]["line_percent"], 90.0)
+            self.assertEqual(crit["elevation"]["line_percent"], 75.0)
+            self.assertEqual(crit["segments"]["line_percent"], 80.0)
+            self.assertEqual(crit["climbs"]["line_percent"], 85.0)
+
+    @tst("TST-PRO-196.3")
+    def test_att_11008_unmatched_critical_floor_fails_unless_documented_exemption(self):
+        """ATT-11008 / TST-PRO-196.3: matched=false fails critical floor and overall_result unless explicitly exempted."""
+        with tempfile.TemporaryDirectory() as tmp_root:
+            _, results_dir, out_dir = self._init_git_repo_with_sample_suite(tmp_root)
+            kover_path = os.path.join(tmp_root, "reportDebug.xml")
+            # Build XML with all subsystems except 'ui_map' (unmatched)
+            pkgs = [
+                ("com/atrainingtracker/trainingtracker/tracker", 10, 90),
+                ("com/atrainingtracker/banalservice/filters", 10, 90),
+                ("com/atrainingtracker/banalservice/devices", 10, 90),
+                ("com/atrainingtracker/banalservice/sensor", 10, 90),
+                ("com/atrainingtracker/trainingtracker/physiology", 10, 90),
+                ("com/atrainingtracker/trainingtracker/geo", 10, 90),
+                ("com/atrainingtracker/trainingtracker/elevation", 10, 90),
+                ("com/atrainingtracker/trainingtracker/segments", 10, 90),
+                ("com/atrainingtracker/trainingtracker/climbs", 10, 90),
+                ("com/atrainingtracker/trainingtracker/database", 10, 90),
+                ("com/atrainingtracker/trainingtracker/repositories", 10, 90),
+            ]
+            pkg_xml = "\n".join(
+                f'    <package name="{p}"><counter type="LINE" missed="{m}" covered="{c}"/>'
+                f'<counter type="BRANCH" missed="{m}" covered="{c}"/></package>'
+                for p, m, c in pkgs
+            )
+            with open(kover_path, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n<report name="reportDebug">\n'
+                    '    <counter type="LINE" missed="10" covered="90"/>\n'
+                    '    <counter type="BRANCH" missed="10" covered="90"/>\n'
+                    f"{pkg_xml}\n</report>\n"
+                )
+
+            # 1. Unmatched without exemption -> FAIL
+            res_fail = parse_kover_xml_report(kover_path)
+            self.assertEqual(res_fail["critical_floors_status"], "FAIL")
+            self.assertFalse(res_fail["critical_floors_passed"])
+            self.assertEqual(res_fail["failed_critical_subsystems"], ["ui_map"])
+            self.assertEqual(res_fail["unmatched_critical_subsystems"], ["ui_map"])
+            ui_map = res_fail["critical_packages"]["ui_map"]
+            self.assertFalse(ui_map["matched"])
+            self.assertEqual(ui_map["status"], "FAIL")
+            self.assertEqual(ui_map["line_status"], "FAIL")
+            self.assertEqual(ui_map["branch_status"], "FAIL")
+            self.assertIn("No matching package", ui_map["unmatched_reason"])
+
+            # Blank exemption reason must still fail closed
+            res_blank = parse_kover_xml_report(kover_path, exempt_subsystems={"ui_map": "   "})
+            self.assertEqual(res_blank["critical_floors_status"], "FAIL")
+            self.assertEqual(res_blank["critical_packages"]["ui_map"]["status"], "FAIL")
+
+            # End-to-end evidence payload fails overall_result when unmatched floor fails
+            md_fail, _, payload_fail = generate_test_evidence(
+                target_id="weekly_2027_KW01_fail",
+                target_type="generic",
+                repo_root=tmp_root,
+                results_dir=results_dir,
+                kover_xml_path=kover_path,
+                out_dir=out_dir,
+                min_tests=1,
+                allow_dirty_non_baseline=True,
+                run_python_tests=False,
+            )
+            self.assertEqual(payload_fail["overall_result"], "FAIL")
+            with open(md_fail, "r", encoding="utf-8") as f:
+                md_text = f.read()
+            self.assertIn("**Critical Coverage Floors**: **FAIL** (failed: `ui_map`)", md_text)
+            self.assertIn("FAIL (unmatched)", md_text)
+
+            # 2. Explicit documented exemption -> EXEMPT and overall PASS
+            md_ex, _, payload_ex = generate_test_evidence(
+                target_id="weekly_2027_KW01_exempt",
+                target_type="generic",
+                repo_root=tmp_root,
+                results_dir=results_dir,
+                kover_xml_path=kover_path,
+                out_dir=out_dir,
+                min_tests=1,
+                allow_dirty_non_baseline=True,
+                run_python_tests=False,
+                exempt_subsystems={"ui_map": "Legacy Robolectric isolation (ATT-11008)"},
+            )
+            self.assertEqual(payload_ex["coverage"]["critical_floors_status"], "PASS")
+            self.assertTrue(payload_ex["coverage"]["critical_floors_passed"])
+            ex_entry = payload_ex["coverage"]["critical_packages"]["ui_map"]
+            self.assertEqual(ex_entry["status"], "EXEMPT")
+            self.assertEqual(ex_entry["line_status"], "EXEMPT")
+            self.assertEqual(ex_entry["branch_status"], "EXEMPT")
+            self.assertTrue(ex_entry["exempt"])
+            self.assertEqual(payload_ex["overall_result"], "PASS")
+            with open(md_ex, "r", encoding="utf-8") as f:
+                self.assertIn("EXEMPT (Legacy Robolectric isolation (ATT-11008))", f.read())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.16  
+**Version**: 1.0.18  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 9
+**Total Tests**: 10
 
 ---
 
@@ -182,6 +182,24 @@
 
 ---
 
+### TST-PRO-196: **Unfiltered Kover XML Package Coverage & Fail-Closed Critical Floor Verification Suite (`ATT-11008`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-196` (`REQ-PRO-196.1`, `REQ-PRO-196.2`, `REQ-PRO-196.3`)
+- **Component**: `app/build.gradle`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `tools/generate_test_evidence.py`, `tools/test_generate_test_evidence.py`
+- **Jira**: `ATT-11008`
+- **Test Description**:
+  1. *Kover 0.9.11 Isolated `copyVariant` Rules & Unfiltered Report Contract (`TST-PRO-196.1`, `ReleaseCiAndLintConfigContractTest.kt` & `:app:koverXmlReportDebug`)*:
+     • Assert `app/build.gradle` keeps `reports.filters` free of `includes`, defines `copyVariant` rules for `Critical Tracking`, `Critical Filters`, and `Critical Sensors & Protocols` with `REQ-PRO-089` thresholds (`55/45`, `70/50`, `60/50`), wires them into `koverVerifyDebug`, and generates/configures Kover tasks cleanly.
+  2. *All Critical Subsystems & Subpackage Matching Verification (`TST-PRO-196.2`, `tools/test_generate_test_evidence.py`)*:
+     • Assert `parse_kover_xml_report()` matches and computes exact line/branch percentages and `PASS` verdicts for all declared `CRITICAL_SUBSYSTEMS` entries (`tracking`, `filters`, `sensors`, `physiology`, `geo`, `elevation`, `segments`, `climbs`, `ui_map`, `database`, `repositories`), nested subpackages (`tracker.autopause`, `ui.map.offline`, `database.hrv`, `devices.*`), and `<group>/<package>` XML layouts without double-counting. Tag `@tst("TST-PRO-196.2")`.
+  3. *Unmatched Critical Floor Failure & Documented Exemption Verification (`TST-PRO-196.3`, `tools/test_generate_test_evidence.py`)*:
+     • Assert `parse_kover_xml_report()` and `generate_test_evidence()` emit `status="FAIL"`, `line_status="FAIL"`, `branch_status="FAIL"`, `critical_floors_status="FAIL"`, and `overall_result="FAIL"` when any declared critical subsystem has `matched=false` without an exemption (or with a blank exemption reason), while explicit documented exemptions yield `status="EXEMPT"` without failing `critical_floors_status`. Tag `@tst("TST-PRO-196.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -203,3 +221,5 @@
 | `1.0.14` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Added `[Planned]` `TST-PRO-195` (`TST-PRO-195.1`–`.2`, symmetric with `REQ-PRO-195` in `req_process_stability_part3.md` `v1.0.186`, honoring `Rule 8.10.3` with zero brittle live-markdown assertions) verifying `aspice_governance.md <= 15,360 B` cap & header/token parity (`tools/test_aspice_swe_audit.py`), `docs/coding_standards.md` §5.4/§5.4a parity (`UiReflectionOnlyTestAuditContractTest`), and Stage 2–6 skill structure & anti-fragmentation alignment (`tools/test_verify_skills.py`, `verify_skills.py`). |
 | `1.0.15` | 2027-01-01 | Lane 2 Author (`ATT-11088`, `--as agent1`) | `ATT-11088` | Promoted `TST-PRO-195` (`TST-PRO-195.1`–`.2`, symmetric with `REQ-PRO-195` `v1.0.187`, `@tst`-linked in `tools/test_aspice_swe_audit.py` & `tools/test_verify_skills.py` with `+0` LoC / zero live-markdown assertions) to `[Verified]` after `677/677` Python tests PASS across `11` governance suites, `verify_skills.py` `13/13` PASS, `aspice_governance.md` `15,243 B <= 15,360 B`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11088/`). |
 | `1.0.16` | 2027-01-01 | Lane 1 Author (`ATT-10197`, `--as agent1`) | `ATT-10197` | Added and promoted `[Verified]` `TST-ARC-015` (`TST-ARC-015.1`–`.4`, symmetric with `REQ-ARC-015` in `req_process_stability_part3.md` `v1.0.188`) verifying `exporter/`/`cloud/`/`onlinecommunities/` upward `ui.*` decoupling, `§2.5` `WorkoutRepository` routing, dead Strava/`BaseExporter` island excision, `10`-entry slice PMD baseline clearance (`47 -> 37`), `MetricItem` label wrapping (`RadarTrafficSummaryCardTest`), and live `emulator-5554` smoke. |
+| `1.0.17` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Added `[Planned]` `TST-PRO-196` (`TST-PRO-196.1`–`.3`, symmetric with `REQ-PRO-196` in `req_process_stability_part3.md` `v1.0.188`) covering Kover 0.9.11 isolated `copyVariant` Gradle contract, all `CRITICAL_SUBSYSTEMS` & subpackage XML aggregation, and fail-closed unmatched critical floor / documented exemption verification. |
+| `1.0.18` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Promoted `TST-PRO-196` (`TST-PRO-196.1`–`.3`, symmetric with `REQ-PRO-196` `v1.0.189`) to `[Verified]` after `ReleaseCiAndLintConfigContractTest` (`42/42` PASS), live `:app:koverXmlReportDebug` (`140` `<package>` nodes / `11/11` `CRITICAL_SUBSYSTEMS` `matched=True`), `tools/test_generate_test_evidence.py` (`35/35` PASS), and `tools/test_*.py` (`1,064/1,064` PASS). |

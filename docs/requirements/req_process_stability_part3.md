@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.188  
+**Version**: 1.0.190  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,8 +10,8 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 89
-**Total Requirements**: 53
+**Total Requirements**: 90
+**Total Requirements**: 54
 
 ---
 
@@ -2414,6 +2414,31 @@
 
 ---
 
+### REQ-PRO-196: Unfiltered Kover XML Package Coverage Reporting & Fail-Closed Critical Subsystem Floors (`ATT-11008`) [Verified]
+- **Target Release**: `V5.0.1`
+- **Tests**: `TST-PRO-196`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `app/build.gradle`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `tools/generate_test_evidence.py`, `tools/test_generate_test_evidence.py`
+- **Localization Parity**: `N/A - Build DSL & test-evidence tooling only`
+- **Rationale**: In `2026-KW52` (`weekly_2026_KW52.json`, `ATT-10933` `C52-03` / `G52-05a`), 6 of 9 declared `critical_packages` floors (`physiology`, `geo`, `elevation`, `segments`, `climbs`, `ui_map`) reported `line_percent=null`, `status=N/A`, `matched=false` because `app/build.gradle` nested `filters { includes { packages(...) } }` inside `kover.reports.verify.rule(...)` (absent from `KoverVerifyRule` in Kover 0.9.11, leaking into report-wide `reports.filters.includes`) and `tools/generate_test_evidence.py` emitted `N/A` instead of `FAIL` on unmatched floors (`ATT-11008`).
+- **Description**: Isolate Kover Gradle subsystem verification filters from global report generation and fail-close unmatched critical subsystem floors in `tools/generate_test_evidence.py` while preserving `REQ-PRO-089` thresholds and `REQ-PRO-100` schemas.
+  1. *Isolated Kover Subsystem Verification Variants (`REQ-PRO-196.1`, `app/build.gradle`, `ReleaseCiAndLintConfigContractTest.kt`)*: `app/build.gradle` SHALL isolate per-subsystem `filters { includes { packages(...) } }` rules (`Critical Tracking`, `Critical Filters`, `Critical Sensors & Protocols`) inside dedicated `copyVariant` report variants wired into `koverVerifyDebug` so `kover.reports.filters` retains only class exclusions (`*BuildConfig*`, `*ComposableSingletons*`, `*.R`, `*.R$*`, `*Manifest*`) and `reportDebug.xml` covers all first-party `:app` packages.
+  2. *Multi-Layout Kover XML Package Aggregation (`REQ-PRO-196.2`, `tools/generate_test_evidence.py`)*: `parse_kover_xml_report()` SHALL parse both top-level `<package>` and nested `<group>/<package>` XML nodes, accumulate duplicate normalized package counters without overwriting, and aggregate all declared `CRITICAL_SUBSYSTEMS` entries including nested subpackages without double-counting.
+  3. *Fail-Closed Unmatched Critical Floors & Documented Exemptions (`REQ-PRO-196.3`, `tools/generate_test_evidence.py`)*: `parse_kover_xml_report()` and `derive_overall_test_result()` SHALL mark any unmatched (`matched=false`) declared `critical_packages` floor as `FAIL` (`line_status="FAIL"`, `branch_status="FAIL"`, `status="FAIL"`, `critical_floors_status="FAIL"`, driving `overall_result="FAIL"`) unless explicitly exempted with a non-empty documented reason (`EXEMPT`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-196` (`.1`–`.3`) refining `REQ-PRO-089` (`ATT-7563`, `ATT-9503`), `REQ-PRO-100` (`ATT-8144`, `ATT-8875`), and `REQ-PRO-155` (`ATT-10389`).
+  2. *Historical Origin & Commit Trace*: `e0f88e5b` (`ATT-7563`) introduced `filters { includes { packages(...) } }` inside `verify { rule(...) }` blocks; `cd6c56ac` (`ATT-10231`), `3c3a0f5c` (`ATT-10251`), `6f2c2785` (`ATT-10947`), `e3c67aa5` (`ATT-10140`), and `c02be137` (`ATT-11040`) registered subsystem floors in `CRITICAL_SUBSYSTEMS` that silently reported `N/A` in `weekly_2026_KW52.json`.
+  3. *Root Reason for Existing Formulation*: Kover 0.7/0.8 legacy rule syntax placed `filters` inside `rule(...)`; in Kover 0.9.11 Groovy DSL, `KoverVerifyRule` omits `filters`, causing silent owner-chain delegation to `reports.filters`.
+  4. *Preservation of Core Invariants*: All `REQ-PRO-089` thresholds (`70/50` global, `55/45` tracking, `70/50` filters, `60/50` sensors), `ATT-9890` instrumentation scoping (`com.atrainingtracker.*`), `-PenableKover=true` gating (`REQ-PRO-155`), and `Rule 8.10.2`/`8.10.3` tooling caps remain intact.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `app/build.gradle` with `copyVariant` subsystem rules and unfiltered `reports.filters`, *When* verified by `ReleaseCiAndLintConfigContractTest` and Kover Gradle report generation, *Then* `reports.filters` contains zero `includes`, `koverVerifyDebug` enforces all 4 `REQ-PRO-089` rules, and `reportDebug.xml` includes all `:app` packages.
+  • *Given* a Kover XML report containing all declared `CRITICAL_SUBSYSTEMS` (or missing one), *When* parsed by `parse_kover_xml_report()` and `generate_test_evidence()`, *Then* matched subsystems (and subpackages) report authentic line/branch percentages, unmatched non-exempt entries yield `status="FAIL"` and `overall_result="FAIL"`, and explicitly exempted entries with documented reasons yield `status="EXEMPT"`.
+- **Invariants**: Zero `app/src/main/` or `strings*.xml` edits; zero new `tools/*.py` scripts (`Rule 8.10.2`); zero live-markdown assertions in `tools/test_*.py` (`Rule 8.10.3`); `Localization Parity: N/A - Build DSL & test-evidence tooling only`.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -2424,6 +2449,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.161` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Promoted `REQ-PRO-196` (`REQ-PRO-196.1`–`.3`, symmetric with `TST-PRO-196` `v1.0.17`) to `[Verified]` after `ReleaseCiAndLintConfigContractTest` (`42/42` PASS incl. `@Tst("TST-PRO-196.1")`), live `:app:koverXmlReportDebug` (`140` `<package>` nodes / `11/11` `CRITICAL_SUBSYSTEMS` `matched=True`), `tools/test_generate_test_evidence.py` (`35/35` PASS incl. `@tst("TST-PRO-196.2", "TST-PRO-196.3")`), and `tools/test_*.py` (`1,064/1,064` PASS). |
+| `1.0.160` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Added `[Planned]` `REQ-PRO-196` (`REQ-PRO-196.1`–`.3`, symmetric with `TST-PRO-196` in `tst_process_stability_part3.md` `v1.0.16`) for Kover 0.9.11 isolated `copyVariant` subsystem rules in `app/build.gradle`, multi-layout `<package>` XML accumulation, and fail-closed unmatched critical floor verdicts in `tools/generate_test_evidence.py`. |
 | `1.0.158` | 2026-12-29 | Lane 1 Author (`ATT-11001`, `--as agent1`) | `ATT-11001` | Promoted `REQ-STB-063` (`REQ-STB-063.1`–`.4`, symmetric with `TST-STB-063` `v1.0.284`) to `[Verified]` after `84/84` targeted JVM/Robolectric/contract tests PASS across `7` suites (`@Tst("TST-STB-063.1"`–`.4")` in `RepositoriesResidualStabilityHardeningTest.kt`, `0` failed, `0` skipped, zero `Thread.sleep`, zero private-field reflection), `:app:detekt` `0` unbaselined issues, live `emulator-5554` smoke verification (`ZERO_FATAL_EXCEPTIONS`, inspected `01_emulator_smoke.png`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11001/`. |
 | `1.0.157` | 2026-12-29 | Lane 1 Author (`ATT-11001`, `--as agent1`) | `ATT-11001` | Added `[Planned]` `REQ-STB-063` (`REQ-STB-063.1`–`.4`, symmetric with `TST-STB-063` `v1.0.283`) covering `RoutesRepository` `CoroutineExceptionHandler` + guarded `refreshRoutes()`/`syncRoutesFromStravaAsync()`, `FootPodCalibrationSessionCoordinator` managed lifecycle scope (eliminating orphan `CoroutineScope`s), `BANALServiceRepository.bindLocked()` guarded `unbindService` on `bindService(...) == false`, and narrowed logged `Exception` guards propagating `CancellationException` & `Error` in `TrainingLoadThresholdResolver` and `KnownLocationsRepository` (`ATT-10984`). |
 | `1.0.156` | 2026-12-28 | Lane 1 Author (`ATT-10978`, `--as agent1`) | `ATT-10978` | Promoted `REQ-STB-061` (`REQ-STB-061.1`–`.3`, symmetric with `TST-STB-061` `v1.0.282`) to `[Verified]` after hardening residual `applicationContext` sites (`WorkoutClusterEngine`, `WorkoutSamplesRepository`, `HrvReadinessRepository`, `WorkoutDeletionHelper`), `220/220` Tier-1 targeted & contract unit tests PASS across `25` suites (`@Tst("TST-STB-061.1"`–`.3")` in `DatabaseContextExceptionAndHygieneHardeningTest`, `0` failed, `0` skipped), `:app:detekt` `0` unbaselined issues, `check_static_analysis_baselines.py --require-pmd` PASS, Python safety linters PASS, SWE.3 `persistence_managers.md` (`v1.0.32`) synced, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10978/`. |
