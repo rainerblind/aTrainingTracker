@@ -23,7 +23,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.LapRunningDynamics
 import com.atrainingtracker.trainingtracker.migration.ParsedLap
-import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.repositories.RaceResult
 import com.google.android.gms.maps.model.LatLng
 
 /**

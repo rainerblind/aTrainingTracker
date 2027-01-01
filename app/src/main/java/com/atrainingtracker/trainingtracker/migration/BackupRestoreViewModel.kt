@@ -401,37 +401,6 @@ class BackupRestoreViewModel @JvmOverloads constructor(
         }
     }
 
-    fun uploadToDropbox(context: Context) {
-        viewModelScope.launch {
-            val credential = TrainingApplication.readDropboxCredential()
-            if (credential == null || !TrainingApplication.uploadToDropbox()) {
-                _uiState.value = UiState.Error(context.getString(R.string.dropbox_disconnected_status))
-                return@launch
-            }
-            _uiState.value = UiState.Loading(context.getString(R.string.migration_status_creating_backup))
-            val backupFile = withContext(ioDispatcher) {
-                BackupManager.createBackup(context, object : BackupManager.ProgressListener {
-                    override fun onProgress(message: String) {
-                        _uiState.value = UiState.Loading(message)
-                    }
-                })
-            }
-            if (backupFile != null) {
-                _uiState.value = UiState.Loading(context.getString(R.string.migration_status_uploading_dropbox))
-                val success = DropboxBackupManager.uploadBackup(context, backupFile)
-                if (success) {
-                    _uiState.value = UiState.Success(
-                        context.getString(R.string.migration_success_backup_uploaded_dropbox)
-                    )
-                } else {
-                    _uiState.value = UiState.Error(context.getString(R.string.migration_error_dropbox_upload_failed))
-                }
-            } else {
-                _uiState.value = UiState.Error(context.getString(R.string.migration_error_create_backup_failed))
-            }
-        }
-    }
-
     /**
      * Creates a local backup and uploads it to all enabled cloud providers (Dropbox and/or Google Drive)
      * via the shared [BackupOrchestrator] pipeline (`REQ-MIG-036`, `REQ-MIG-061.5`).
@@ -509,48 +478,6 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 if (tempFile.exists()) {
                     tempFile.delete()
                 }
-            }
-        }
-    }
-
-    fun uploadToGoogleDrive(context: Context) {
-        viewModelScope.launch {
-            if (!TrainingApplication.uploadToGoogleDrive()) {
-                _uiState.value = UiState.Error(context.getString(R.string.google_drive_disconnected_status))
-                return@launch
-            }
-            var token = TrainingApplication.getGoogleDriveAuthToken()
-            if (token.isNullOrBlank()) {
-                token = withContext(ioDispatcher) {
-                    GoogleDriveAuthManager.refreshTokenSync(context.applicationContext ?: context).getOrNull()
-                }
-            }
-            if (token.isNullOrBlank()) {
-                _uiState.value = UiState.Error(context.getString(R.string.google_drive_disconnected_status))
-                return@launch
-            }
-            _uiState.value = UiState.Loading(context.getString(R.string.migration_status_creating_backup))
-            val backupFile = withContext(ioDispatcher) {
-                BackupManager.createBackup(context, object : BackupManager.ProgressListener {
-                    override fun onProgress(message: String) {
-                        _uiState.value = UiState.Loading(message)
-                    }
-                })
-            }
-            if (backupFile != null) {
-                _uiState.value = UiState.Loading(context.getString(R.string.migration_status_uploading_google_drive))
-                val success = GoogleDriveBackupManager.uploadBackup(context, backupFile)
-                if (success) {
-                    _uiState.value = UiState.Success(
-                        context.getString(R.string.migration_success_backup_uploaded_google_drive)
-                    )
-                } else {
-                    _uiState.value = UiState.Error(
-                        context.getString(R.string.migration_error_google_drive_upload_failed)
-                    )
-                }
-            } else {
-                _uiState.value = UiState.Error(context.getString(R.string.migration_error_create_backup_failed))
             }
         }
     }
@@ -1139,30 +1066,6 @@ class BackupRestoreViewModel @JvmOverloads constructor(
         emptyScanDiagnosticResId = null,
         recover = { listener ->
             LegacyImportEngine.bulkRecoverFromDropbox(context, format, listener, uploadToStravaOnImport)
-        }
-    )
-
-    fun bulkRecoverGoogleDriveData(
-        context: Context,
-        format: String = "all",
-        dispatcher: CoroutineDispatcher = ioDispatcher
-    ): Job = executeBulkCloudRecovery(
-        dispatcher = dispatcher,
-        initMessage = context.getString(R.string.migration_status_initializing_google_drive_recovery),
-        precheckErrorMessage = {
-            if (!TrainingApplication.uploadToGoogleDrive()) {
-                context.getString(R.string.google_drive_disconnected_status)
-            } else {
-                var token = TrainingApplication.getGoogleDriveAuthToken()
-                if (token.isNullOrBlank()) {
-                    token = GoogleDriveAuthManager.refreshTokenSync(context.applicationContext ?: context).getOrNull()
-                }
-                if (token.isNullOrBlank()) context.getString(R.string.google_drive_disconnected_status) else null
-            }
-        },
-        emptyScanDiagnosticResId = R.string.google_drive_scan_empty_diagnostic,
-        recover = { listener ->
-            LegacyImportEngine.bulkRecoverFromGoogleDrive(context, format, listener, uploadToStravaOnImport)
         }
     )
 

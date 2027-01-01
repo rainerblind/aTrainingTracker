@@ -43,9 +43,9 @@ import com.atrainingtracker.trainingtracker.repositories.ExistingSampleAnchor
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.MatchedWorkoutTarget
 import com.atrainingtracker.trainingtracker.repositories.MergedRowUpdate
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import com.atrainingtracker.trainingtracker.repositories.WorkoutSensorMergeRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.google.android.gms.maps.model.LatLng
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs

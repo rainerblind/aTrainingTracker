@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.9  
+**Version**: 1.0.11  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 5
+**Total Tests**: 6
 
 ---
 
@@ -110,6 +110,24 @@
 
 ---
 
+### TST-ARC-013: **`migration/` Upward `ui.*` Decoupling, `§2.5` Database Encapsulation & Dead BackupRestore Island Removal Verification Suite (`ATT-10207`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-ARC-013` (`REQ-ARC-013.1`, `REQ-ARC-013.2`, `REQ-ARC-013.3`)
+- **Component**: `ArchitectureConformanceContractTest.kt`, `RepositoryEngineCleanlinessContractTest.kt`, `BackupMigrationCycleTest.kt`, `BackupImportSecurityTest.kt`, `WorkoutImportAtomicityTest.kt`, `WorkoutImportCollisionTest.kt`, `StravaBulkExportImporterTest.kt`, `StravaBulkExportImporterGearTest.kt`, `ExistingWorkoutsSnapshotTest.kt`, `BackupRestoreViewModelFormatScopingTest.kt`
+- **Jira**: `ATT-10207`
+- **Test Description**:
+  1. *Zero Upward `ui.*` Layer Inversions Verification (`TST-ARC-013.1`, `ArchitectureConformanceContractTest.kt`, `RepositoryEngineCleanlinessContractTest.kt`)*:
+     • Verify via `ArchitectureConformanceContractTest` that `MigrationEngine.kt`, `ImportEngine.kt`, `LegacyImportEngine.kt`, `WorkoutSensorMergeEngine.kt`, `BulkImportBatchContext.kt`, and `parsers/ParsedWorkoutData.kt` contain zero `com.atrainingtracker.*.ui.*` imports or inline FQCNs; verify `RepositoryEngineCleanlinessContractTest` confirms `LegacyImportEngine.kt` routes export/Strava cleanup via `ExportStatusPersistencePort` with zero `*DatabaseManager`/`*DbHelper` calls. Tag `@Tst("TST-ARC-013.1")`.
+  2. *`§2.5` Database Encapsulation & Behavioral Parity Verification (`TST-ARC-013.2`, `ArchitectureConformanceContractTest.kt`, `BackupMigrationCycleTest.kt`, `BackupImportSecurityTest.kt`, `WorkoutImportAtomicityTest.kt`, `WorkoutImportCollisionTest.kt`, `StravaBulkExportImporter*Test.kt`, `ExistingWorkoutsSnapshotTest.kt`)*:
+     • Verify via `ArchitectureConformanceContractTest` that `ImportEngine.kt`, `OrphanDataDiagnosticHelper.kt`, `StravaBulkExportImporter.kt`, and `ExistingWorkoutsSnapshot.kt` contain zero direct `*DatabaseManager`/`*DbHelper`/`SQLiteDatabase` references, `BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS` ratchets down `11 -> 9`, and new `database/` stores (`IncrementalBackupImportStore.kt`, `StandaloneRaceImportStore.kt`, `OrphanDataStore.kt`) maintain zero upward imports; verify behavioral parity across `.attbackup` merge/security/collision/atomicity/orphan/Strava/snapshot suites (including `ExportStatusPersistencePort` and `EquipmentRepository.ensureImportedGear` / `WorkoutSensorMergeRepository.loadExistingWorkoutIdentifiers` unit tests). Tag `@Tst("TST-ARC-013.2")`.
+  3. *Dead Island Public/Private API Removal & Clean-Build Verification (`TST-ARC-013.3`, `ArchitectureConformanceContractTest.kt`, `BackupRestoreViewModelFormatScopingTest.kt`)*:
+     • Verify via reflection/contract assertions that `BackupRestoreViewModel` does not declare `uploadToDropbox`, `uploadToGoogleDrive`, or `bulkRecoverGoogleDriveData`, `ImportBackupTabsScreen.kt` does not declare `PreImportTuningDialog`, and `ImportEngine`/`IncrementalBackupImportStore` do not declare legacy non-ATTACH `disambiguateBaseName`, `isBaseNameTaken`, or 4-arg `copySamplesTable`, while active Dropbox/local format-scoping tests and static analysis (`check_static_analysis_baselines.py --require-pmd`) pass with zero regressions. Tag `@Tst("TST-ARC-013.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -124,3 +142,5 @@
 | `1.0.7` | 2026-12-31 | Lane 3 Author (`ATT-11087`, `--as agent1`) | `ATT-11087` | Promoted `TST-PRO-194` (`TST-PRO-194.1`–`.4`, symmetric with `REQ-PRO-194` `v1.0.179`, `@tst`-linked in `tools/test_auto_gate.py` & `tools/test_baseline_manager.py`) to `[Verified]` after `150/150` Python unit tests PASS (`test_auto_gate.py` `96/96` + `test_baseline_manager.py` `54/54`), `verify_skills.py` `13/13` PASS, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-11087/`). |
 | `1.0.8` | 2026-12-31 | Lane 2 Author (`ATT-10221`, `--as agent1`) | `ATT-10221` | Added `[Planned]` `TST-ARC-012` (`TST-ARC-012.1`–`.4`, symmetric with `REQ-ARC-012` in `req_process_stability_part3.md` `v1.0.177`) verifying `app-core` dead island excision & PMD/duplication cleanup, zero upward `ui.*` imports & radar observer dispatch, `< 1,500`-LoC monolith decomposition + live `emulator-5554` cold launch, and Detekt/PMD baseline ratcheting. |
 | `1.0.9` | 2026-12-31 | Lane 2 Author (`ATT-10221`, `--as agent1`) | `ATT-10221` | Promoted `TST-ARC-012` (`TST-ARC-012.1`–`.4`, symmetric with `REQ-ARC-012` `v1.0.178`) to `[Verified]` after targeted unit/contract tests PASS (`AppCoreArchitectureHardeningTest`, `ArchitectureConformanceContractTest`, `DeadCodeEliminationContractTest`, `DataStoreHotPathContractTest`, `MainActivityWithNavigationInteropTest`, `MainActivityBatteryAlertLifecycleTest`, `MainActivityLifecycleTest`, `ShareUtilsTest`, `PhotoTrackOverlayComposerTest`, `TrainingApplicationStravaSyncTest`, `settings/*`, `audio/*`, `EditDeviceDialogRadarLightTest`), `:app:detekt` PASS (`4,989 -> 4,613`, `-376`), PMD slice violations = `0` (`50 -> 47`, `-3`), `9/9` `test_check_static_analysis_baselines.py` PASS, live `emulator-5554` cold-launch smoke (`0` crashes, `01_emulator_smoke.png` `720x1600`, `110 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10221/`. |
+| `1.0.10` | 2026-12-31 | Lane 2 Author (`ATT-10207`, `--as agent1`) | `ATT-10207` | Added `[Planned]` `TST-ARC-013` (`TST-ARC-013.1`–`.3`, symmetric with `REQ-ARC-013` in `req_process_stability_part3.md` `v1.0.182`) verifying zero upward `ui.*` imports across 6 `migration/` engine/DTO files, `§2.5` DB encapsulation across 4 importers/helpers (`11 -> 9` `.getDatabase()` baseline), and removal of 7 dead BackupRestore/ImportEngine island APIs. |
+| `1.0.11` | 2026-12-31 | Lane 2 Author (`ATT-10207`, `--as agent1`) | `ATT-10207` | Promoted `TST-ARC-013` (`TST-ARC-013.1`–`.3`, symmetric with `REQ-ARC-013` `v1.0.183`) to `[Verified]` after `549/549` targeted migration/database/conformance unit tests PASS (`ArchitectureConformanceContractTest`, `RepositoryEngineCleanlinessContractTest`, `BackupMigrationCycleTest`, `BackupImportSecurityTest`, `WorkoutImportAtomicityTest`, `WorkoutImportCollisionTest`, `ExistingWorkoutsSnapshotTest`, `StravaBulkExportImporter*Test`, `MigrationEnginePostRestorePrefsPreservationTest`), `PioneerSourceEntitlementAndroidTest` `2/2` PASS on `emulator-5554`, live `ImportBackupTabsScreen` smoke (`0` crashes, `ATT-10207_emulator_import_backup.png` `108 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10207/`. |

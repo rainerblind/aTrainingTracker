@@ -780,21 +780,6 @@ fun PreImportTuningBottomSheet(
     }
 }
 
-@Composable
-fun PreImportTuningDialog(
-    viewModel: BackupRestoreViewModel,
-    showStravaUploadOption: Boolean = true,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    PreImportTuningBottomSheet(
-        viewModel = viewModel,
-        showStravaUploadOption = showStravaUploadOption,
-        onConfirm = onConfirm,
-        onDismiss = onDismiss
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ClusterNamingDialog(

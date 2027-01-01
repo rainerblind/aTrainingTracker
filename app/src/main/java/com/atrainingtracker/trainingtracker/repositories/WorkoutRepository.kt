@@ -684,6 +684,15 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         collaborators.telemetryStream.getWorkoutPhotosForWorkouts(workoutIds, maxPerWorkout)
     suspend fun addWorkoutPhoto(workoutId: Long, sourceUri: Uri, caption: String? = null): WorkoutPhotoEntry? =
         collaborators.telemetryStream.addWorkoutPhoto(workoutId, sourceUri, caption)
+    /** Persists an already-staged imported photo record for [workoutId] (`REQ-ARC-013.2`). */
+    fun insertWorkoutPhoto(
+        workoutId: Long,
+        filePath: String,
+        takenAtMs: Long,
+        latitude: Double?,
+        longitude: Double?,
+        caption: String?
+    ): Long = summariesManager.insertPhoto(workoutId, filePath, takenAtMs, latitude, longitude, caption)
     fun deleteWorkoutPhoto(photoId: Long): Boolean = collaborators.telemetryStream.deleteWorkoutPhoto(photoId)
     fun saveCardioPowerDynamics(workoutId: Long, record: CardioPowerDynamicsRecord) =
         collaborators.telemetryStream.saveCardioPowerDynamics(workoutId, record)

@@ -165,36 +165,6 @@ class BackupRestoreViewModelFormatScopingTest {
     }
 
     @Test
-    fun testBulkRecoverGoogleDriveData_passesCorrectFormatToGoogleDrive() = runTest(testDispatcher) {
-        every { TrainingApplication.uploadToGoogleDrive() } returns true
-        every { TrainingApplication.getGoogleDriveAuthToken() } returns "fake_token"
-
-        mockkObject(LegacyImportEngine)
-        val capturedFormats = mutableListOf<String>()
-        coEvery {
-            LegacyImportEngine.bulkRecoverFromGoogleDrive(any(), capture(capturedFormats), any(), any())
-        } returns LegacyImportEngine.RecoveryResult(
-            importedCount = 1,
-            skippedCount = 0,
-            failedCount = 0,
-            totalScanned = 1
-        )
-
-        val viewModel = BackupRestoreViewModel(mockApp)
-
-        val jobFit = viewModel.bulkRecoverGoogleDriveData(mockContext, "fit", testDispatcher)
-        jobFit.join()
-
-        val jobTcx = viewModel.bulkRecoverGoogleDriveData(mockContext, "tcx", testDispatcher)
-        jobTcx.join()
-
-        val jobGpx = viewModel.bulkRecoverGoogleDriveData(mockContext, "gpx", testDispatcher)
-        jobGpx.join()
-
-        assertEquals(listOf("fit", "tcx", "gpx"), capturedFormats)
-    }
-
-    @Test
     fun testImportLegacyFile_resolvesFormatCorrectly() = runTest(testDispatcher) {
         mockkObject(LegacyImportEngine)
         coEvery {

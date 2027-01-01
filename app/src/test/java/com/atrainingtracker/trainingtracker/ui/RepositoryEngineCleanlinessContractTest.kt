@@ -78,8 +78,8 @@ class RepositoryEngineCleanlinessContractTest {
             content.contains("WorkoutRepository.getInstance")
         )
         assertTrue(
-            "LegacyImportEngine.kt must route through ExportStatusRepository",
-            content.contains("ExportStatusRepository.getInstance")
+            "LegacyImportEngine.kt must route export-status/Strava calls through ExportStatusPersistencePort (REQ-ARC-013.1)",
+            content.contains("ExportStatusPersistencePort.")
         )
     }
 

@@ -174,8 +174,8 @@ class WorkoutSummariesPauseMigrationTest {
             helper.onCreate(target)
 
             insertSampleAutoPause(srcV35, workoutId = 77L)
-            ImportEngine.copyWorkoutPauses(srcV34, target, oldId = 77L, newId = 500L)
-            ImportEngine.copyWorkoutPauses(srcV35, target, oldId = 77L, newId = 501L)
+            IncrementalBackupImportStore.copyWorkoutPauses(srcV34, target, oldId = 77L, newId = 500L)
+            IncrementalBackupImportStore.copyWorkoutPauses(srcV35, target, oldId = 77L, newId = 501L)
 
             val where = "${WorkoutPauseSchema.WORKOUT_ID} = ?"
             target.query(WorkoutPauseSchema.TABLE, null, where, arrayOf("501"), null, null, null).use { cursor ->

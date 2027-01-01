@@ -31,9 +31,10 @@ import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.repositories.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
+import com.atrainingtracker.trainingtracker.domain.laps.LapData
+import com.atrainingtracker.trainingtracker.repositories.ExportStatusPersistencePort
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutRepository
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
@@ -501,7 +502,6 @@ object LegacyImportEngine {
         }
 
         val workoutRepo = WorkoutRepository.getInstance(context)
-        val exportStatusRepo = ExportStatusRepository.getInstance(context)
         var workoutId = -1L
 
         // Mutex-guarded multi-dimensional deduplication, missing-sensor merge, and atomic insertion (REQ-MIG-031, REQ-MIG-043, REQ-MIG-063)
@@ -531,7 +531,7 @@ object LegacyImportEngine {
                 workoutId = workoutRepo.getWorkoutIdByBaseFileName(effectiveBaseFileName)
                 if (workoutId == -1L) {
                     try {
-                        exportStatusRepo.deleteStravaWorkout(effectiveBaseFileName)
+                        ExportStatusPersistencePort.deleteStravaWorkout(context, effectiveBaseFileName)
                     } catch (t: Throwable) {
                         Log.w(TAG, "Could not clean StravaUploadDb for $effectiveBaseFileName: ${t.message}")
                     }
@@ -587,7 +587,8 @@ object LegacyImportEngine {
 
                     if (!parsedWorkout.stravaActivityId.isNullOrBlank()) {
                         try {
-                            exportStatusRepo.updateStravaAll(
+                            ExportStatusPersistencePort.updateStravaAll(
+                                context,
                                 effectiveBaseFileName,
                                 parsedWorkout.stravaActivityId,
                                 parsedWorkout.stravaActivityId,
@@ -819,7 +820,7 @@ object LegacyImportEngine {
                     if (rd != null) {
                         workoutRepo.saveLapWithRunningDynamics(
                             workoutId,
-                            com.atrainingtracker.trainingtracker.ui.aftermath.LapData(
+                            LapData(
                                 workoutId = workoutId,
                                 lapNr = lap.lapNr,
                                 timeStart = lap.startTime ?: firstTime,
@@ -1273,10 +1274,9 @@ object LegacyImportEngine {
             Log.i(TAG, "schedulePostImportCommunityUpload: workoutId=$workoutId, baseFileName=$baseFileName")
             // ATT-602: Ensure export status entries exist for this workout in ExportStatusDatabaseManager
             try {
-                val exportStatusRepo = ExportStatusRepository.getInstance(context)
-                val existingRows = exportStatusRepo.getExportStatusEntries(baseFileName)
-                Log.i(TAG, "Existing export status rows for $baseFileName: count=${existingRows.size}")
-                if (existingRows.isEmpty()) {
+                val existingRowCount = ExportStatusPersistencePort.getExportStatusRowCount(context, baseFileName)
+                Log.i(TAG, "Existing export status rows for $baseFileName: count=$existingRowCount")
+                if (existingRowCount == 0) {
                     exportManager.newWorkout(baseFileName)
                     Log.i(TAG, "Initialized new export status rows for $baseFileName")
                 }

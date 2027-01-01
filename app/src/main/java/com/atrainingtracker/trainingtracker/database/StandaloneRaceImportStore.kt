@@ -16,7 +16,7 @@
  * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
  */
 
-package com.atrainingtracker.trainingtracker.migration
+package com.atrainingtracker.trainingtracker.database
 
 import android.content.ContentValues
 import android.database.Cursor
@@ -24,14 +24,14 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import com.atrainingtracker.database.inTransaction
-import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import java.util.Locale
 
 /**
- * Encapsulates linked and standalone `RaceResults` row copying & deduplication during incremental
- * `.attbackup` merges (`REQ-DAT-051.3`, `REQ-REV-026.3`, `ATT-9866`).
+ * Persistence-layer helper encapsulating linked and standalone `RaceResults` row copying &
+ * natural-key deduplication during incremental `.attbackup` merges
+ * (`REQ-DAT-051.3`, `REQ-REV-026.3`, `REQ-ARC-013.2`).
  */
-internal object StandaloneRaceImportHelper {
+object StandaloneRaceImportStore {
     private const val TAG = "StandaloneRaceImport"
     private const val ISO_DATE_PREFIX_LENGTH = 10
     private const val COL_EVENT_NAME = 0
@@ -41,7 +41,36 @@ internal object StandaloneRaceImportHelper {
     private const val COL_OFFICIAL_DISTANCE_M = 4
     private const val COL_OFFICIAL_TIME_MS = 5
 
-    fun copyLinkedRaceResultRow(
+    internal val ALLOWED_RACE_RESULTS_COLUMNS = setOf(
+        RaceResultsSchema.WORKOUT_ID,
+        RaceResultsSchema.B_SPORT,
+        RaceResultsSchema.SPORT_ID,
+        RaceResultsSchema.RACE_DATE,
+        RaceResultsSchema.EVENT_NAME,
+        RaceResultsSchema.DISTANCE_CATEGORY,
+        RaceResultsSchema.OFFICIAL_DISTANCE_M,
+        RaceResultsSchema.OFFICIAL_TIME_MS,
+        RaceResultsSchema.PLACE_OVERALL,
+        RaceResultsSchema.TOTAL_FINISHERS,
+        RaceResultsSchema.AGE_GROUP,
+        RaceResultsSchema.PLACE_AGE_GROUP,
+        RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS,
+        RaceResultsSchema.PLACE_GENDER,
+        RaceResultsSchema.TOTAL_GENDER_FINISHERS,
+        RaceResultsSchema.BIB_NUMBER,
+        RaceResultsSchema.RESULTS_URL,
+        RaceResultsSchema.NOTES,
+        RaceResultsSchema.SWIM_TIME_MS,
+        RaceResultsSchema.SWIM_DISTANCE_M,
+        RaceResultsSchema.T1_TIME_MS,
+        RaceResultsSchema.BIKE_TIME_MS,
+        RaceResultsSchema.BIKE_DISTANCE_M,
+        RaceResultsSchema.T2_TIME_MS,
+        RaceResultsSchema.RUN_TIME_MS,
+        RaceResultsSchema.RUN_DISTANCE_M
+    )
+
+    internal fun copyLinkedRaceResultRow(
         srcDb: SQLiteDatabase,
         targetDb: SQLiteDatabase,
         oldId: Long,
@@ -75,7 +104,7 @@ internal object StandaloneRaceImportHelper {
      * Imports standalone `RaceResults` rows (`workout_id IS NULL`) inside a transaction with
      * natural-key deduplication so repeated incremental `.attbackup` merges create 0 duplicates.
      */
-    fun importStandaloneRowsTransactional(
+    internal fun importStandaloneRowsTransactional(
         srcDb: SQLiteDatabase,
         targetDb: SQLiteDatabase,
         sportTypeMapping: Map<Long, Long>
@@ -95,7 +124,7 @@ internal object StandaloneRaceImportHelper {
         0
     }
 
-    fun copyStandaloneRaceResultRows(
+    internal fun copyStandaloneRaceResultRows(
         srcDb: SQLiteDatabase,
         targetDb: SQLiteDatabase,
         sportTypeMapping: Map<Long, Long>
@@ -157,7 +186,7 @@ internal object StandaloneRaceImportHelper {
             val name = cursor.getColumnName(i)
             when {
                 name == RaceResultsSchema.C_ID || name == RaceResultsSchema.WORKOUT_ID -> Unit
-                !ImportEngine.ALLOWED_RACE_RESULTS_COLUMNS.contains(name) -> {
+                !ALLOWED_RACE_RESULTS_COLUMNS.contains(name) -> {
                     Log.w(TAG, "Discarding unrecognized column '$name' in '${RaceResultsSchema.TABLE}'.")
                 }
                 else -> copyColumnValue(cursor, i, name, sportTypeMapping, values)
@@ -212,30 +241,22 @@ internal object StandaloneRaceImportHelper {
             while (cursor.moveToNext()) {
                 keys.add(
                     buildStandaloneNaturalKey(
-                        eventName = if (cursor.isNull(COL_EVENT_NAME)) null else cursor.getString(COL_EVENT_NAME),
-                        raceDate = if (cursor.isNull(COL_RACE_DATE)) null else cursor.getString(COL_RACE_DATE),
-                        bSport = if (cursor.isNull(COL_B_SPORT)) null else cursor.getString(COL_B_SPORT),
-                        distanceCategory = if (cursor.isNull(COL_DISTANCE_CATEGORY)) {
-                            null
-                        } else {
-                            cursor.getString(COL_DISTANCE_CATEGORY)
-                        },
-                        officialDistanceM = if (cursor.isNull(COL_OFFICIAL_DISTANCE_M)) {
-                            null
-                        } else {
-                            cursor.getDouble(COL_OFFICIAL_DISTANCE_M)
-                        },
-                        officialTimeMs = if (cursor.isNull(COL_OFFICIAL_TIME_MS)) {
-                            null
-                        } else {
-                            cursor.getLong(COL_OFFICIAL_TIME_MS)
-                        }
+                        eventName = cursor.stringOrNull(COL_EVENT_NAME),
+                        raceDate = cursor.stringOrNull(COL_RACE_DATE),
+                        bSport = cursor.stringOrNull(COL_B_SPORT),
+                        distanceCategory = cursor.stringOrNull(COL_DISTANCE_CATEGORY),
+                        officialDistanceM = cursor.doubleOrNull(COL_OFFICIAL_DISTANCE_M),
+                        officialTimeMs = cursor.longOrNull(COL_OFFICIAL_TIME_MS)
                     )
                 )
             }
         }
         return keys
     }
+
+    private fun Cursor.stringOrNull(index: Int): String? = if (isNull(index)) null else getString(index)
+    private fun Cursor.doubleOrNull(index: Int): Double? = if (isNull(index)) null else getDouble(index)
+    private fun Cursor.longOrNull(index: Int): Long? = if (isNull(index)) null else getLong(index)
 
     private fun standaloneRaceNaturalKey(values: ContentValues): String = buildStandaloneNaturalKey(
         eventName = values.getAsString(RaceResultsSchema.EVENT_NAME),

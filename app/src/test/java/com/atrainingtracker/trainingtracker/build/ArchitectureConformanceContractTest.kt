@@ -77,12 +77,10 @@ class ArchitectureConformanceContractTest {
 
         /**
          * Ratcheted baseline of remaining external files outside `/database/` calling `.getDatabase()`
-         * or `.database` directly (REQ-DAT-055.2, REQ-DAT-057.3, REQ-ARC-011.2, REQ-DAT-058.2, ATT-10139, ATT-10157, ATT-10145, ATT-10152).
-         * Non-repository exporters/importers, `WorkoutRepository`, `RoutesRepository`, and `TrackingViewsRepository` have been encapsulated (ceiling = 11).
+         * or `.database` directly (REQ-DAT-055.2, REQ-DAT-057.3, REQ-ARC-011.2, REQ-DAT-058.2, REQ-ARC-013.2, ATT-10139, ATT-10157, ATT-10145, ATT-10152, ATT-10207).
+         * Non-repository exporters/importers, `ImportEngine`, `OrphanDataDiagnosticHelper`, `WorkoutRepository`, `RoutesRepository`, and `TrackingViewsRepository` have been encapsulated (ceiling = 9).
          */
         val BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS: Set<String> = setOf(
-            "com/atrainingtracker/trainingtracker/migration/ImportEngine.kt",
-            "com/atrainingtracker/trainingtracker/migration/OrphanDataDiagnosticHelper.kt",
             "com/atrainingtracker/trainingtracker/repositories/MultisportLapSamplesRepositoryHelper.kt",
             "com/atrainingtracker/trainingtracker/repositories/NonCausalAutoPauseSampleStore.kt",
             "com/atrainingtracker/trainingtracker/repositories/RaceResultsStore.kt",
@@ -575,7 +573,7 @@ class ArchitectureConformanceContractTest {
             auditName = "ArchitectureConformanceContractTest(External->getDatabase)",
             detected = detectedExternalCallers,
             baseline = BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS,
-            ceiling = 11,
+            ceiling = 9,
             baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS",
             requirementRef = "REQ-DAT-055.2"
         )
@@ -1412,5 +1410,71 @@ class ArchitectureConformanceContractTest {
             val packed = findSemicolonPackedLines(content, isKotlin = rel.endsWith(".kt"))
             assertTrue("$rel must have 0 semicolon-packed lines (REQ-ARC-012.3): $packed", packed.isEmpty())
         }
+    }
+
+    @Test
+    @Tst("TST-ARC-013.1", "TST-ARC-013.2", "TST-ARC-013.3")
+    fun testMigrationLayerDecoupling_zeroUpwardUiImportsDbEncapsulationAndDeadIslandRemoval() {
+        val mainDir = findMainSourceDir()
+
+        // 1. TST-ARC-013.1: Zero upward com.atrainingtracker.*.ui.* imports/FQCNs in 6 migration domain/engine files
+        val uiRefPattern = Regex("""\bcom\.atrainingtracker\.(?:trainingtracker|banalservice)\.ui\.""")
+        val decoupledMigrationFiles = listOf(
+            "com/atrainingtracker/trainingtracker/migration/MigrationEngine.kt",
+            "com/atrainingtracker/trainingtracker/migration/ImportEngine.kt",
+            "com/atrainingtracker/trainingtracker/migration/LegacyImportEngine.kt",
+            "com/atrainingtracker/trainingtracker/migration/WorkoutSensorMergeEngine.kt",
+            "com/atrainingtracker/trainingtracker/migration/BulkImportBatchContext.kt",
+            "com/atrainingtracker/trainingtracker/migration/parsers/ParsedWorkoutData.kt"
+        )
+        for (rel in decoupledMigrationFiles) {
+            val stripped = stripComments(File(mainDir, rel).readText())
+            assertFalse("$rel must have 0 upward ui.* references (REQ-ARC-013.1)", uiRefPattern.containsMatchIn(stripped))
+        }
+
+        // 2. TST-ARC-013.2: Zero direct *DatabaseManager / *DbHelper / SQLiteDatabase accesses in 4 migration files
+        val rawSqlitePattern = Regex("""\b(?:SQLiteDatabase|[A-Za-z0-9_]*(?:DatabaseManager|DbHelper))\b""")
+        val encapsulatedMigrationFiles = listOf(
+            "com/atrainingtracker/trainingtracker/migration/ImportEngine.kt",
+            "com/atrainingtracker/trainingtracker/migration/OrphanDataDiagnosticHelper.kt",
+            "com/atrainingtracker/trainingtracker/migration/StravaBulkExportImporter.kt",
+            "com/atrainingtracker/trainingtracker/migration/ExistingWorkoutsSnapshot.kt"
+        )
+        for (rel in encapsulatedMigrationFiles) {
+            val stripped = stripComments(File(mainDir, rel).readText())
+            assertFalse(
+                "$rel must not reference *DatabaseManager, *DbHelper, or SQLiteDatabase directly (REQ-ARC-013.2)",
+                rawSqlitePattern.containsMatchIn(stripped)
+            )
+        }
+        assertFalse(
+            "ImportEngine.kt must be removed from BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS (REQ-ARC-013.2)",
+            "com/atrainingtracker/trainingtracker/migration/ImportEngine.kt" in BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS
+        )
+        assertFalse(
+            "OrphanDataDiagnosticHelper.kt must be removed from BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS (REQ-ARC-013.2)",
+            "com/atrainingtracker/trainingtracker/migration/OrphanDataDiagnosticHelper.kt" in BASELINE_ALLOWED_EXTERNAL_GET_DATABASE_CALLERS
+        )
+
+        // 3. TST-ARC-013.3: Zero resurrection of removed dead BackupRestore / ImportEngine island APIs
+        val vmMethods = com.atrainingtracker.trainingtracker.migration.BackupRestoreViewModel::class.java.declaredMethods
+            .map { it.name }
+            .toSet()
+        assertFalse("BackupRestoreViewModel.uploadToDropbox must remain deleted (REQ-ARC-013.3)", "uploadToDropbox" in vmMethods)
+        assertFalse("BackupRestoreViewModel.uploadToGoogleDrive must remain deleted (REQ-ARC-013.3)", "uploadToGoogleDrive" in vmMethods)
+        assertFalse("BackupRestoreViewModel.bulkRecoverGoogleDriveData must remain deleted (REQ-ARC-013.3)", "bulkRecoverGoogleDriveData" in vmMethods)
+
+        val tabsScreenMethods = Class.forName(
+            "com.atrainingtracker.trainingtracker.migration.ImportBackupTabsScreenKt"
+        ).declaredMethods.map { it.name }.toSet()
+        assertFalse("PreImportTuningDialog must remain deleted (REQ-ARC-013.3)", "PreImportTuningDialog" in tabsScreenMethods)
+
+        val storeMethods = com.atrainingtracker.trainingtracker.database.IncrementalBackupImportStore::class.java.declaredMethods
+        assertFalse("Legacy non-ATTACH disambiguateBaseName must remain deleted (REQ-ARC-013.3)", storeMethods.any { it.name == "disambiguateBaseName" })
+        assertFalse("Legacy non-ATTACH isBaseNameTaken must remain deleted (REQ-ARC-013.3)", storeMethods.any { it.name == "isBaseNameTaken" })
+        assertFalse(
+            "Legacy 4-arg copySamplesTable must remain deleted (REQ-ARC-013.3)",
+            storeMethods.any { it.name == "copySamplesTable" && it.parameterCount == 4 }
+        )
     }
 }

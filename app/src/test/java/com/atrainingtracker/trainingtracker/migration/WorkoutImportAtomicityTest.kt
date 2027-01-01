@@ -18,6 +18,7 @@ import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.database.IncrementalBackupImportStore
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
@@ -253,7 +254,7 @@ class WorkoutImportAtomicityTest {
         val dummyDb = mockk<SQLiteDatabase>(relaxed = true)
 
         try {
-            ImportEngine.copyRelatedRows(dummyDb, dummyDb, WorkoutSummaries.TABLE_EXTREMA_VALUES, 5L, -1L)
+            IncrementalBackupImportStore.copyRelatedRows(dummyDb, dummyDb, WorkoutSummaries.TABLE_EXTREMA_VALUES, 5L, -1L)
             fail("Expected IllegalArgumentException for negative newWorkoutId")
         } catch (e: IllegalArgumentException) {
             assertTrue("Exception message must cite newWorkoutId", e.message?.contains("newWorkoutId") == true)
@@ -304,7 +305,7 @@ class WorkoutImportAtomicityTest {
             )
         } returns 101L
 
-        ImportEngine.copyRelatedRows(srcDb, targetDb, WorkoutSummaries.TABLE_EXTREMA_VALUES, 10L, 20L)
+        IncrementalBackupImportStore.copyRelatedRows(srcDb, targetDb, WorkoutSummaries.TABLE_EXTREMA_VALUES, 10L, 20L)
 
         // Verify CONFLICT_REPLACE insert was called on targetDb for ExtremumValues (v38 UNIQUE index safety)
         verify(exactly = 1) {

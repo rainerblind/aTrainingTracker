@@ -263,6 +263,17 @@ class WorkoutSensorMergeRepository private constructor(
         return result
     }
 
+    /** Loads persisted workout base names, Strava IDs, and source provenance (`REQ-ARC-013.2`). */
+    fun loadExistingWorkoutIdentifiers(): ExistingWorkoutIdentifiers {
+        val baseNameSources = runCatching { loadBaseNameSources() }.getOrElse { emptyMap() }
+        val baseNames = baseNameSources.keys.ifEmpty {
+            runCatching { summariesManager.allFileBaseNames }.getOrElse { emptySet() }
+        }
+        val stravaIdSources = runCatching { loadStravaActivitySources(baseNameSources) }.getOrElse { emptyMap() }
+        val stravaIds = runCatching { stravaDb.allActivityIds }.getOrElse { stravaIdSources.keys }
+        return ExistingWorkoutIdentifiers(baseNames, stravaIds, baseNameSources, stravaIdSources)
+    }
+
     /**
      * Inspects an existing `WorkoutSamples.db` table to find strictly absent sensor streams (0
      * non-null values) and loads the existing `(rowId, timeEpochMs)` timeline (`REQ-MIG-063.2`).

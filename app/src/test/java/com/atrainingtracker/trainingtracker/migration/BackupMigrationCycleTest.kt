@@ -346,7 +346,8 @@ class BackupMigrationCycleTest {
         // 3. Pre-v33 source DB lacking RaceResults table skips copyRaceResultRow without error
         val legacySrcDb = context.openOrCreateDatabase("legacy_pre_v33_src.db", Context.MODE_PRIVATE, null)
         try {
-            ImportEngine.copyRaceResultRow(legacySrcDb, summariesMgr.database, 1L, mergedCity.workoutId!!, emptyMap())
+            com.atrainingtracker.trainingtracker.database.IncrementalBackupImportStore
+                .copyLinkedRaceResultRow(legacySrcDb, summariesMgr.database, 1L, mergedCity.workoutId!!, emptyMap())
         } finally {
             legacySrcDb.close()
             context.deleteDatabase("legacy_pre_v33_src.db")
