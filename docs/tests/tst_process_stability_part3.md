@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-TST-PRO-P3`  
-**Version**: 1.0.26  
+**Version**: 1.0.28  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 14
+**Total Tests**: 15
 
 ---
 
@@ -272,6 +272,22 @@
 
 ---
 
+### TST-PRO-201: **Fail-Closed `chore(weekly)` Per-Ticket Evidence Exemption & Offline Rolling-Retro Key Discovery Suite (`ATT-10999`, `ATT-10985`)** [Verified]
+- **Target Release**: `V5.0.1`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-PRO-201` (`REQ-PRO-201.1`, `REQ-PRO-201.2`)
+- **Component**: `tools/_governance/gate_and_audit_checks.py`, `tools/_governance/commit_hygiene.py`, `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10999`
+- **Test Description**:
+  1. *Fail-Closed Non-Code `chore(weekly)` Exemption & Spoofed-Path Rejection (`TST-PRO-201.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in isolated synthetic temp git repos (`TestATT10999WeeklyChoreExemptionAndRetroDiscovery`, `Rule 8.10.3`) that `verify_post_cutoff_ticket_evidence_bundles()`: (a) returns `ok=True` for `chore(weekly): record 2026-KW52 PO session truthfulness deviation (ATT-10812)` and outer-lead/inner-lead `ATT-10812: chore(weekly): ...` commits touching only `docs/engineering/reviews/po_deviation_2026-KW52.md` and `po_sessions.jsonl` (without `ATT-10812/manifest.json` or `Sprint_Review_and_Retro_ATT-10812.md`); (b) fails closed (`ok=False`) when a spoofed `chore(weekly)` commit touches `app/src/**`, `tools/**`, `device_testing/**`, `app/build.gradle`, `.agents/rules/**`, or a non-allowlisted doc path (e.g. `README.md`), OR is empty (`--allow-empty`), OR triggers mocked `git diff-tree` failure (`None`) — BOTH for unknown/active-feature/keyless commits AND when reusing a known rolling retro key (`ATT-10812`) already present in `ceremony_keys`; and (c) still rejects regular product commits mentioning `chore(weekly)` in their subject without `manifest.json`. Tag `@tst("TST-PRO-201.1")`.
+  2. *Safe Offline Rolling-Retro Key Discovery, Zero Product-Key Pollution & Submodule Cap Parity (`TST-PRO-201.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in isolated synthetic temp git repos (`Rule 8.10.3`) that `_collect_retro_ceremony_ticket_keys()`: (a) discovers rolling `Wochen Review & Retro` keys from valid non-code `chore(weekly)` commits (`(ATT-10812)`, outer-lead `ATT-10813: chore(weekly): ...`, inner-lead `chore(weekly): ATT-10814 ...`) and from explicit `Wochen Review & Retro` / `rolling weekly retro` markers inside `docs/engineering/reviews/po_deviation_2026-KW52.md` before `Sprint_Review_and_Retro_<KEY>.md` exists; (b) NEVER classifies product/feature keys from `po_deviation_2026-KW52.md` (`ATT-9545`), `po_deviation_ATT-9882.md` (`ATT-9882`/`ATT-10795`), `chore(weekly)` body/classification mentions (`chore(weekly): ATT-10999 tier classification`, `chore(weekly): record ATT-10998 note (ATT-10812)`), empty `--allow-empty` `chore(weekly)` commits, mocked `git diff-tree` failures, or spoofed code-touching `chore(weekly)` commits as ceremony keys; and (c) satisfies `TST-PRO-188.1` (`<= 1,500` LoC/submodule, `0` silent `except: pass/continue`, facade re-exports). Tag `@tst("TST-PRO-201.2")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -303,3 +319,5 @@
 | `1.0.24` | 2027-01-01 | Lane 2 Author (`ATT-11006`, `--as agent1`) | `ATT-11006` | Promoted `TST-PRO-199` (`TST-PRO-199.1`–`.2`, symmetric with `REQ-PRO-199` `v1.0.196`) to `[Verified]` after `48/48` `tools/test_method_scorecard.py` PASS (`@tst("TST-PRO-199.1"`–`.2")`), live `2026-KW47..KW52` verdict parity check (`KW52 -> FAIL`, `KW50/KW51 -> PASS (reconciled)`), and `auto_gate.py --write-bundle`. |
 | `1.0.25` | 2027-01-02 | Lane 2 Author (`ATT-11011`, `--as agent1`) | `ATT-11011` | Added `[Planned]` `TST-PRO-200` (`TST-PRO-200.1`–`.4`, symmetric with `REQ-PRO-200` in `req_process_stability_part3.md` `v1.0.198`, `Rule 8.10.3` synthetic tempdirs) covering shared release-dossier freshness guard (`> 7d` / lagging SHA / shipped-tag exemption / `docs/releases/`-only delta), `prepare-release-approval` freshness surface, `ensure-weekly-reviews` refresh-ticket trigger & deduplication, and non-JUnit `FAIL` deviation wording fix. |
 | `1.0.26` | 2027-01-02 | Lane 2 Author (`ATT-11011`, `--as agent1`) | `ATT-11011` | Promoted `TST-PRO-200` (`TST-PRO-200.1`–`.4`, symmetric with `REQ-PRO-200` `v1.0.199`) to `[Verified]` after `570/570` Python tests PASS across 5 suites (`@tst("TST-PRO-200.1"`–`.4")`), live `--check-release-freshness` verification, all 12 LoC budgets met, and `auto_gate.py --write-bundle`. |
+| `1.0.27` | 2027-01-02 | Lane 2 Author (`ATT-10999`, `--as agent1`) | `ATT-10999` | Added `[Planned]` `TST-PRO-201` (`TST-PRO-201.1`–`.2`, symmetric with `REQ-PRO-201` in `req_process_stability_part3.md` `v1.0.200`, `Rule 8.10.3` synthetic tempdirs) covering fail-closed non-code `chore(weekly)` evidence exemption, spoofed-path/empty/diff-tree-error rejection (including known ceremony-key & active-feature-branch reuse), safe offline rolling-retro key discovery without product-key pollution, and `TST-PRO-188.1` `<= 1,500` LoC/submodule parity. |
+| `1.0.28` | 2027-01-02 | Lane 2 Author (`ATT-10999`, `--as agent1`) | `ATT-10999` | Promoted `TST-PRO-201` (`TST-PRO-201.1`–`.2`, symmetric with `REQ-PRO-201` `v1.0.201`) to `[Verified]` after `372/372` Python tests PASS across 4 suites (`@tst("TST-PRO-201.1"`–`.2")`), live `6c75ffdd` verification PASS, `TST-PRO-188.1` LoC/zero-silent-except checks PASS, and `auto_gate.py --write-bundle`. |

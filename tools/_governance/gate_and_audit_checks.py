@@ -121,27 +121,14 @@ def verify_post_cutoff_ticket_evidence_bundles(
                 re.IGNORECASE,
             )
         )
-        is_metrics_chore = bool(
+        is_metrics_chore_subj = bool(
             re.match(
                 r"^(?:ATT-\d+\s*:\s*)?chore\s*\(\s*metrics\s*\)(?:\s*:|\s|$)",
                 first_line,
                 re.IGNORECASE,
             )
         )
-        if is_metrics_chore:
-            # Exempt chore(metrics) bookkeeping commits only when they do not modify product/tool sources.
-            try:
-                changed_out = subprocess.check_output(
-                    ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
-                    cwd=cwd,
-                    stderr=subprocess.DEVNULL,
-                    timeout=30,
-                ).decode("utf-8", errors="replace").splitlines()
-                changed_norm = [gov._normalize_repo_rel_path(p) for p in changed_out if p.strip()]
-                if any(p.startswith(("app/src/", "tools/", "device_testing/")) for p in changed_norm):
-                    is_metrics_chore = False
-            except Exception:
-                is_metrics_chore = False
+        is_weekly_chore_subj = bool(gov._WEEKLY_CHORE_SUBJECT_RE.match(first_line))
         is_beta_bump_commit = bool(
             re.match(
                 r"^ATT-\d+\s*:\s*bump\s+versionCode\s+to\s+\d+\s+for\s+beta/",
@@ -149,33 +136,40 @@ def verify_post_cutoff_ticket_evidence_bundles(
                 re.IGNORECASE,
             )
         )
-        if is_beta_bump_commit:
-            # ATT-10800: Exempt stage-beta-bundle versionCode bump commits only when they strictly modify app/build.gradle.
-            try:
-                changed_out = subprocess.check_output(
-                    ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
-                    cwd=cwd,
-                    stderr=subprocess.DEVNULL,
-                    timeout=30,
-                ).decode("utf-8", errors="replace").splitlines()
-                changed_norm = [gov._normalize_repo_rel_path(p) for p in changed_out if p.strip()]
-                if changed_norm != ["app/build.gradle"]:
-                    is_beta_bump_commit = False
-            except Exception:
-                is_beta_bump_commit = False
-        if is_exempt_chore or is_metrics_chore or is_beta_bump_commit:
+        changed_norm = (
+            gov._get_commit_changed_files_checked(cwd, sha)
+            if (is_metrics_chore_subj or is_weekly_chore_subj or is_beta_bump_commit)
+            else None
+        )
+        is_metrics_chore = (
+            is_metrics_chore_subj
+            and changed_norm is not None
+            and not any(gov._is_gated_code_or_test_path(p) for p in changed_norm)
+        )
+        is_weekly_chore = is_weekly_chore_subj and gov._is_non_code_weekly_chore_files(changed_norm)
+        if is_beta_bump_commit and changed_norm != ["app/build.gradle"]:
+            is_beta_bump_commit = False
+        failed_chore_path_guard = (is_metrics_chore_subj and not is_metrics_chore) or (
+            is_weekly_chore_subj and not is_weekly_chore
+        )
+        if is_exempt_chore or is_metrics_chore or is_weekly_chore or is_beta_bump_commit:
             exempted += 1
             continue
         keys = sorted(gov._extract_commit_ticket_keys(first_line))
         if not keys:
-            exempted += 1
+            if failed_chore_path_guard:
+                errors.append(
+                    f"ERROR: Commit '{sha[:12]}' ('{first_line}') failed non-code chore path guard without a ticket evidence manifest."
+                )
+            else:
+                exempted += 1
             continue
         for key in keys:
-            if key.upper() in ceremony_keys:
+            if not failed_chore_path_guard and key.upper() in ceremony_keys:
                 exempted += 1
                 continue
             bundle_dir = os.path.join(cwd, "docs", "engineering", "test_evidence", "tickets", key)
-            if active_feature_ticket == key and not os.path.isdir(bundle_dir):
+            if not failed_chore_path_guard and active_feature_ticket == key and not os.path.isdir(bundle_dir):
                 exempted += 1
                 continue
             ticket_commits.setdefault(key, []).append(_full_sha.strip() or sha)

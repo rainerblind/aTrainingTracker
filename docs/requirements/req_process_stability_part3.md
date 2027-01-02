@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.199  
+**Version**: 1.0.201  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 94
+**Total Requirements**: 95
 **Total Requirements**: 54
 
 ---
@@ -2544,6 +2544,31 @@
 
 ---
 
+### REQ-PRO-201: Fail-Closed `chore(weekly)` Per-Ticket Evidence Exemption & Offline Rolling-Retro Key Discovery (`ATT-10999`, `ATT-10985`) [Verified]
+- **Target Release**: `V5.0.1`
+- **Tests**: `TST-PRO-201`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `tools/_governance/gate_and_audit_checks.py`, `tools/_governance/commit_hygiene.py`, `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`
+- **Localization Parity**: `N/A - Python governance tooling & tests only`
+- **Rationale**: During KW52 Weekly Full Test Suite governance verification (`ATT-10985`) on `sprint/2026-12-28_01_Früh`, commit `6c75ffdd` (`chore(weekly): record 2026-KW52 PO session truthfulness deviation (ATT-10812)`, modifying strictly `docs/engineering/reviews/po_deviation_2026-KW52.md` and `docs/engineering/reviews/po_sessions.jsonl`) failed `verify_post_cutoff_ticket_evidence_bundles()` with `Per-ticket evidence manifest missing: ATT-10812/manifest.json` because `gate_and_audit_checks.py` omitted non-code `chore(weekly)` commits and `_collect_retro_ceremony_ticket_keys()` did not discover rolling `Wochen Review & Retro` keys from non-code `chore(weekly)` commits or `po_deviation_<YYYY>-KW<ww>.md` before a `Sprint_Review_and_Retro_<KEY>.md` existed.
+- **Description**: Exempt non-code `chore(weekly)` truthfulness/ceremony commits from per-ticket evidence manifests and extend offline rolling-retro key discovery while remaining strictly fail-closed against spoofed code/tool/protected edits and product-key pollution.
+  1. *Fail-Closed Non-Code `chore(weekly)` Evidence Exemption (`REQ-PRO-201.1`, `tools/_governance/gate_and_audit_checks.py`, `tools/_governance/commit_hygiene.py`, `tools/verify_requirement_governance.py`)*: `verify_post_cutoff_ticket_evidence_bundles()` SHALL exempt post-cutoff commits whose subject matches `^(?:ATT-\d+\s*:\s*)?chore\s*\(\s*weekly\s*\)(?:\s*:|\s|$)` (case-insensitive) from per-ticket `manifest.json` verification strictly when `git diff-tree` succeeds with a non-empty changed-file list in which every path satisfies `_is_retro_allowlisted_path()` and zero paths satisfy `_is_gated_code_or_test_path()` or `_is_retro_protected_path()`, failing closed (blocking `ceremony_keys`, `active_feature_ticket`, and keyless fallthrough even when referencing a known ceremony ticket key) whenever a `chore(weekly)` or `chore(metrics)` commit violates its path guard.
+  2. *Safe Offline Rolling-Retro Discovery & Submodule Cap Compliance (`REQ-PRO-201.2`, `tools/_governance/commit_hygiene.py`, `tools/verify_requirement_governance.py`)*: `_collect_retro_ceremony_ticket_keys()` SHALL discover rolling `Wochen Review & Retro` ticket keys offline prior to `Sprint_Review_and_Retro_<KEY>.md` creation from (a) `chore(weekly)` git commits (excluding `_NON_RETRO_BASELINE_RE`) strictly after verifying their changed files pass the non-code allowlist guard, extracting only the owning ceremony key via `_extract_ceremony_subject_ticket_keys()` (trailing `(ATT-N)` precedence, zero product-key pollution), and (b) explicit `Wochen Review & Retro` / `rolling weekly retro` markers inside `docs/engineering/reviews/po_deviation_<YYYY>-KW<ww>.md` files (excluding `po_deviation_ATT-*.md` and generic references such as `ATT-9545`), while keeping both `gate_and_audit_checks.py` and `commit_hygiene.py` at `<= 1,500` LoC (`TST-PRO-188.1`) with zero net-new `tools/*.py` scripts (`Rule 8.10.2`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-201` (`.1`–`.2`) refining `[Verified]` `REQ-PRO-117` (`ATT-8584`/`ATT-9898`) and `REQ-PRO-151.2` (`ATT-9896`/`ATT-10104`/`ATT-10800`) in `tools/_governance/gate_and_audit_checks.py`, `tools/_governance/commit_hygiene.py`, and `tools/verify_requirement_governance.py`.
+  2. *Historical Origin & Commit Trace*: `ATT-9896` added `verify_post_cutoff_ticket_evidence_bundles()`; `ATT-9898` added `_collect_retro_ceremony_ticket_keys()`; `ATT-10104` added fail-closed `chore(metrics)` exemption; `ATT-10521` hardened `_extract_ceremony_subject_ticket_keys()` against product-key pollution; `ATT-10282` (`cd0936c7`) modularized `_governance/` under `<= 1,500` LoC/submodule (`TST-PRO-188.1`).
+  3. *Root Reason for Existing Formulation*: Per-ticket manifest checks intentionally fail closed so product commits cannot bypass SHA-256 evidence bundles; `chore(weekly)` truthfulness commits were adopted operationally after `ATT-10104` without updating the chore exemption regex or offline retro-key collector.
+  4. *Preservation of Core Invariants*: Preserves fail-closed rejection for product commits and spoofed `chore(weekly)`/`chore(metrics)` commits touching `app/src/`, `tools/`, `device_testing/`, build/test, protected governance, or non-allowlisted paths; preserves zero product-key pollution (`ATT-10521`/`ATT-10104`); preserves `<= 1,500` LoC/submodule (`TST-PRO-188.1`), stdlib-only `_governance/`, `0` new `tools/*.py` scripts (`Rule 8.10.2`), and synthetic-tempdir-only tests (`Rule 8.10.3`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a post-cutoff `chore(weekly)` commit touching only `Rule 2.7` allowlisted non-code review/evidence artifacts (e.g. `docs/engineering/reviews/po_deviation_2026-KW52.md` & `po_sessions.jsonl`) referencing a rolling `Wochen Review & Retro` key (`ATT-10812`), *When* `verify_post_cutoff_ticket_evidence_bundles()` runs, *Then* it exempts the commit from per-ticket `manifest.json` checks and returns `ok=True`.
+  • *Given* a spoofed `chore(weekly)` commit touching `app/src/**`, `tools/**`, `device_testing/**`, `app/build.gradle`, `.agents/rules/**`, or a non-allowlisted path (referencing either an unknown key or a known rolling retro key like `ATT-10812`), *When* `verify_post_cutoff_ticket_evidence_bundles()` and `_collect_retro_ceremony_ticket_keys()` run, *Then* the commit fails closed (not exempted) and its spoofed key is never added to `ceremony_keys`.
+  • *Given* a repo with non-code `chore(weekly)` commits or `docs/engineering/reviews/po_deviation_2026-KW52.md` (with explicit rolling retro marker alongside `ATT-9545`) and `po_deviation_ATT-9882.md` before `Sprint_Review_and_Retro_<KEY>.md` exists, *When* `_collect_retro_ceremony_ticket_keys()` runs, *Then* the rolling retro key is discovered while product/feature keys (`ATT-9545`, `ATT-9882`, `ATT-10795`, body/classification product keys) are never polluted into `ceremony_keys`.
+- **Invariants**: Zero `app/src/**`, `strings*.xml`, or `.agents/**` edits; zero net-new `tools/*.py` scripts (`Rule 8.10.2`); `gate_and_audit_checks.py <= 1,500` LoC and `commit_hygiene.py <= 1,500` LoC (`TST-PRO-188.1`); stdlib-only `_governance/`; synthetic tempdir fixtures only (`Rule 8.10.3`).
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -2761,3 +2786,5 @@
 | `1.0.195` | 2027-01-01 | Lane 2 Author (`ATT-11006`, `--as agent1`) | `ATT-11006` | Added `[Planned]` `REQ-PRO-199` (`REQ-PRO-199.1`–`.2`, symmetric with `TST-PRO-199` in `tst_process_stability_part3.md` `v1.0.23`, `C52-02`) enforcing fail-closed verdict precedence in `method_scorecard.summarize_weekly_test_evidence()` for raw `overall_result=FAIL`, `lint_status=FAIL`/`lint_errors > 0`, instrumented `androidTest` failures, and `critical_floors_status=FAIL`. |
 | `1.0.196` | 2027-01-01 | Lane 2 Author (`ATT-11006`, `--as agent1`) | `ATT-11006` | Promoted `REQ-PRO-199` (`REQ-PRO-199.1`–`.2`, symmetric with `TST-PRO-199` in `tst_process_stability_part3.md` `v1.0.24`) to `[Verified]` after `48/48` `tools/test_method_scorecard.py` PASS (`@tst("TST-PRO-199.1"`–`.2")`, synthetic tempdir fixtures only), live `summarize_weekly_test_evidence("2026-KW52")` returning `FAIL` (`is_reconciled=False`, `lint_errors=3`), `INSTALL_REQUIRED=false`, and `auto_gate.py --write-bundle`. |
 | `1.0.197` | 2027-01-01 | Lane 3 Author (`ATT-11002`, `--as agent1`) | `ATT-11002` | Amended and verified `REQ-PRO-186` (`REQ-PRO-186.1`, `REQ-PRO-186.3`, symmetric with `TST-PRO-186` in `tst_process_stability_part2.md` `v1.0.298`, `Q52-01`) to query locale-independent numeric issue-type IDs `(10006, 10007, 10008)` in `_build_weekly_qa_pool_jql()`, compute/persist/print `issue_type_counts` with missing-type warning across metadata JSON, Jira brief, and CLI brief output, and verify zero localized `Verbesserung` JQL filters in `tools/` (`126/126` `tools/test_jira_util.py` PASS). |
+| `1.0.200` | 2027-01-02 | Lane 2 Author (`ATT-10999`, `--as agent1`) | `ATT-10999` | Added `[Planned]` `REQ-PRO-201` (`REQ-PRO-201.1`–`.2`, symmetric with `TST-PRO-201` in `tst_process_stability_part3.md` `v1.0.27`) for fail-closed non-code `chore(weekly)` per-ticket evidence exemption (blocking spoofed code/tool/build/protected/non-allowlisted edits even on known ceremony keys or active feature branches) and safe offline rolling `Wochen Review & Retro` key discovery from non-code `chore(weekly)` commits and `po_deviation_<YYYY>-KW<ww>.md` without product-key pollution while enforcing `<= 1,500` LoC/submodule (`TST-PRO-188.1`). |
+| `1.0.201` | 2027-01-02 | Lane 2 Author (`ATT-10999`, `--as agent1`) | `ATT-10999` | Promoted `REQ-PRO-201` (`REQ-PRO-201.1`–`.2`, symmetric with `TST-PRO-201` `v1.0.28`) to `[Verified]` after Gate 3 (`ATT-11151`) PASS + Guardrails 1–3, `372/372` Python unit tests PASS across 4 suites (`test_verify_requirement_governance.py`, `test_po_weekly_session.py`, `test_auto_gate.py`, `test_baseline_manager.py`, `@tst("TST-PRO-201.1"`–`.2")`), live `6c75ffdd` verification PASS, all 4 LoC budgets met (`gate_and_audit_checks.py` `1,462 <= 1,500`, `commit_hygiene.py` `1,290 <= 1,500`), and `auto_gate.py --write-bundle`. |
