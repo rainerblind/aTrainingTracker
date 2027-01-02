@@ -10853,5 +10853,123 @@ class TestATT11005WeeklyBaseRefAndWeekSelector(unittest.TestCase):
             self.assertNotIn("Monday lookback", d_tue27)
 
 
+class TestATT11011ReleaseDossierFreshness(unittest.TestCase):
+    """ATT-11011 / TST-PRO-200.1: Synthetic-tempdir release dossier freshness guard (>7d / lagging SHA / shipped-tag exemption / docs-only delta)."""
+
+    @staticmethod
+    def _git(cwd, *args):
+        return subprocess.check_output(["git", *args], cwd=cwd, text=True, stderr=subprocess.STDOUT).strip()
+
+    def _init_repo(self, tmp):
+        self._git(tmp, "init", "-b", "develop")
+        self._git(tmp, "config", "user.email", "ci@example.com")
+        self._git(tmp, "config", "user.name", "CI")
+        with open(os.path.join(tmp, "app.txt"), "w", encoding="utf-8") as fh:
+            fh.write("v1\n")
+        self._git(tmp, "add", ".")
+        self._git(tmp, "commit", "-m", "ATT-11011: init")
+        return self._git(tmp, "rev-parse", "HEAD")
+
+    @staticmethod
+    def _write_dossier(tmp, tag, ts_iso, sha, approval_md=None, approval_json=None):
+        ddir = os.path.join(tmp, "docs", "releases", tag)
+        os.makedirs(ddir, exist_ok=True)
+        with open(os.path.join(ddir, "system_integration_results.json"), "w", encoding="utf-8") as fh:
+            json.dump({"timestamp_utc": ts_iso, "git_commit": sha, "overall_status": "PASS"}, fh)
+        with open(os.path.join(ddir, "verification_summary.md"), "w", encoding="utf-8") as fh:
+            fh.write(f"# Release {tag}\n**Baseline Commit**: `{sha}`\n**Generation Timestamp**: `{ts_iso.replace('T', ' ').replace('Z', ' UTC')}`\n")
+        if approval_md is not None:
+            with open(os.path.join(ddir, "management_release_approval.md"), "w", encoding="utf-8") as fh:
+                fh.write(approval_md)
+        if approval_json is not None:
+            with open(os.path.join(ddir, "management_release_approval.json"), "w", encoding="utf-8") as fh:
+                json.dump(approval_json, fh)
+
+    @tst("TST-PRO-200.1")
+    def test_fresh_docs_only_delta_stale_age_lagging_sha_shipped_tag_and_cli(self):
+        from verify_requirement_governance import check_release_dossier_freshness, verify_release_dossier_freshness
+        from _governance.cli import main as gov_cli_main
+        utc = datetime.timezone.utc
+        now = datetime.datetime(2027, 1, 10, 12, 0, tzinfo=utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            c1 = self._init_repo(tmp)
+            # 1. Shipped V5.0.0 (>20d old) tagged V5.0.0 -> skipped in auto-scan, inspectable explicitly
+            self._write_dossier(tmp, "V5.0.0", "2026-12-15T10:00:00Z", c1)
+            self._git(tmp, "tag", "-a", "V5.0.0", "-m", "V5.0.0")
+            # 2. Fresh unreleased V5.1.0 with independent per-field JSON fallback (MD has timestamp only, JSON supplies SHA)
+            self._write_dossier(
+                tmp, "V5.1.0", "2027-01-08T12:00:00Z", c1,
+                approval_md="# Approval\n- **Recorded (UTC / Local)**: `2027-01-09T12:00:00Z` / `2027-01-09T13:00:00+01:00`\n",
+                approval_json={"target_commit_sha": c1},
+            )
+            self._git(tmp, "add", "docs/releases/V5.1.0")
+            self._git(tmp, "commit", "-m", "ATT-11011: commit fresh dossier (docs/releases-only delta)")
+            rep_fresh = check_release_dossier_freshness(repo_root=tmp, now=now)
+            self.assertFalse(rep_fresh["stale"], rep_fresh)
+            self.assertEqual(rep_fresh["skipped_released_tags"], ["V5.0.0"])
+            v51_arts = rep_fresh["dossiers"][0]["artifacts"]
+            self.assertEqual(v51_arts["verification_summary.md"]["sha_status"], "CURRENT_DOCS_ONLY")
+            self.assertEqual(v51_arts["management_release_approval.md"]["status"], "fresh")
+            self.assertEqual(v51_arts["management_release_approval.md"]["timestamp_utc"], "2027-01-09T12:00:00Z")
+
+            # Explicit tag inspects shipped V5.0.0 (>7d -> stale)
+            rep_v5 = check_release_dossier_freshness(repo_root=tmp, release_tag="V5.0.0__277", now=now)
+            self.assertTrue(rep_v5["stale"])
+            self.assertEqual(rep_v5["dossiers"][0]["release_tag"], "V5.0.0")
+
+            # 3. Independent fallback reverse (MD has SHA only, JSON supplies recorded_at_utc)
+            self._write_dossier(
+                tmp, "V5.1.0", "2027-01-08T12:00:00Z", c1,
+                approval_md=f"# Approval\n- **Candidate Target Ref**: `develop` -> `{c1}` (`{c1[:8]}`)\n",
+                approval_json={"recorded_at_utc": "2027-01-09T10:00:00Z"},
+            )
+            self.assertFalse(check_release_dossier_freshness(repo_root=tmp, release_tag="V5.1.0", now=now)["stale"])
+
+            # 4. Non-docs/releases commit causes SHA lag -> advisory WARNING (ok=True) vs fail_on_stale ERROR (ok=False)
+            with open(os.path.join(tmp, "app.txt"), "w", encoding="utf-8") as fh:
+                fh.write("v2\n")
+            self._git(tmp, "add", "app.txt")
+            self._git(tmp, "commit", "-m", "ATT-11011: app change")
+            ok_adv, msgs_adv = verify_release_dossier_freshness(repo_root=tmp, now=now, fail_on_stale=False)
+            self.assertTrue(ok_adv)
+            self.assertTrue(any(m.startswith("WARNING:") and "lagging" in m for m in msgs_adv), msgs_adv)
+            ok_fail, msgs_fail = verify_release_dossier_freshness(repo_root=tmp, now=now, fail_on_stale=True)
+            self.assertFalse(ok_fail)
+            self.assertTrue(any(m.startswith("ERROR:") and "lagging" in m for m in msgs_fail), msgs_fail)
+
+            # 5. Invalid/non-hex SHA & diverged SHA rejected without git injection
+            self._write_dossier(tmp, "V5.1.0", "2027-01-09T12:00:00Z", "--evil-flag")
+            rep_bad_sha = check_release_dossier_freshness(repo_root=tmp, release_tag="V5.1.0", now=now)
+            self.assertEqual(rep_bad_sha["dossiers"][0]["artifacts"]["system_integration_results.json"]["sha_status"], "MISSING_OR_INVALID_SHA")
+            self._write_dossier(tmp, "V5.1.0", "2027-01-09T12:00:00Z", "deadbeef1234")
+            rep_div = check_release_dossier_freshness(repo_root=tmp, release_tag="V5.1.0", now=now)
+            self.assertEqual(rep_div["dossiers"][0]["artifacts"]["system_integration_results.json"]["sha_status"], "DIVERGED_OR_UNKNOWN")
+
+            # 6. CLI --check-release-freshness exit 0 (advisory) vs --fail-on-stale-dossier exit 1 & invalid --max-dossier-age-days exit 2
+            with self.assertRaises(SystemExit) as cm_ok:
+                gov_cli_main(["--repo-root", tmp, "--check-release-freshness"])
+            self.assertEqual(cm_ok.exception.code, 0)
+            with self.assertRaises(SystemExit) as cm_fail:
+                gov_cli_main(["--repo-root", tmp, "--check-release-freshness", "--fail-on-stale-dossier"])
+            self.assertEqual(cm_fail.exception.code, 1)
+            with self.assertRaises(SystemExit) as cm_bad:
+                gov_cli_main(["--repo-root", tmp, "--check-release-freshness", "--max-dossier-age-days", "0"])
+            self.assertEqual(cm_bad.exception.code, 2)
+
+            # 7. Unresolvable explicit target_ref / --base-ref fails closed even on fresh dossier (Bounce 1 Finding 2)
+            c2 = self._git(tmp, "rev-parse", "HEAD")
+            self._write_dossier(tmp, "V5.1.0", "2027-01-09T12:00:00Z", c2)
+            rep_unref = check_release_dossier_freshness(repo_root=tmp, release_tag="V5.1.0", target_ref="refs/heads/typo", now=now)
+            self.assertTrue(rep_unref["stale"])
+            self.assertIn("refs/heads/typo", rep_unref["target_ref_error"])
+            self.assertEqual(rep_unref["dossiers"][0]["artifacts"]["system_integration_results.json"]["sha_status"], "UNRESOLVED_TARGET_REF")
+            ok_unref, msgs_unref = verify_release_dossier_freshness(repo_root=tmp, target_ref="refs/heads/typo", now=now, fail_on_stale=True)
+            self.assertFalse(ok_unref)
+            self.assertTrue(any(m.startswith("ERROR:") and "refs/heads/typo" in m for m in msgs_unref), msgs_unref)
+            with self.assertRaises(SystemExit) as cm_unref:
+                gov_cli_main(["--repo-root", tmp, "--check-release-freshness", "--fail-on-stale-dossier", "--base-ref", "refs/heads/typo"])
+            self.assertEqual(cm_unref.exception.code, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.197  
+**Version**: 1.0.199  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 93
+**Total Requirements**: 94
 **Total Requirements**: 54
 
 ---
@@ -2516,6 +2516,34 @@
 
 ---
 
+### REQ-PRO-200: Release Dossier Freshness Guard (`> 7 Days` / Lagging SHA), Weekly Auto-Refresh Trigger & Non-JUnit `FAIL` Deviation Wording (`ATT-11011`) [Verified]
+- **Target Release**: `V5.0.1`
+- **Tests**: `TST-PRO-200`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `tools/_governance/tripwires_and_sys.py`, `tools/_governance/cli.py`, `tools/verify_requirement_governance.py`, `tools/baseline_manager.py`, `tools/_jira/weekly_pillars_tail.py`, `tools/jira_util.py`, `tools/generate_release_verification_summary.py`, `tools/test_verify_requirement_governance.py`, `tools/test_baseline_manager.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_generate_release_verification_summary.py`
+- **Localization Parity**: `N/A - Python governance tooling & tests only`
+- **Rationale**: During PO Review of `ATT-10796` (`2026-KW52` PO Session `ATT-10812`), the `V5.0.0` release dossier sat frozen for 23 days before GA because no automated check detected stale timestamps (`> 7 days`) or lagging commit SHAs across `docs/releases/<tag>/` or triggered a refresh ticket, and `tools/generate_release_verification_summary.py` emitted misleading `"Unit test failures: 0 test(s) failed..."` wording when committed test evidence failed on non-JUnit checks (`ATT-11011`).
+- **Description**: Enforce deterministic release-dossier freshness visibility across governance verification, release-approval preparation, and weekly review orchestration, while fixing zero-JUnit `FAIL` deviation messaging.
+  1. *Shared Stdlib Release-Dossier Freshness Evaluator & Governance Guard (`REQ-PRO-200.1`, `tools/_governance/tripwires_and_sys.py`, `tools/_governance/cli.py`, `tools/verify_requirement_governance.py`)*: `verify_requirement_governance.py` SHALL expose a stdlib-only release-dossier freshness evaluator (`check_release_dossier_freshness()` / `verify_release_dossier_freshness()`, plus `--check-release-freshness [TAG]`, `--max-dossier-age-days`, and `--fail-on-stale-dossier`) inspecting `system_integration_results.json`, `verification_summary.md`, and `management_release_approval.md` (with `.json` fallback) under `docs/releases/V*/`, flagging any present artifact older than `max_age_days` (`> 7` days default) or lagging `target_ref` by non-`docs/releases/` commits (treating ancestor commits with `docs/releases/`-only deltas as SHA-current), skipping already-tagged shipped releases (`refs/tags/<tag>` / `refs/tags/<tag>__*`) during automatic scans, and emitting advisory `WARNING:` diagnostics in default `verify_governance()` while failing closed (exit `1`) under `--fail-on-stale-dossier`.
+  2. *`prepare-release-approval` Dossier Freshness Surface (`REQ-PRO-200.2`, `tools/baseline_manager.py`)*: `inspect_release_approval_gates()`, `prepare_release_approval()`, and `render_release_approval_markdown()` SHALL evaluate dossier freshness for the explicitly targeted `--release` against `--target-ref` via the shared freshness evaluator (honoring `--max-dossier-age-days`, default `7`), embed structured `dossier_freshness` telemetry in the preview/approval JSON payload, treat an absent `management_release_approval.md` neutrally pre-preview while surfacing stale `> 7d` or lagging-SHA warnings across present artifacts in Markdown without blocking non-mutating preview generation.
+  3. *Automated Weekly Refresh Ticket Trigger in `ensure-weekly-reviews` (`REQ-PRO-200.3`, `tools/_jira/weekly_pillars_tail.py`, `tools/jira_util.py`)*: `ensure_weekly_reviews()` SHALL invoke `ensure_weekly_release_dossier_refresh_ticket()` (returning `"release_dossier_refresh"` alongside existing weekly pillars) to scan unreleased `docs/releases/V*` dossiers via the shared freshness evaluator, return `None` with zero Jira writes when all unreleased dossiers are fresh or only shipped tagged dossiers exist, and otherwise idempotently deduplicate or create one `Verbesserung` refresh ticket under `ATT-232` (label `release-dossier-refresh`, `tier-b`, `2.0 SP`) enumerating the stale artifacts, ages, SHA lag, and refresh runbook.
+  4. *Truthful Non-JUnit `FAIL` Deviation Wording (`REQ-PRO-200.4`, `tools/generate_release_verification_summary.py`)*: When committed test evidence JSON reports `overall_result == "FAIL"` with `failures + errors == 0`, `collect_unit_test_summary()` SHALL preserve fail-closed `unit_gate = "FAIL"` while emitting an explicit non-JUnit failure deviation citing `overall_result='FAIL'`, `0 JUnit failures`, passed/total counts, evidence path, and any recorded non-JUnit failure causes (`lint_status`, `lint_errors`, `critical_floors_status`, `instrumented_failures`), while keeping the exact `"Unit test failures: N test(s) failed out of M executed."` wording when `failures + errors > 0`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-200` (`.1`–`.4`) refining `[Verified]` `REQ-PRO-074.3` (`generate_release_verification_summary.py`), `REQ-PRO-163.1` (`baseline_manager.py prepare-release-approval`), and `ensure-weekly-reviews` (`tools/_jira/weekly_pillars_tail.py`).
+  2. *Historical Origin & Commit Trace*: `ATT-10381` (`REQ-PRO-163.1`) added `prepare-release-approval`; `e87a7fee` (`ATT-10796`, `2026-12-21`) added committed weekly JSON fallback (`json_overall_failed`) in `generate_release_verification_summary.py`; `ATT-10792` added `verify_sys_verification_record_sync()`.
+  3. *Root Reason for Existing Formulation*: `ATT-10381` focused on hard acceptance and deferred cutlines, and `ATT-10796` folded `json_overall_failed` into the existing JUnit-failure branch without separating zero-JUnit wording.
+  4. *Preservation of Core Invariants*: Preserves fail-closed `unit_gate = "FAIL"`, preserves `"Unit test failures: N test(s) failed..."` when `N > 0`, keeps `prepare-release-approval` non-mutating, keeps `verify_requirement_governance.py` stdlib-only and submodules `<= 1,500` LoC (`REQ-PRO-188`), exempts shipped `V5.0.0` in auto-scans, and obeys `Rule 8.10.2`/`8.10.3` (`0` new `tools/*.py`, synthetic tempdirs only).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* synthetic temp git repos with fresh (`<= 7d`, exact SHA or `docs/releases/`-only ancestor delta), stale (`> 7d` or lagging non-`docs/releases/` SHA), and already-tagged shipped (`V5.0.0`) dossiers, *When* `verify_release_dossier_freshness()` or `--check-release-freshness` executes, *Then* fresh and `docs/releases/`-only deltas pass, stale unreleased dossiers warn by default and exit `1` under `--fail-on-stale-dossier`, and shipped tagged dossiers are skipped in auto-scan while inspectable on explicit tag.
+  • *Given* a synthetic candidate release repo with fresh vs. stale dossier artifacts, *When* `prepare_release_approval()` executes, *Then* structured `dossier_freshness` telemetry and Markdown warnings are surfaced accurately without mutating Jira or failing preview generation.
+  • *Given* mocked Jira and synthetic repos, *When* `ensure_weekly_reviews()` executes, *Then* fresh/shipped-only repos create `0` tickets while stale unreleased dossiers create or deduplicate a single `release-dossier-refresh` ticket under `ATT-232`.
+  • *Given* committed test evidence JSON with `overall_result="FAIL"` and `failures=0, errors=0` vs. `failures > 0`, *When* `collect_unit_test_summary()` executes, *Then* zero-JUnit `FAIL` keeps `unit_gate="FAIL"` with truthful non-JUnit wording (never `"0 test(s) failed"`), while `failures > 0` retains exact `"Unit test failures: N test(s) failed..."` wording.
+- **Invariants**: Zero `app/src/**` or `strings*.xml` edits; zero net-new `tools/*.py` scripts (`Rule 8.10.2`); synthetic tempdir fixtures only (`Rule 8.10.3`); historical `docs/releases/V5.0.0/*` untouched.
+
+---
+
 ## 6. Retired & Superseded Requirements (Traceability Archive)
 *Terminal archive preserving 100% `@Req`, `TST-*`, and `SYSREQ-*` traceability for excised capabilities (`[Retired]`) and consolidated bug-fix delta requirements (`[Superseded]`) per `docs/coding_standards.md` §5.14 (`REQ-PRO-161`). Currently no `part3` requirements are retired or superseded.*
 
@@ -2526,6 +2554,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.199` | 2027-01-02 | Lane 2 Author (`ATT-11011`, `--as agent1`) | `ATT-11011` | Promoted `REQ-PRO-200` (`REQ-PRO-200.1`–`.4`, symmetric with `TST-PRO-200` `v1.0.26`) to `[Verified]` after `570/570` Python tests PASS across 5 suites (`test_verify_requirement_governance.py`, `test_baseline_manager.py`, `test_generate_release_verification_summary.py`, `test_jira_util.py`, `test_jira_accounts.py`, tagged `@tst("TST-PRO-200.1"`–`.4")`), live `--check-release-freshness` verification, all 12 LoC budgets met, and `auto_gate.py --write-bundle`. |
+| `1.0.198` | 2027-01-02 | Lane 2 Author (`ATT-11011`, `--as agent1`) | `ATT-11011` | Added `[Planned]` `REQ-PRO-200` (`REQ-PRO-200.1`–`.4`, symmetric with `TST-PRO-200` in `tst_process_stability_part3.md` `v1.0.25`) for shared stdlib release-dossier freshness guard (`> 7d` / lagging SHA with shipped-tag exemption and `docs/releases/`-only delta tolerance), `prepare-release-approval` freshness telemetry, `ensure-weekly-reviews` deduplicated refresh-ticket trigger, and non-JUnit `FAIL` deviation wording fix in `generate_release_verification_summary.py`. |
 | `1.0.192` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Promoted `REQ-PRO-197` (`REQ-PRO-197.1`–`.3`, symmetric with `TST-PRO-197` `v1.0.20`) to `[Verified]` after live `2026-KW52` 8-shift backfill (`603..610` -> `21/21` Schichten, `168` tickets, `398.0` SP, `168.0` wall hours, `--check-metrics` PASS), synthetic-fixture Python unit tests (`@tst("TST-PRO-197.1"`–`.3")`), `verify_skills.py` (`13/13` PASS), and `auto_gate.py --write-bundle`. |
 | `1.0.191` | 2027-01-01 | Lane 2 Author (`ATT-11007`, `--as agent1`) | `ATT-11007` | Added `[Planned]` `REQ-PRO-197` (`REQ-PRO-197.1`–`.3`, symmetric with `TST-PRO-197` in `tst_process_stability_part3.md` `v1.0.19`) for post-`ATT-10664` zero-commit lightweight `Schicht` telemetry cache + `completeDate`-anchored weekly backfill, authentic `2026-KW52` 8-shift backfill (`603..610`), and deterministic `baseline_manager.py weekly-closeout` CLI + Monday `05:00` skill rollover (`G52-02`/`C52-12`). |
 | `1.0.161` | 2027-01-01 | Lane 1 Author (`ATT-11008`, `--as agent1`) | `ATT-11008` | Promoted `REQ-PRO-196` (`REQ-PRO-196.1`–`.3`, symmetric with `TST-PRO-196` `v1.0.17`) to `[Verified]` after `ReleaseCiAndLintConfigContractTest` (`42/42` PASS incl. `@Tst("TST-PRO-196.1")`), live `:app:koverXmlReportDebug` (`140` `<package>` nodes / `11/11` `CRITICAL_SUBSYSTEMS` `matched=True`), `tools/test_generate_test_evidence.py` (`35/35` PASS incl. `@tst("TST-PRO-196.2", "TST-PRO-196.3")`), and `tools/test_*.py` (`1,064/1,064` PASS). |

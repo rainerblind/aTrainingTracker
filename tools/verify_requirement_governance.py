@@ -454,15 +454,18 @@ from _governance.shard_maintenance import (
 )
 from _governance.tripwires_and_sys import (
     ALLOWLIST_COMPOSABLES,
+    DEFAULT_RELEASE_DOSSIER_MAX_AGE_DAYS,
     GRANDFATHERED_UNGROUNDED_SYMBOLS,
     LEGACY_UNLINKED_SYS_REFINEMENT_REQS,
     SWE_DERIVED_PREFIXES,
     SWE_DERIVED_PREFIX_RATIONALES,
     SYSTEM_REFINED_PREFIXES,
+    check_release_dossier_freshness,
     extract_added_composables,
     find_composable_callers,
     verify_architecture_and_system_specs,
     verify_composable_islands,
+    verify_release_dossier_freshness,
     verify_repository_encapsulation,
     verify_system_software_traceability,
 )
@@ -754,6 +757,12 @@ def verify_governance(
         offline=offline,
     )
     _record(sys5_sync_ok, sys5_sync_diag)
+
+    rf_ok, rf_diag = verify_release_dossier_freshness(
+        repo_root=repo_root,
+        fail_on_stale=False,
+    )
+    _record(rf_ok, rf_diag)
 
     if diff_text is None:
         diff_text = get_git_diff(base_ref=base_ref, repo_root=repo_root)

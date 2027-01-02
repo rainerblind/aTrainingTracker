@@ -3557,5 +3557,61 @@ class TestATT11007WeeklyCloseoutOrchestration(unittest.TestCase):
             self.assertEqual(subprocess.run(["git", "tag", "-l", "weekly/2026-KW53"], cwd=tmpdir, text=True, capture_output=True).stdout.strip(), "")
 
 
+class TestATT11011PrepareReleaseApprovalFreshness(unittest.TestCase):
+    """ATT-11011 / TST-PRO-200.2: prepare-release-approval embeds dossier_freshness telemetry & Markdown diagnostics."""
+
+    @staticmethod
+    def _git(cwd, *args):
+        return subprocess.check_output(["git", *args], cwd=cwd, text=True, stderr=subprocess.STDOUT).strip()
+
+    @tst("TST-PRO-200.2")
+    def test_prepare_release_approval_surfaces_fresh_and_stale_dossier_telemetry(self):
+        import datetime as _dt
+        utc = _dt.timezone.utc
+        now = _dt.datetime(2027, 1, 10, 12, 0, tzinfo=utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            self._git(tmp, "init", "-b", "develop")
+            self._git(tmp, "config", "user.email", "ci@example.com")
+            self._git(tmp, "config", "user.name", "CI")
+            with open(os.path.join(tmp, "f.txt"), "w", encoding="utf-8") as fh:
+                fh.write("v1\n")
+            self._git(tmp, "add", ".")
+            self._git(tmp, "commit", "-m", "ATT-11011: init")
+            c1 = self._git(tmp, "rev-parse", "HEAD")
+
+            ddir = os.path.join(tmp, "docs", "releases", "V5.1.0")
+            os.makedirs(ddir, exist_ok=True)
+            with open(os.path.join(ddir, "system_integration_results.json"), "w", encoding="utf-8") as fh:
+                json.dump({"timestamp_utc": "2027-01-08T12:00:00Z", "git_commit": c1, "overall_status": "PASS"}, fh)
+            with open(os.path.join(ddir, "verification_summary.md"), "w", encoding="utf-8") as fh:
+                fh.write(f"# V5.1.0\n**Baseline Commit**: `{c1}`\n**Generation Timestamp**: `2027-01-08 12:00:00 UTC`\n")
+
+            seams = {
+                "acceptance_checker": lambda *_a: (True, {"accepted_tickets": [], "blocked_tickets": [], "accepted_sp": 0.0}),
+                "open_issues_fetcher": lambda: [],
+                "governance_checker": lambda *_a: "PASS (exit 0)",
+                "weekly_overdue_checker": lambda _r: {},
+                "review_deviations_collector": lambda _r: [],
+                "sys5_collector": lambda *_a: {"available": True, "deviations": [], "path": "docs/releases/V5.1.0/sys_verification_record.md"},
+                "verification_gate_checker": lambda *_a: (True, ["PASS"]),
+                "freshness_now": now,
+            }
+            # 1. Fresh dossier (absent pre-preview management_release_approval.md treated neutrally)
+            ok_fresh, rep_fresh, md_fresh = prepare_release_approval("V5.1.0", c1, repo_root=tmp, **seams)
+            self.assertTrue(ok_fresh, md_fresh)
+            self.assertFalse(rep_fresh["dossier_freshness"]["stale"])
+            self.assertEqual(rep_fresh["dossier_freshness"]["dossiers"][0]["artifacts"]["management_release_approval.md"]["status"], "missing")
+            self.assertIn("| Release Dossier Freshness (`docs/releases/V5.1.0/`) | ADVISORY | `FRESH` |", md_fresh)
+
+            # 2. Stale (>7d) dossier surfaces STALE warning in JSON & Markdown without failing preview
+            with open(os.path.join(ddir, "system_integration_results.json"), "w", encoding="utf-8") as fh:
+                json.dump({"timestamp_utc": "2026-12-20T12:00:00Z", "git_commit": c1, "overall_status": "PASS"}, fh)
+            ok_stale, rep_stale, md_stale = prepare_release_approval("V5.1.0", c1, repo_root=tmp, **seams)
+            self.assertTrue(ok_stale, md_stale)
+            self.assertTrue(rep_stale["dossier_freshness"]["stale"])
+            self.assertIn("| Release Dossier Freshness (`docs/releases/V5.1.0/`) | ADVISORY | `STALE` |", md_stale)
+            self.assertIn("system_integration_results.json: stale age", md_stale)
+
+
 if __name__ == "__main__":
     unittest.main()
