@@ -1057,8 +1057,85 @@ def ensure_weekly_po_session_ticket(role="coordinator", force=False, now=None, p
     return routed_keys[0] if routed_keys else None
 
 
+def ensure_weekly_release_dossier_refresh_ticket(
+    role="coordinator",
+    force=False,
+    repo_root=None,
+    max_age_days=7.0,
+    now=None,
+    freshness_checker=None,
+):
+    """
+    REQ-PRO-200.3 (ATT-11011): Scans unreleased docs/releases/V* dossiers via the shared
+    stdlib freshness evaluator. Returns None (0 Jira calls) when no unreleased dossier is
+    stale (unless force=True); otherwise deduplicates or creates 1 Verbesserung refresh
+    ticket under ATT-232 with stale artifact diagnostics and refresh runbook.
+    """
+    eff_root = os.path.abspath(repo_root) if repo_root else os.path.dirname(os.path.dirname(os.path.abspath(_facade_file())))
+    if freshness_checker is not None:
+        report = dict(freshness_checker(eff_root, max_age_days, now) or {})
+    else:
+        try:
+            import verify_requirement_governance as _vrg
+        except ImportError:
+            from tools import verify_requirement_governance as _vrg
+        report = _vrg.check_release_dossier_freshness(
+            repo_root=eff_root, max_age_days=max_age_days, now=now, include_released=False
+        )
+
+    stale_dossiers = [d for d in (report.get("dossiers") or []) if d.get("stale")]
+    if not stale_dossiers and not force:
+        print("Release dossier freshness check: 0 stale unreleased release dossier(s).")
+        return None
+
+    target_tags = [str(d["release_tag"]) for d in stale_dossiers] if stale_dossiers else ["active"]
+    tag_label = ", ".join(target_tags)
+    config = ju.get_config(role=role)
+    jql = (
+        'project = ATT AND parent = ATT-232 AND status != "Erledigt" '
+        'AND (labels = "release-dossier-refresh" OR summary ~ "Refresh stale release dossier") '
+        'ORDER BY created DESC'
+    )
+    existing = ju.paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config) or []
+    for issue in existing:
+        fields = issue.get("fields", {}) or {}
+        summary = str(fields.get("summary") or "")
+        labels = {str(lbl).lower() for lbl in (fields.get("labels") or [])}
+        if "release-dossier-refresh" in labels or "refresh stale release dossier" in summary.lower():
+            status = (fields.get("status") or {}).get("name", "Unknown")
+            print(f"Release dossier refresh ticket already exists: {issue['key']} — {summary} [{status}]")
+            return issue["key"]
+
+    iso_year, iso_week, _ = ju.datetime.now().isocalendar()
+    week_label = f"{iso_year}-KW{iso_week:02d}"
+    detail_lines = [
+        f"* `{d['dossier_rel']}/`: {'; '.join(d.get('stale_reasons') or ['stale'])}"
+        for d in stale_dossiers
+    ] or ["* Forced release dossier refresh requested (`--force`)."]
+    primary_tag = target_tags[0]
+    summary = f"Refresh stale release dossier: {tag_label} ({week_label})"
+    desc = (
+        f"h2. Stale Unreleased Release Dossier Detected ({week_label} — ATT-11011)\n"
+        f"Target Ref: `{report.get('target_ref', 'develop')}` (`{report.get('target_short_sha') or 'N/A'}`) | "
+        f"Freshness Threshold: `<= {report.get('max_age_days', max_age_days):g} days`\n\n"
+        + "\n".join(detail_lines)
+        + "\n\nh3. Refresh Runbook\n"
+        f"1. Re-run real APK SYS.4 integration on emulator (`python3 device_testing/run_sys4_apk_integration.py --release-copy docs/releases/{primary_tag}/system_integration_results.json`).\n"
+        f"2. Regenerate `verification_summary.md` (`python3 tools/generate_release_verification_summary.py --tag {primary_tag}`).\n"
+        f"3. Refresh SPL.2 preview (`python3 tools/baseline_manager.py prepare-release-approval --release {primary_tag} --target-ref develop --out docs/releases/{primary_tag}/management_release_approval.md`).\n"
+    )
+    new_key = ju.create_issue(
+        summary=summary, description=desc, issuetype_id="Verbesserung", parent_key="ATT-232",
+        role=role, add_to_sprint=False, priority="Medium",
+        labels=["process", "release", "release-dossier-refresh", "weekly-review", "tier-b"],
+        rank_top=True, points=2.0, tier="tier-b",
+    )
+    print(f"Created release dossier refresh ticket {new_key} for {tag_label} ({week_label}).")
+    return new_key
+
+
 def ensure_weekly_reviews(role="coordinator", force=False, claude_completion=None):
-    """Coordinates all 8 weekly governance, verification, Open Testing, community scan & PO decision session pillars (REQ-PRO-095/096/135/136/144/145/146)."""
+    """Coordinates all weekly governance, verification, Open Testing, community scan, PO decision session & release dossier freshness pillars (REQ-PRO-095/096/135/136/144/145/146/200)."""
     code_review_kwargs = {"role": role, "force": force}
     if claude_completion is not None:
         code_review_kwargs["claude_completion"] = claude_completion
@@ -1071,6 +1148,7 @@ def ensure_weekly_reviews(role="coordinator", force=False, claude_completion=Non
         "play_store_beta": ju.ensure_weekly_play_store_beta_ticket(role=role, force=force),
         "reddit_scan": ju.ensure_weekly_reddit_scan_ticket(role=role, force=force),
         "po_session": ju.ensure_weekly_po_session_ticket(role=role, force=force),
+        "release_dossier_refresh": ju.ensure_weekly_release_dossier_refresh_ticket(role=role, force=force),
     }
 
 

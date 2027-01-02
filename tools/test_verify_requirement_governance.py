@@ -10853,5 +10853,233 @@ class TestATT11005WeeklyBaseRefAndWeekSelector(unittest.TestCase):
             self.assertNotIn("Monday lookback", d_tue27)
 
 
+class TestATT11011ReleaseDossierFreshness(unittest.TestCase):
+    """ATT-11011 / TST-PRO-200.1: Synthetic-tempdir release dossier freshness guard (>7d / lagging SHA / shipped-tag exemption / docs-only delta)."""
+
+    @staticmethod
+    def _git(cwd, *args):
+        return subprocess.check_output(["git", *args], cwd=cwd, text=True, stderr=subprocess.STDOUT).strip()
+
+    def _init_repo(self, tmp):
+        self._git(tmp, "init", "-b", "develop")
+        self._git(tmp, "config", "user.email", "ci@example.com")
+        self._git(tmp, "config", "user.name", "CI")
+        with open(os.path.join(tmp, "app.txt"), "w", encoding="utf-8") as fh:
+            fh.write("v1\n")
+        self._git(tmp, "add", ".")
+        self._git(tmp, "commit", "-m", "ATT-11011: init")
+        return self._git(tmp, "rev-parse", "HEAD")
+
+    @staticmethod
+    def _write_dossier(tmp, tag, ts_iso, sha, approval_md=None, approval_json=None):
+        ddir = os.path.join(tmp, "docs", "releases", tag)
+        os.makedirs(ddir, exist_ok=True)
+        with open(os.path.join(ddir, "system_integration_results.json"), "w", encoding="utf-8") as fh:
+            json.dump({"timestamp_utc": ts_iso, "git_commit": sha, "overall_status": "PASS"}, fh)
+        with open(os.path.join(ddir, "verification_summary.md"), "w", encoding="utf-8") as fh:
+            fh.write(f"# Release {tag}\n**Baseline Commit**: `{sha}`\n**Generation Timestamp**: `{ts_iso.replace('T', ' ').replace('Z', ' UTC')}`\n")
+        if approval_md is not None:
+            with open(os.path.join(ddir, "management_release_approval.md"), "w", encoding="utf-8") as fh:
+                fh.write(approval_md)
+        if approval_json is not None:
+            with open(os.path.join(ddir, "management_release_approval.json"), "w", encoding="utf-8") as fh:
+                json.dump(approval_json, fh)
+
+    @tst("TST-PRO-200.1")
+    def test_fresh_docs_only_delta_stale_age_lagging_sha_shipped_tag_and_cli(self):
+        from verify_requirement_governance import check_release_dossier_freshness, verify_release_dossier_freshness
+        from _governance.cli import main as gov_cli_main
+        utc = datetime.timezone.utc
+        now = datetime.datetime(2027, 1, 10, 12, 0, tzinfo=utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            c1 = self._init_repo(tmp)
+            # 1. Shipped V5.0.0 (>20d old) tagged V5.0.0 -> skipped in auto-scan, inspectable explicitly
+            self._write_dossier(tmp, "V5.0.0", "2026-12-15T10:00:00Z", c1)
+            self._git(tmp, "tag", "-a", "V5.0.0", "-m", "V5.0.0")
+            # 2. Fresh unreleased V5.1.0 with independent per-field JSON fallback (MD has timestamp only, JSON supplies SHA)
+            self._write_dossier(
+                tmp, "V5.1.0", "2027-01-08T12:00:00Z", c1,
+                approval_md="# Approval\n- **Recorded (UTC / Local)**: `2027-01-09T12:00:00Z` / `2027-01-09T13:00:00+01:00`\n",
+                approval_json={"target_commit_sha": c1},
+            )
+            self._git(tmp, "add", "docs/releases/V5.1.0")
+            self._git(tmp, "commit", "-m", "ATT-11011: commit fresh dossier (docs/releases-only delta)")
+            rep_fresh = check_release_dossier_freshness(repo_root=tmp, now=now)
+            self.assertFalse(rep_fresh["stale"], rep_fresh)
+            self.assertEqual(rep_fresh["skipped_released_tags"], ["V5.0.0"])
+            v51_arts = rep_fresh["dossiers"][0]["artifacts"]
+            self.assertEqual(v51_arts["verification_summary.md"]["sha_status"], "CURRENT_DOCS_ONLY")
+            self.assertEqual(v51_arts["management_release_approval.md"]["status"], "fresh")
+            self.assertEqual(v51_arts["management_release_approval.md"]["timestamp_utc"], "2027-01-09T12:00:00Z")
+
+            # Explicit tag inspects shipped V5.0.0 (>7d -> stale)
+            rep_v5 = check_release_dossier_freshness(repo_root=tmp, release_tag="V5.0.0__277", now=now)
+            self.assertTrue(rep_v5["stale"])
+            self.assertEqual(rep_v5["dossiers"][0]["release_tag"], "V5.0.0")
+
+            # 3. Independent fallback reverse (MD has SHA only, JSON supplies recorded_at_utc)
+            self._write_dossier(
+                tmp, "V5.1.0", "2027-01-08T12:00:00Z", c1,
+                approval_md=f"# Approval\n- **Candidate Target Ref**: `develop` -> `{c1}` (`{c1[:8]}`)\n",
+                approval_json={"recorded_at_utc": "2027-01-09T10:00:00Z"},
+            )
+            self.assertFalse(check_release_dossier_freshness(repo_root=tmp, release_tag="V5.1.0", now=now)["stale"])
+
+            # 4. Non-docs/releases commit causes SHA lag -> advisory WARNING (ok=True) vs fail_on_stale ERROR (ok=False)
+            with open(os.path.join(tmp, "app.txt"), "w", encoding="utf-8") as fh:
+                fh.write("v2\n")
+            self._git(tmp, "add", "app.txt")
+            self._git(tmp, "commit", "-m", "ATT-11011: app change")
+            ok_adv, msgs_adv = verify_release_dossier_freshness(repo_root=tmp, now=now, fail_on_stale=False)
+            self.assertTrue(ok_adv)
+            self.assertTrue(any(m.startswith("WARNING:") and "lagging" in m for m in msgs_adv), msgs_adv)
+            ok_fail, msgs_fail = verify_release_dossier_freshness(repo_root=tmp, now=now, fail_on_stale=True)
+            self.assertFalse(ok_fail)
+            self.assertTrue(any(m.startswith("ERROR:") and "lagging" in m for m in msgs_fail), msgs_fail)
+
+            # 5. Invalid/non-hex SHA & diverged SHA rejected without git injection
+            self._write_dossier(tmp, "V5.1.0", "2027-01-09T12:00:00Z", "--evil-flag")
+            rep_bad_sha = check_release_dossier_freshness(repo_root=tmp, release_tag="V5.1.0", now=now)
+            self.assertEqual(rep_bad_sha["dossiers"][0]["artifacts"]["system_integration_results.json"]["sha_status"], "MISSING_OR_INVALID_SHA")
+            self._write_dossier(tmp, "V5.1.0", "2027-01-09T12:00:00Z", "deadbeef1234")
+            rep_div = check_release_dossier_freshness(repo_root=tmp, release_tag="V5.1.0", now=now)
+            self.assertEqual(rep_div["dossiers"][0]["artifacts"]["system_integration_results.json"]["sha_status"], "DIVERGED_OR_UNKNOWN")
+
+            # 6. CLI --check-release-freshness exit 0 (advisory) vs --fail-on-stale-dossier exit 1 & invalid --max-dossier-age-days exit 2
+            with self.assertRaises(SystemExit) as cm_ok:
+                gov_cli_main(["--repo-root", tmp, "--check-release-freshness"])
+            self.assertEqual(cm_ok.exception.code, 0)
+            with self.assertRaises(SystemExit) as cm_fail:
+                gov_cli_main(["--repo-root", tmp, "--check-release-freshness", "--fail-on-stale-dossier"])
+            self.assertEqual(cm_fail.exception.code, 1)
+            with self.assertRaises(SystemExit) as cm_bad:
+                gov_cli_main(["--repo-root", tmp, "--check-release-freshness", "--max-dossier-age-days", "0"])
+            self.assertEqual(cm_bad.exception.code, 2)
+
+            # 7. Unresolvable explicit target_ref / --base-ref fails closed even on fresh dossier (Bounce 1 Finding 2)
+            c2 = self._git(tmp, "rev-parse", "HEAD")
+            self._write_dossier(tmp, "V5.1.0", "2027-01-09T12:00:00Z", c2)
+            rep_unref = check_release_dossier_freshness(repo_root=tmp, release_tag="V5.1.0", target_ref="refs/heads/typo", now=now)
+            self.assertTrue(rep_unref["stale"])
+            self.assertIn("refs/heads/typo", rep_unref["target_ref_error"])
+            self.assertEqual(rep_unref["dossiers"][0]["artifacts"]["system_integration_results.json"]["sha_status"], "UNRESOLVED_TARGET_REF")
+            ok_unref, msgs_unref = verify_release_dossier_freshness(repo_root=tmp, target_ref="refs/heads/typo", now=now, fail_on_stale=True)
+            self.assertFalse(ok_unref)
+            self.assertTrue(any(m.startswith("ERROR:") and "refs/heads/typo" in m for m in msgs_unref), msgs_unref)
+            with self.assertRaises(SystemExit) as cm_unref:
+                gov_cli_main(["--repo-root", tmp, "--check-release-freshness", "--fail-on-stale-dossier", "--base-ref", "refs/heads/typo"])
+            self.assertEqual(cm_unref.exception.code, 1)
+
+
+class TestATT10999WeeklyChoreExemptionAndRetroDiscovery(unittest.TestCase):
+    """ATT-10999 / REQ-PRO-201 / TST-PRO-201: Fail-closed chore(weekly) exemption & safe offline rolling-retro discovery."""
+
+    @staticmethod
+    def _git_env(ts_str="1796020000 +0100"):
+        return {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "t@ex.com", "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "t@ex.com", "GIT_AUTHOR_DATE": ts_str, "GIT_COMMITTER_DATE": ts_str}
+
+    def _init_repo(self, tmp):
+        pre = self._git_env("1796010000 +0100")
+        subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, env=pre, check=True, stdout=subprocess.DEVNULL)
+        with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write("base\n")
+        subprocess.run(["git", "add", "."], cwd=tmp, env=pre, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "commit", "-m", "ATT-9829: baseline"], cwd=tmp, env=pre, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "checkout", "-b", "sprint/test-weekly"], cwd=tmp, env=pre, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def _commit_files(self, tmp, rel_to_content, msg, allow_empty=False):
+        post = self._git_env("1796020000 +0100")
+        for rel, body in rel_to_content.items():
+            abs_p = os.path.join(tmp, rel)
+            os.makedirs(os.path.dirname(abs_p), exist_ok=True)
+            with open(abs_p, "w", encoding="utf-8") as fh:
+                fh.write(body)
+        if rel_to_content:
+            subprocess.run(["git", "add", "."], cwd=tmp, env=post, check=True, stdout=subprocess.DEVNULL)
+        cmd = ["git", "commit", "--allow-empty", "-m", msg] if allow_empty else ["git", "commit", "-m", msg]
+        subprocess.run(cmd, cwd=tmp, env=post, check=True, stdout=subprocess.DEVNULL)
+
+    @tst("TST-PRO-201.1")
+    def test_weekly_chore_exemption_and_fail_closed_spoofed_guards(self):
+        from unittest.mock import patch
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self._init_repo(tmp)
+            for idx, subj in enumerate((
+                "chore(weekly): record 2026-KW52 PO session truthfulness deviation (ATT-10812)",
+                "ATT-10812: chore(weekly): update 2026-KW52 po_sessions truthfulness log",
+                "chore(weekly): ATT-10812 record 2026-KW52 weekly review digest",
+            )):
+                self._commit_files(tmp, {"docs/engineering/reviews/po_deviation_2026-KW52.md": f"# Dev #{idx}\n* ATT-9545\n", "docs/engineering/reviews/po_sessions.jsonl": json.dumps({"seq": idx}) + "\n"}, subj)
+            ok_valid, msgs_valid = vrg.verify_post_cutoff_ticket_evidence_bundles(repo_root=tmp, base_ref="develop", cutoff_ts=1796018800)
+            self.assertTrue(ok_valid, msgs_valid)
+
+            with patch.object(vrg, "_get_commit_changed_files_checked", return_value=None):
+                ok_err, msgs_err = vrg.verify_post_cutoff_ticket_evidence_bundles(repo_root=tmp, base_ref="develop", cutoff_ts=1796018800)
+            self.assertFalse(ok_err)
+            self.assertTrue(any("ATT-10812" in m and "manifest missing" in m for m in msgs_err), msgs_err)
+
+            spoof_cases = [
+                ({"app/src/main/Sneaky.kt": "class Sneaky\n"}, "chore(weekly): sneak app code (ATT-10812)", "ATT-10812", False),
+                ({"tools/sneaky.py": "x = 1\n"}, "chore(weekly): ATT-9961 sneak tool edit", "ATT-9961", False),
+                ({"device_testing/sneaky.py": "x = 1\n"}, "chore(weekly): ATT-9962 sneak device tool", "ATT-9962", False),
+                ({"app/build.gradle": "versionCode = 999\n"}, "chore(weekly): ATT-9963 sneak gradle", "ATT-9963", False),
+                ({".agents/rules/aspice_governance.md": "hijack\n"}, "chore(weekly): ATT-9964 sneak rule", "ATT-9964", False),
+                ({"README.md": "non-allowlisted\n"}, "chore(weekly): ATT-9965 sneak readme", "ATT-9965", False),
+                ({}, "chore(weekly): empty commit (ATT-10812)", "ATT-10812", True),
+                ({"app/src/main/Keyless.kt": "class Keyless\n"}, "chore(weekly): sneak code without key", "failed non-code chore path guard", False),
+            ]
+            for files_map, subj, expected_tok, is_empty in spoof_cases:
+                with tempfile.TemporaryDirectory() as sub_tmp:
+                    self._init_repo(sub_tmp)
+                    self._commit_files(sub_tmp, {"docs/engineering/reviews/po_deviation_2026-KW52.md": "# dev\n"}, "chore(weekly): record deviation (ATT-10812)")
+                    if expected_tok == "ATT-9961":
+                        subprocess.run(["git", "checkout", "-b", "feature/ATT-9961"], cwd=sub_tmp, env=self._git_env(), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    self._commit_files(sub_tmp, files_map, subj, allow_empty=is_empty)
+                    ok_s, msgs_s = vrg.verify_post_cutoff_ticket_evidence_bundles(repo_root=sub_tmp, base_ref="develop", cutoff_ts=1796018800)
+                    self.assertFalse(ok_s, f"Expected fail-closed for {subj}, got {msgs_s}")
+                    self.assertTrue(any(expected_tok in m for m in msgs_s), f"{expected_tok} missing in {msgs_s}")
+
+            self._commit_files(tmp, {"docs/engineering/reviews/note.md": "prod\n"}, "ATT-9966: handle chore(weekly) exemption")
+            ok_prod, msgs_prod = vrg.verify_post_cutoff_ticket_evidence_bundles(repo_root=tmp, base_ref="develop", cutoff_ts=1796018800)
+            self.assertFalse(ok_prod)
+            self.assertTrue(any("ATT-9966" in m and "manifest missing" in m for m in msgs_prod), msgs_prod)
+
+    @tst("TST-PRO-201.2")
+    def test_offline_rolling_retro_discovery_zero_product_pollution_and_fail_closed(self):
+        from unittest.mock import patch
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self._init_repo(tmp)
+            self._commit_files(
+                tmp,
+                {
+                    "docs/engineering/reviews/po_deviation_2026-KW52.md": "# Open Deviation (2026-KW52)\n* Zero synthetic approval — `ATT-9545`\n* Rolling Weekly Retro: Wochen Review & Retro - 2026-KW52 (`ATT-10815`)\n",
+                    "docs/engineering/reviews/po_deviation_ATT-9882.md": "# Rule 1.3 Deviation: ATT-9882\n* Remediation: ATT-10795\n",
+                },
+                "chore(weekly): record 2026-KW52 PO session truthfulness deviation (ATT-10812)",
+            )
+            self._commit_files(tmp, {"docs/engineering/reviews/po_sessions.jsonl": "{}\n"}, "ATT-10813: chore(weekly): sync weekly session log")
+            self._commit_files(tmp, {"docs/engineering/reviews/po_digest_2026-KW52.md": "# digest\n"}, "chore(weekly): ATT-10814 generate weekly digest")
+            self._commit_files(tmp, {"docs/engineering/reviews/po_sessions.jsonl": "{\"n\":2}\n"}, "chore(weekly): record ATT-10998 note (ATT-10812)")
+            self._commit_files(tmp, {"docs/engineering/reviews/po_sessions.jsonl": "{\"n\":3}\n"}, "chore(weekly): ATT-10997 tier classification")
+            self._commit_files(tmp, {"app/src/main/Evil.kt": "class Evil\n"}, "chore(weekly): sneak code (ATT-9963)")
+            self._commit_files(tmp, {}, "chore(weekly): empty commit (ATT-9964)", allow_empty=True)
+
+            keys = vrg._collect_retro_ceremony_ticket_keys(repo_root=tmp)
+            for expected in ("ATT-10812", "ATT-10813", "ATT-10814", "ATT-10815"):
+                self.assertIn(expected, keys, keys)
+            for excluded in ("ATT-9545", "ATT-9882", "ATT-10795", "ATT-10998", "ATT-10997", "ATT-9963", "ATT-9964"):
+                self.assertNotIn(excluded, keys, f"{excluded} polluted ceremony_keys: {keys}")
+
+            with patch.object(vrg, "_get_commit_changed_files_checked", return_value=None):
+                keys_err = vrg._collect_retro_ceremony_ticket_keys(repo_root=tmp)
+            self.assertIn("ATT-10815", keys_err)
+            for blocked in ("ATT-10812", "ATT-10813", "ATT-10814"):
+                self.assertNotIn(blocked, keys_err, keys_err)
+
+
 if __name__ == "__main__":
     unittest.main()

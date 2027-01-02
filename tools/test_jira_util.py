@@ -7198,5 +7198,78 @@ class TestATT11007HandoffCacheAndWeekBackfill(unittest.TestCase):
             self.assertEqual([t["total_bugs"] for t in row_603["problem_trends"]["bug_trend_history"] if t["sprint_id"] == 602], [1])
 
 
+class TestATT11011WeeklyReleaseDossierRefresh(unittest.TestCase):
+    """ATT-11011 / TST-PRO-200.3: ensure_weekly_release_dossier_refresh_ticket creates/deduplicates refresh tickets strictly for stale unreleased dossiers."""
+
+    @staticmethod
+    def _git(cwd, *args):
+        return subprocess.check_output(["git", *args], cwd=cwd, text=True, stderr=subprocess.STDOUT).strip()
+
+    @tst("TST-PRO-200.3")
+    def test_weekly_release_dossier_refresh_fresh_shipped_stale_and_dedup(self):
+        import datetime as _dt
+        utc = _dt.timezone.utc
+        now = _dt.datetime(2027, 1, 10, 12, 0, tzinfo=utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            self._git(tmp, "init", "-b", "develop")
+            self._git(tmp, "config", "user.email", "ci@example.com")
+            self._git(tmp, "config", "user.name", "CI")
+            with open(os.path.join(tmp, "a.txt"), "w", encoding="utf-8") as fh:
+                fh.write("1\n")
+            self._git(tmp, "add", ".")
+            self._git(tmp, "commit", "-m", "ATT-11011: init")
+            c1 = self._git(tmp, "rev-parse", "HEAD")
+
+            # Shipped V5.0.0 (>20d old) -> skipped, 0 Jira API calls
+            d50 = os.path.join(tmp, "docs", "releases", "V5.0.0")
+            os.makedirs(d50, exist_ok=True)
+            with open(os.path.join(d50, "system_integration_results.json"), "w", encoding="utf-8") as fh:
+                json.dump({"timestamp_utc": "2026-12-15T10:00:00Z", "git_commit": c1}, fh)
+            with open(os.path.join(d50, "verification_summary.md"), "w", encoding="utf-8") as fh:
+                fh.write(f"**Baseline Commit**: `{c1}`\n**Generation Timestamp**: `2026-12-15 10:00:00 UTC`\n")
+            self._git(tmp, "tag", "-a", "V5.0.0", "-m", "V5.0.0")
+
+            with patch.object(jira_util, "paged_jql_search") as m_search, patch.object(jira_util, "create_issue") as m_create:
+                self.assertIsNone(jira_util.ensure_weekly_release_dossier_refresh_ticket(role="coordinator", repo_root=tmp, now=now))
+                m_search.assert_not_called()
+                m_create.assert_not_called()
+
+            # Add fresh unreleased V5.1.0 -> still 0 Jira calls
+            d51 = os.path.join(tmp, "docs", "releases", "V5.1.0")
+            os.makedirs(d51, exist_ok=True)
+            with open(os.path.join(d51, "system_integration_results.json"), "w", encoding="utf-8") as fh:
+                json.dump({"timestamp_utc": "2027-01-09T10:00:00Z", "git_commit": c1}, fh)
+            with open(os.path.join(d51, "verification_summary.md"), "w", encoding="utf-8") as fh:
+                fh.write(f"**Baseline Commit**: `{c1}`\n**Generation Timestamp**: `2027-01-09 10:00:00 UTC`\n")
+            with patch.object(jira_util, "paged_jql_search") as m_search, patch.object(jira_util, "create_issue") as m_create:
+                self.assertIsNone(jira_util.ensure_weekly_release_dossier_refresh_ticket(role="coordinator", repo_root=tmp, now=now))
+                m_create.assert_not_called()
+
+            # Make V5.1.0 stale (>7d) -> creates 1 Verbesserung under ATT-232 with label release-dossier-refresh
+            with open(os.path.join(d51, "system_integration_results.json"), "w", encoding="utf-8") as fh:
+                json.dump({"timestamp_utc": "2026-12-25T10:00:00Z", "git_commit": c1}, fh)
+            with patch.object(jira_util, "get_config", return_value={"JIRA_URL": "https://example.test"}), \
+                 patch.object(jira_util, "paged_jql_search", return_value=[]), \
+                 patch.object(jira_util, "create_issue", return_value="ATT-19901") as m_create:
+                key = jira_util.ensure_weekly_release_dossier_refresh_ticket(role="coordinator", repo_root=tmp, now=now)
+                self.assertEqual(key, "ATT-19901")
+                m_create.assert_called_once()
+                kw = m_create.call_args.kwargs
+                self.assertEqual(kw["parent_key"], "ATT-232")
+                self.assertEqual(kw["tier"], "tier-b")
+                self.assertIn("release-dossier-refresh", kw["labels"])
+                self.assertIn("V5.1.0", kw["summary"])
+                self.assertIn("python3 device_testing/run_sys4_apk_integration.py --release-copy docs/releases/V5.1.0/system_integration_results.json", kw["description"])
+                self.assertNotIn("run_sys4_apk_integration.py --tag", kw["description"])
+
+            # Existing open refresh ticket deduplicates without creating a second one
+            existing = [{"key": "ATT-19901", "fields": {"summary": "Refresh stale release dossier: V5.1.0 (2027-KW01)", "status": {"name": "Zu erledigen"}, "labels": ["release-dossier-refresh"]}}]
+            with patch.object(jira_util, "get_config", return_value={"JIRA_URL": "https://example.test"}), \
+                 patch.object(jira_util, "paged_jql_search", return_value=existing), \
+                 patch.object(jira_util, "create_issue") as m_create:
+                self.assertEqual(jira_util.ensure_weekly_release_dossier_refresh_ticket(role="coordinator", repo_root=tmp, now=now), "ATT-19901")
+                m_create.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

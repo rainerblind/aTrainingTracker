@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.151  
+**Version**: 1.0.153  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 78
+**Total Tests**: 79
 
 ---
 
@@ -1652,6 +1652,24 @@
 
 ---
 
+### TST-FIL-104: **Authoritative-Only Mid-Workout KnownLocation Recalibration, Live Local DEM Wiring & Extended 3-State Basement Grace Verification Suite (`ATT-11024`)** [Verified]
+- **Target Release**: `V5.0.1` | **Jira**: `ATT-11024` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-104` (`REQ-FIL-104.1`–`REQ-FIL-104.4`)
+- **Component**: `KnownLocationCalibrationPolicy.kt`, `AttFusedVerticalController.kt`, `AttFusedDemResolver.kt`, `AttFusedDevice.kt`, `DeviceManager.java`, `BANALService.java`, `BANALServiceRepository.kt`, `StoppingWorkoutStateCoordinator.kt`, `TrackingTabsViewModel.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Test Methods (`@Tst("TST-FIL-104.*")`)**:
+  - `KnownLocationCalibrationPolicyTest#testMidWorkoutNonAuthoritativeBlocked_vsLockedManualAndUncalibratedAllowed_tstFil104_1`
+  - `AttFusedDemResolverTest#getLatestElevationNear_enforces50mRadiusAndClearsOnResetShutDown_tstFil104_2`
+  - `BANALServiceRepositoryTest#testCurrentDemAltitude_pollsBinderForCurrentLocationAndClearsOnNullOrDisconnect_tstFil104_2`
+  - `TrackingTabsViewModelLocationTest#testUnlockedMidWorkoutSuppressedAndLiveDemMismatchBlocksUncalibrated_tstFil104_2`
+  - `AttFusedDeviceTest#testBasementColdStartUnanchoredGrace_suppressesIsa90sAnchorsCleanlyAt20sAndPreservesTwoState_tstFil104_3`
+- **Test Description**:
+  1. *Authoritative-Only Mid-Workout Calibration Policy (`TST-FIL-104.1` — `KnownLocationCalibrationPolicyTest`)*: Verify all 4 `2026-12-29_121601` unlocked `INTERNET_DEM` mid-run sites (incl. `> 15 m` DEM mismatch) and `AUTO_LEARNED`/`LEGACY_RAW`/`null` sites (incl. `currentCalibratedAltitudeMeters == null`) deterministically return `NON_AUTHORITATIVE_MID_WORKOUT` when `isActiveWorkout && isAlreadyCalibrated`, while locked/`MANUAL_USER` mid-workout recalibrations within weather-drift envelope and uncalibrated/`READY` unlocked sites agreeing with DEM remain permitted.
+  2. *Live Lock-Free Local DEM Plumbing & ViewModel Wiring (`TST-FIL-104.2` — `AttFusedDemResolverTest`, `BANALServiceRepositoryTest`, `TrackingTabsViewModelLocationTest`)*: Verify atomic `@Volatile` `AttFusedDemResolver.getLatestElevationNear(lat, lon)` returns finite DEM within `<= 50 m` and `null` beyond `50 m`, on non-finite coordinates, or after `reset()`/`shutDown()`; verify `BANALServiceRepository.currentDemAltitude` polls `binder.getCurrentDemAltitude(lat, lon)` and clears on `null` location or disconnect; verify `TrackingTabsViewModel` blocks uncalibrated unlocked sites on `> 15 m` live DEM disagreement, calibrates once DEM agrees, and suppresses unlocked mid-workout passes while preserving standby geofence naming.
+  3. *Basement Cold-Start 90 s Suppression, Immediate Anchor & 2-State Parity (`TST-FIL-104.3` — `AttFusedDeviceTest`)*: Verify `2026-12-29_121601` profile (`970.79 hPa` / `361.04 m` raw ISA) emits `null` for `t=0..19 s` (`0.0 m` ascent/descent), publishes `435.0 m` immediately on `t=20 s` `calibrateAltimeter(435.0)` with `0.0 m` phantom ascent/descent, stays deferred at `t=89 s` and falls back at `t=90 s` (`UNANCHORED_PUBLICATION_GRACE_MS`), preserves `STARTUP_REFERENCE_GRACE_MS = 5_000L` GPS-vs-DEM deferral (`directGpsReferenceObeysPreStartRecordingGuardAndStartupDemGrace`), and preserves immediate `t=0 s` publication in 2-State barometer-only mode.
+  4. *Replay Parity & Governance/Architecture Contracts (`TST-FIL-104.4` — `OfflineTelemetryReplayHarnessTest`, `ErtsDemReferenceResolverTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`)*: Verify `90_000L` replay parity, ERTS KnownLocation non-regression, `BANALServiceRepository <= 950` LoC, `BANALService <= 1,500` LoC, `ADR-008` pure-Kotlin domain compliance, SWE.3 `fusion_ekf.md` & `banal_service.md` parity, `:app:detekt`, and live `emulator-5554` runtime smoke (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1808,3 +1826,5 @@
 | `1.0.149` | 2027-01-01 | Lane 3 Author (`ATT-11025`, `--as agent1`) | `ATT-11025` | Promoted `TST-FIL-086` (`.1`–`.4`) and `TST-FIL-095` (`.1`–`.4`, symmetric with `REQ-FIL-086` & `REQ-FIL-095` `v1.0.127`) to `[Verified]` with `144/144` Tier-1 targeted & contract PASS across `11` suites (`ExtendedRtsOdometrySmootherTest 37/37`, `ErtsPostWorkoutRecomputerTest 41/41`, `FootPodCalibratorTest 8/8`, `FootPodPostWorkoutCalibratorTest 6/6`, `ErtsFootPodOdometryHelperTest 4/4`, `FootPodCalibrationSessionCoordinatorTest 8/8`, `FootPodSpeedFreshnessTrackerTest 4/4`, `WheelSpeedFreshnessTrackerTest 8/8`, `ArchitectureConformanceContractTest 22/22`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), `:app:detekt` `0`, `INSTALL_REQUIRED=false`, and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-11025/`; `N/A - 0 string changes`). |
 | `1.0.150` | 2027-01-01 | Lane 3 Author (`ATT-11049`, `--as agent1`) | `ATT-11049` | Refined `TST-CON-085` (`.1`–`.4`, `[Planned]`, strictly symmetric with `REQ-CON-084` `v1.0.128`, `11` planned `@Tst("TST-CON-085.*")` methods extending existing suites per Lean Testing Pyramid) covering pure signal-driven `1%` detection, single-leg/compliant non-false-positive guards, cumulative `>= 3`-packet self-healing, `V5.0.0` bits `16..17` compatibility, off-Main async DB persistence & generation fence, cache listener sync, conditional explanatory M3 card + toggle hidden on compliant power meters, Light/Dark `de`/`pl` `130%` `Rule 8.5` PNGs, and 9-locale `TranslationParityTest`. |
 | `1.0.151` | 2027-01-01 | Lane 3 Author (`ATT-11049`, `--as agent1`) | `ATT-11049` | Promoted `TST-CON-085` (`.1`–`.4`, symmetric with `REQ-CON-084` `v1.0.129`) to `[Verified]` with `11/11` passing `@Tst("TST-CON-085.*")` methods (`140/140` Tier-1 targeted PASS across 13 suites incl. `BlePowerBalanceDecoderTest 2/2`, `BTLEMeasurementParsingTest 30/30`, `BTSearchForNewDevicesEngineTest 29/29`, `DeviceDataRepositoryPowerBalanceScaleTest 2/2`, `EditDeviceViewModelTest 9/9`, `EditDevicePowerBalanceScaleUiTest 3/3`, `TranslationParityTest 12/12`, `ArchitectureConformanceContractTest 21/21`, `DetailedDesignParityContractTest 3/3`), 5 visually inspected `Rule 8.5` PNGs (`en` light, `de` light 130%, `pl` dark 130%, live `emulator-5554` `Assioma Duo` hidden & `ZW73-59847` card persisting `131077 -> 65541` with `0` crashes), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-11049/`. |
+| `1.0.152` | 2027-01-01 | Lane 1 Author (`ATT-11024`, `--as agent1`) | `ATT-11024` | Added `[Implemented]` `TST-FIL-104` (`.1`–`.4`, symmetric with `REQ-FIL-104` `v1.0.130`, `5` pure-JVM `@Tst("TST-FIL-104.*")` methods extending canonical suites per `Rule 8.10.4`) covering authoritative-only mid-workout KnownLocation calibration, lock-free spatial DEM plumbing + ViewModel `UNLOCKED_DEM_MISMATCH`, and `90 s` basement cold-start ISA suppression + 2-State parity (`N/A - 0 string changes`). |
+| `1.0.153` | 2027-01-02 | Lane 1 Author (`ATT-11024`, `--as agent1`) | `ATT-11024` | Promoted `TST-FIL-104` (`.1`–`.4`, `V5.0.1`, symmetric with `REQ-FIL-104` `v1.0.131`) to `[Verified]` with `5/5` passing `@Tst("TST-FIL-104.*")` methods (`193/193` Tier-1 targeted & contract PASS across `11` suites: `KnownLocationCalibrationPolicyTest 8/8`, `AttFusedDemResolverTest 12/12`, `AttFusedDeviceTest 43/43`, `BANALServiceRepositoryTest 9/9`, `TrackingTabsViewModelLocationTest 17/17`, `TrackingTabsViewModelTest 20/20`, `OfflineTelemetryReplayHarnessTest 50/50`, `ErtsDemReferenceResolverTest 2/2`, `ArchitectureConformanceContractTest 26/26`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), `:app:detekt` `0`, live `emulator-5554` smoke (`APP_PID=4164`, `CRASH_LOG=NONE`, visually inspected `docs/engineering/walkthroughs/img/ATT-11024_emulator_smoke.png`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-11024/`; `N/A - 0 string changes`). |

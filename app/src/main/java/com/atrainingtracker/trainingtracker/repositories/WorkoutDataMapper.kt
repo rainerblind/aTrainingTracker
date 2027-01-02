@@ -19,25 +19,19 @@
 package com.atrainingtracker.trainingtracker.repositories
 
 import android.content.Context
-import android.util.Log
-import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorSubCategory
 import com.atrainingtracker.banalservice.sensor.SensorType
-import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
-import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
-import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummaryRowDto
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
-import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.ResolvedTrainingLoad
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
@@ -47,28 +41,9 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummary
 import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummaryCalculator
 import com.atrainingtracker.trainingtracker.ui.aftermath.RunningDynamicsSummary
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
-import com.atrainingtracker.trainingtracker.ui.aftermath.formatExtremaSensorValue
-import com.atrainingtracker.trainingtracker.ui.aftermath.resolveExtremaUnitLabel
 import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
-import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
-import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
-import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
-import com.google.maps.android.PolyUtil
-import java.text.DateFormat
-import java.text.ParseException
-import java.text.SimpleDateFormat
-import java.time.Instant
 import java.time.LocalDateTime
-import java.time.ZoneId
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
-
-private const val TAG_MAPPER = "WorkoutDataMapper"
-private const val MILLIS_PER_SECOND = 1000L
-private const val MIN_SPEED_FOR_PACE = 0.001
-private const val ALTITUDE_RECONCILE_TOLERANCE_M = 15.0
 
 /**
  * Maps pure database [WorkoutSummaryRowDto] rows and batch-loaded metadata into UI-layer
@@ -121,7 +96,7 @@ class WorkoutDataMapper(
 
     /** Converts a pure database [WorkoutSummaryRowDto] into an enriched [RawCursorSnapshot]. */
     fun readRowSnapshot(row: WorkoutSummaryRowDto): RawCursorSnapshot {
-        val dateTimeResult = formatDateTime(row.timeStartString)
+        val dateTimeResult = formatWorkoutStartDateTime(context, row.timeStartString)
         return RawCursorSnapshot(
             workoutId = row.workoutId,
             sportId = row.sportId,
@@ -178,24 +153,11 @@ class WorkoutDataMapper(
         rawMinWPrimeBalKj: Double?,
         effectiveWPrimeKj: Double = SettingsDataStoreJavaHelper.getEffectiveWPrimeKj(context).toDouble(),
         hasPowerData: Boolean = false
-    ): Triple<Double?, Double?, Boolean> {
-        val validMinKj = if (hasPowerData) {
-            rawMinWPrimeBalKj?.takeIf { !it.isNaN() && !it.isInfinite() && it >= 0.0 && it < Double.MAX_VALUE }
-        } else {
-            null
-        }
-        if (validMinKj == null) return Triple(null, null, false)
-        val pct = if (effectiveWPrimeKj > 0.0) {
-            PowerPhysiologyCalculator.calculateWPrimeBalancePct(
-                wPrimeBal = validMinKj,
-                wPrimeTotal = effectiveWPrimeKj
-            )
-        } else {
-            null
-        }
-        val isEmptyTank = pct != null && pct < PowerPhysiologyCalculator.EMPTY_TANK_WARNING_THRESHOLD_PCT
-        return Triple(validMinKj, pct, isEmptyTank)
-    }
+    ): Triple<Double?, Double?, Boolean> = computeWPrimeBalSummary(
+        rawMinWPrimeBalKj = rawMinWPrimeBalKj,
+        effectiveWPrimeKj = effectiveWPrimeKj,
+        hasPowerData = hasPowerData
+    )
 
     /** Resolved Efficiency Factor and Aerobic Decoupling summary (`REQ-UI-400.3`). */
     internal data class AerobicEfficiencySummary(
@@ -448,7 +410,7 @@ class WorkoutDataMapper(
             maxPowerToWeight = physio.powerSummary.maxPowerToWeight,
             variabilityIndex = physio.powerSummary.variabilityIndex,
             cardioPowerDynamics = resolveCardioPowerDynamics(snapshot.workoutId, batch),
-            radarTrafficSummary = resolveSnapshotRadarSummary(snapshot, lookup),
+            radarTrafficSummary = computeSnapshotRadarSummary(snapshot, lookup),
             runningDynamicsSummary = RunningDynamicsSummary.fromExtrema(
                 bSportType = bSportType,
                 getExtrema = lookup::value
@@ -527,22 +489,6 @@ class WorkoutDataMapper(
             ?: workoutSummariesDatabaseManager.getCardioPowerDynamics(workoutId)
     }
 
-    private fun resolveSnapshotRadarSummary(
-        snapshot: RawCursorSnapshot,
-        lookup: ExtremaLookup
-    ): RadarTrafficSummary? = resolveRadarTrafficSummary(
-        totalVehiclesVal = lookup.value(SensorType.RADAR_VEHICLE_COUNT, ExtremaType.MAX)
-            ?: lookup.value(SensorType.RADAR_VEHICLE_COUNT, ExtremaType.END),
-        maxApproachSpeedVal = lookup.value(SensorType.RADAR_APPROACH_SPEED_mps, ExtremaType.MAX),
-        maxVehicleSpeedVal = null,
-        highThreatPassVal = null,
-        totalDistanceM = snapshot.totalDistance,
-        activeTimeSec = snapshot.activeTimeSec,
-        riderMaxSpeedMps = lookup.value(SensorType.SPEED_mps, ExtremaType.MAX),
-        minPassingDistanceVal = lookup.value(SensorType.RADAR_PASSING_DISTANCE_m, ExtremaType.MIN),
-        heavyVehicleCountVal = lookup.value(SensorType.RADAR_LARGE_VEHICLE_COUNT, ExtremaType.MAX)
-    )
-
     private fun resolveSpatialSummary(
         snapshot: RawCursorSnapshot,
         lookup: ExtremaLookup,
@@ -603,7 +549,7 @@ class WorkoutDataMapper(
             snapshot.startTimeS,
             athleteMetric
         )
-        val powerSummary = resolvePowerSummaryFromLookup(
+        val powerSummary = computePowerSummaryFromLookup(
             snapshot,
             lookup,
             avgPower,
@@ -629,156 +575,12 @@ class WorkoutDataMapper(
         )
     }
 
-    private fun resolvePowerSummaryFromLookup(
-        snapshot: RawCursorSnapshot,
-        lookup: ExtremaLookup,
-        avgPower: Double?,
-        maxPower: Double?,
-        effectiveFtpWatts: Double,
-        effectiveWeightKg: Double
-    ): PowerTrainingSummary = resolvePowerTrainingSummary(
-        npEnd = lookup.value(SensorType.NORMALIZED_POWER, ExtremaType.END),
-        npAvg = lookup.value(SensorType.NORMALIZED_POWER, ExtremaType.AVG),
-        ifEnd = lookup.value(SensorType.INTENSITY_FACTOR, ExtremaType.END),
-        ifAvg = lookup.value(SensorType.INTENSITY_FACTOR, ExtremaType.AVG),
-        tssEnd = lookup.value(SensorType.TSS, ExtremaType.END),
-        tssAvg = lookup.value(SensorType.TSS, ExtremaType.AVG),
-        tssMax = lookup.value(SensorType.TSS, ExtremaType.MAX),
-        workEnd = lookup.value(SensorType.WORK_KJ, ExtremaType.END),
-        workAvg = lookup.value(SensorType.WORK_KJ, ExtremaType.AVG),
-        workMax = lookup.value(SensorType.WORK_KJ, ExtremaType.MAX),
-        ptwAvg = lookup.value(SensorType.POWER_TO_WEIGHT, ExtremaType.AVG),
-        ptwMax = lookup.value(SensorType.POWER_TO_WEIGHT, ExtremaType.MAX),
-        avgPowerWatts = avgPower,
-        maxPowerWatts = maxPower,
-        activeTimeSec = snapshot.activeTimeSec,
-        startTimeS = snapshot.startTimeS,
-        effectiveFtpWatts = effectiveFtpWatts,
-        effectiveWeightKg = effectiveWeightKg
-    )
-
     private fun buildExtremaRows(bSportType: BSportType, lookup: ExtremaLookup): List<ExtremaDataRow> =
-        sensorsToCheck.flatMap { sensorType ->
-            val rows = mutableListOf<ExtremaDataRow>()
-            val rawMinVal = lookup.value(sensorType, ExtremaType.MIN)
-            val rawMinPos = lookup.pos(sensorType, ExtremaType.MIN)
-            val avgVal = lookup.value(sensorType, ExtremaType.AVG)
-            val rawMaxVal = lookup.value(sensorType, ExtremaType.MAX)
-            val rawMaxPos = lookup.pos(sensorType, ExtremaType.MAX)
-
-            createExtremaRow(sensorType, rawMinVal, rawMinPos, avgVal, rawMaxVal, rawMaxPos)?.let(rows::add)
-            if (bSportType == BSportType.RUN && sensorType == SensorType.SPEED_mps) {
-                createDerivedPaceRow(rawMinVal, rawMinPos, avgVal, rawMaxVal, rawMaxPos)?.let(rows::add)
-            }
-            rows
-        }
-
-    private fun createExtremaRow(
-        sensorType: SensorType,
-        rawMinVal: Double?,
-        minPos: LatLng?,
-        avgVal: Double?,
-        rawMaxVal: Double?,
-        maxPos: LatLng?
-    ): ExtremaDataRow? {
-        val min = rawMinVal?.let { formatExtremaSensorValue(sensorType, it) }
-        val avg = avgVal?.let { formatExtremaSensorValue(sensorType, it) }
-        val max = rawMaxVal?.let { formatExtremaSensorValue(sensorType, it) }
-
-        val isRunningDynamics = sensorType.subCategory == SensorSubCategory.RUNNING_DYNAMICS
-        val isPedalBalance = sensorType == SensorType.PEDAL_POWER_BALANCE
-        val isPositiveOnly = isPositiveOnlySensor(sensorType, isRunningDynamics)
-        val isMinRelevant = computeIsMinRelevant(isPedalBalance, isPositiveOnly, rawMinVal, min)
-        @Suppress("DEPRECATION")
-        val sensorLabel = context.getString(
-            if (isPedalBalance) R.string.pedal_power_balance_extrema_label else sensorType.shortNameId
-        )
-
-        val data = ExtremaDataRow(
-            sensorLabel = sensorLabel,
-            unitLabel = resolveExtremaUnitLabel(context, sensorType),
-            minValue = min,
-            minLatLng = minPos,
-            avgValue = avg,
-            maxValue = max,
-            maxLatLng = maxPos,
-            iconResId = resolveExtremaIconRes(sensorType, isRunningDynamics),
-            isMinRelevant = isMinRelevant,
-            boldMin = sensorType == SensorType.ALTITUDE || sensorType == SensorType.TEMPERATURE,
-            boldAvg = sensorType == SensorType.HR || isPositiveOnly || isPedalBalance,
-            boldMax = isBoldMaxSensor(sensorType),
-            sensorType = sensorType
-        )
-        return if (data.hasAnyData()) data else null
-    }
-
-    private fun createDerivedPaceRow(
-        speedMin: Double?,
-        minPos: LatLng?,
-        speedAvg: Double?,
-        speedMax: Double?,
-        maxPos: LatLng?
-    ): ExtremaDataRow? {
-        val paceType = SensorType.PACE_spm
-        val paceAtMaxSpeed = speedMax?.takeIf { it > MIN_SPEED_FOR_PACE }?.let { paceType.myFormatter.format(1.0 / it) }
-        val paceAtAvgSpeed = speedAvg?.takeIf { it > MIN_SPEED_FOR_PACE }?.let { paceType.myFormatter.format(1.0 / it) }
-        val paceAtMinSpeed = speedMin?.takeIf { it > MIN_SPEED_FOR_PACE }?.let { paceType.myFormatter.format(1.0 / it) }
-        val isMinRelevant = speedMax != null && speedMax.isFinite() &&
-            speedMax > MIN_SPEED_FOR_PACE && paceAtMaxSpeed != null && paceAtMaxSpeed != "~~"
-
-        @Suppress("DEPRECATION")
-        val data = ExtremaDataRow(
-            sensorLabel = context.getString(paceType.shortNameId),
-            unitLabel = context.getString(MyHelper.getUnitsId(paceType)),
-            minValue = paceAtMaxSpeed,
-            minLatLng = maxPos,
-            avgValue = paceAtAvgSpeed,
-            maxValue = paceAtMinSpeed,
-            maxLatLng = minPos,
-            iconResId = R.drawable.ic_speed,
-            isMinRelevant = isMinRelevant,
-            boldMin = false,
-            boldAvg = true,
-            boldMax = false,
-            sensorType = paceType
-        )
-        return if (data.hasAnyData()) data else null
-    }
-
-    private fun formatDateTime(startTimeString: String?): DateTimeResult {
-        val dbFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        return try {
-            val raw = startTimeString ?: throw ParseException("Date string is null", 0)
-            val startTimeDate: Date = dbFormat.parse(raw) ?: throw ParseException("Parsed date is null", 0)
-            val localeDateFormat = DateFormat.getDateInstance(DateFormat.DEFAULT)
-            val localeTimeFormat = DateFormat.getTimeInstance(DateFormat.SHORT)
-            val localDateTime = startTimeDate.toInstant()
-                .atZone(ZoneId.systemDefault())
-                .toLocalDateTime()
-
-            DateTimeResult(
-                date = localeDateFormat.format(startTimeDate),
-                time = localeTimeFormat.format(startTimeDate),
-                timestampS = startTimeDate.time / MILLIS_PER_SECOND,
-                localDateTime = localDateTime
-            )
-        } catch (e: ParseException) {
-            Log.e("WorkoutHeaderProvider", "Failed to parse date string: $startTimeString", e)
-            DateTimeResult(
-                date = context.getString(R.string.invalid_date),
-                time = "",
-                timestampS = 0L,
-                localDateTime = LocalDateTime.ofInstant(Instant.EPOCH, ZoneId.systemDefault())
-            )
-        }
-    }
+        buildWorkoutExtremaRows(context, sensorsToCheck, bSportType, lookup)
 
     /**
      * Resolves the authoritative maximum line distance (Apex) coordinate and value (`REQ-MAP-020`, `REQ-DAT-039.4`).
      */
-    @Suppress("TooGenericExceptionCaught")
     internal fun resolveAuthoritativeApex(
         workoutId: Long,
         startLatLng: LatLng?,
@@ -786,126 +588,41 @@ class WorkoutDataMapper(
         recordedMaxDisp: Double?,
         recordedApex: LatLng?,
         endLatLng: LatLng? = null
-    ): Pair<Double?, LatLng?> {
-        if (startLatLng == null || mapPolyline.isEmpty()) return recordedMaxDisp to recordedApex
-        return try {
-            computeAndHealApex(workoutId, startLatLng, mapPolyline, recordedMaxDisp, recordedApex, endLatLng)
-        } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            Log.w(TAG_MAPPER, "Failed to derive authoritative apex for workout $workoutId", e)
-            recordedMaxDisp to recordedApex
-        }
-    }
-
-    private fun computeAndHealApex(
-        workoutId: Long,
-        startLatLng: LatLng,
-        mapPolyline: String,
-        recordedMaxDisp: Double?,
-        recordedApex: LatLng?,
-        endLatLng: LatLng?
-    ): Pair<Double?, LatLng?> {
-        val points = PolyUtil.decode(mapPolyline)
-        if (points.isEmpty()) return recordedMaxDisp to recordedApex
-        val clusterEngine = WorkoutClusterEngine.getInstance(context)
-        val calculatedApex = clusterEngine.findApexFromPoints(startLatLng, points, endLatLng)
-        val calculatedMax = WorkoutClusterEngine.distanceBetween(startLatLng, calculatedApex).toDouble()
-        return if (shouldHealApex(startLatLng, recordedMaxDisp, recordedApex, calculatedMax, calculatedApex)) {
-            workoutSummariesDatabaseManager.updateExtremaValue(
-                workoutId,
-                SensorType.LINE_DISTANCE_m,
-                ExtremaType.MAX,
-                calculatedMax,
-                calculatedApex
-            )
-            calculatedMax to calculatedApex
-        } else {
-            recordedMaxDisp to recordedApex
-        }
-    }
+    ): Pair<Double?, LatLng?> = resolveAuthoritativeWorkoutApex(
+        context = context,
+        workoutSummariesDatabaseManager = workoutSummariesDatabaseManager,
+        request = ApexReconcileRequest(
+            workoutId = workoutId,
+            startLatLng = startLatLng,
+            mapPolyline = mapPolyline,
+            recordedMaxDisp = recordedMaxDisp,
+            recordedApex = recordedApex,
+            endLatLng = endLatLng
+        )
+    )
 
     /**
      * Reconciles recorded altitude extrema against the authoritative decoded altitude stream
      * (`ATT-508`, `REQ-DAT-009`).
      */
-    @Suppress("TooGenericExceptionCaught")
     fun reconcileAltitudeExtrema(
         workoutId: Long,
         encodedAltitudes: String,
         recordedMin: Double?,
         recordedMax: Double?
-    ): Pair<Double?, Double?> {
-        if (encodedAltitudes.isEmpty()) return recordedMin to recordedMax
-        return try {
-            val streamPoints = NumericalEncodingUtils.decodeDoubles(encodedAltitudes)
-            val streamMin = streamPoints.minOrNull()
-            val streamMax = streamPoints.maxOrNull()
-            if (streamMin == null || streamMax == null) {
-                recordedMin to recordedMax
-            } else {
-                applyAltitudeReconciliation(workoutId, streamPoints, streamMin, streamMax, recordedMin, recordedMax)
-            }
-        } catch (e: Exception) {
-            e.rethrowIfCancellation()
-            Log.w(TAG_MAPPER, "Failed to reconcile altitude extrema for workout $workoutId", e)
-            recordedMin to recordedMax
-        }
-    }
+    ): Pair<Double?, Double?> = reconcileWorkoutAltitudeExtrema(
+        workoutSummariesDatabaseManager = workoutSummariesDatabaseManager,
+        workoutId = workoutId,
+        encodedAltitudes = encodedAltitudes,
+        recordedMin = recordedMin,
+        recordedMax = recordedMax
+    )
 
-    private fun applyAltitudeReconciliation(
-        workoutId: Long,
-        streamPoints: List<Double>,
-        streamMin: Double,
-        streamMax: Double,
-        recordedMin: Double?,
-        recordedMax: Double?
-    ): Pair<Double?, Double?> {
-        val effectiveStreamMin = resolveEffectiveStreamMin(streamPoints, streamMin, recordedMin)
-        val minDeviates = recordedMin == null ||
-            recordedMin < effectiveStreamMin - ALTITUDE_RECONCILE_TOLERANCE_M ||
-            recordedMin > effectiveStreamMin
-        val maxDeviates = recordedMax == null ||
-            recordedMax > streamMax + ALTITUDE_RECONCILE_TOLERANCE_M ||
-            recordedMax < streamMax
-        if (!minDeviates && !maxDeviates) return recordedMin to recordedMax
-
-        val authoritativeMin = if (minDeviates) effectiveStreamMin else recordedMin
-        val authoritativeMax = if (maxDeviates) streamMax else recordedMax
-        workoutSummariesDatabaseManager.updateExtremaValue(
-            workoutId,
-            SensorType.ALTITUDE,
-            ExtremaType.MIN,
-            authoritativeMin,
-            null
-        )
-        workoutSummariesDatabaseManager.updateExtremaValue(
-            workoutId,
-            SensorType.ALTITUDE,
-            ExtremaType.MAX,
-            authoritativeMax,
-            null
-        )
-        return authoritativeMin to authoritativeMax
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun resolveLocationName(latLng: LatLng?): String? {
-        if (latLng == null) return null
-        return try {
-            val myLoc = knownLocationsDatabaseManager?.getMyLocation(latLng)
-                ?: knownLocationsRepository?.getMyLocation(latLng)
-                ?: runCatching { KnownLocationsRepository.getInstance(context).getMyLocation(latLng) }.getOrNull()
-            myLoc?.let { WorkoutAutoNamingHelper.getDisplayName(context, it) }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private data class DateTimeResult(
-        val date: String,
-        val time: String,
-        val timestampS: Long,
-        val localDateTime: LocalDateTime
+    private fun resolveLocationName(latLng: LatLng?): String? = resolveWorkoutLocationName(
+        context = context,
+        knownLocationsDatabaseManager = knownLocationsDatabaseManager,
+        knownLocationsRepository = knownLocationsRepository,
+        latLng = latLng
     )
 
     private data class ResolvedSpatialSummary(
@@ -925,12 +642,4 @@ class WorkoutDataMapper(
         val powerSummary: PowerTrainingSummary,
         val trainingLoad: ResolvedTrainingLoad?
     )
-
-    private class ExtremaLookup(val records: List<WorkoutSummariesDatabaseManager.ExtremaRecord>) {
-        fun value(sensor: SensorType, type: ExtremaType): Double? =
-            records.find { it.sensorType == sensor && it.extremaType == type }?.value
-
-        fun pos(sensor: SensorType, type: ExtremaType): LatLng? =
-            records.find { it.sensorType == sensor && it.extremaType == type }?.position
-    }
 }

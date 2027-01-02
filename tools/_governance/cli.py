@@ -41,6 +41,8 @@ def _classify_governance_error(msg):
         return "Post-Hoc Claude Re-Review Queue (ATT-10501)"
     if "sys_verification_record.md" in text or "Q51-05" in text:
         return "SYS.5 Verification Record Jira Sync (ATT-10792)"
+    if "release dossier" in text.lower() or "ATT-11011" in text:
+        return "Release Dossier Freshness (ATT-11011)"
     if "archaeology" in text.lower() or "deliverable text" in text.lower():
         return "Requirement Archaeology (REQ-PRO-022)"
     if "Composable" in text or "island" in text.lower():
@@ -423,6 +425,24 @@ def main(argv=None):
         help="Verify every tier-a [STAGE6-PROVENANCE] independent=false ticket since 2026-11-29 is queued in post_hoc_claude_rereview_queue.md (ATT-10501).",
     )
     parser.add_argument(
+        "--check-release-freshness",
+        nargs="?",
+        const="",
+        default=None,
+        help="Check release dossier freshness (>7d / lagging SHA) under docs/releases/V*/ (optionally pass a specific release tag) (ATT-11011).",
+    )
+    parser.add_argument(
+        "--max-dossier-age-days",
+        type=float,
+        default=7.0,
+        help="Maximum allowed age in days for release dossier artifacts (default: 7.0) (ATT-11011).",
+    )
+    parser.add_argument(
+        "--fail-on-stale-dossier",
+        action="store_true",
+        help="With --check-release-freshness, exit non-zero when any evaluated release dossier is stale (ATT-11011).",
+    )
+    parser.add_argument(
         "--enforce-attributes",
         "--fail-on-missing-attributes",
         dest="enforce_attributes",
@@ -717,6 +737,20 @@ def main(argv=None):
 
     if args.check_rereview_queue:
         ok, diag = gov.verify_post_hoc_rereview_queue_completeness(repo_root=args.repo_root)
+        _record_check(ok, diag)
+
+    if args.check_release_freshness is not None:
+        if not math.isfinite(args.max_dossier_age_days) or args.max_dossier_age_days <= 0:
+            parser.error("--max-dossier-age-days must be a positive finite number.")
+        target_tag = args.check_release_freshness.strip() or None
+        ok, diag = gov.verify_release_dossier_freshness(
+            repo_root=args.repo_root,
+            release_tag=target_tag,
+            target_ref=(args.base_ref if base_ref_explicit else None),
+            max_age_days=args.max_dossier_age_days,
+            fail_on_stale=args.fail_on_stale_dossier,
+            include_released=(target_tag is not None),
+        )
         _record_check(ok, diag)
 
     if args.check_attributes:

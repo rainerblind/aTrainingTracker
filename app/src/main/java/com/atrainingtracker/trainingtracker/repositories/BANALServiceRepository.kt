@@ -171,6 +171,8 @@ class BANALServiceRepository private constructor(context: Context) {
     val currentBearing: StateFlow<Double?> = _currentBearing.asStateFlow()
     private val _currentAltitude = MutableStateFlow<Double?>(null)
     val currentAltitude: StateFlow<Double?> = _currentAltitude.asStateFlow()
+    private val _currentDemAltitude = MutableStateFlow<Double?>(null)
+    val currentDemAltitude: StateFlow<Double?> = _currentDemAltitude.asStateFlow()
     @Suppress("VariableNaming")
     @VisibleForTesting internal val _currentTrack = MutableStateFlow<List<LatLng>>(SnapshotChunkedList.empty())
     val currentTrack: StateFlow<List<LatLng>> = _currentTrack.asStateFlow()
@@ -528,6 +530,7 @@ class BANALServiceRepository private constructor(context: Context) {
                 } else {
                     _isSearchingForNewDevices.value = false
                     _searchingForDevice.value = null
+                    _currentDemAltitude.value = null
                     if (DEBUG) Log.i(TAG, "Binder is null, observation loop is suspended")
                 }
             }
@@ -580,6 +583,9 @@ class BANALServiceRepository private constructor(context: Context) {
 
         _currentSpeed.value = currentSpeed
         _currentAltitude.value = currentAltitude
+        _currentDemAltitude.value = _currentLocation.value?.let { loc ->
+            binder.getCurrentDemAltitude(loc.latitude, loc.longitude)
+        }
         _currentBearing.value = binder.getBestSensorData(SensorType.BEARING)?.value as? Double
         _currentDistance.value = currentDistance
         _isAltimeterCalibrated.value = binder.isAltimeterCalibrated()
@@ -827,15 +833,12 @@ class BANALServiceRepository private constructor(context: Context) {
         refreshActiveSportTypeId(binder, force = true)
     }
 
-    fun setIndoorMode(isIndoor: Boolean) {
-        _serviceBinder.value?.setIndoorMode(isIndoor)
-    }
+    fun setIndoorMode(isIndoor: Boolean) { _serviceBinder.value?.setIndoorMode(isIndoor) }
 
     fun isIndoorMode(): Boolean = _serviceBinder.value?.isIndoorMode() ?: false
 
-    fun updateIndoorModeForSportType(sportTypeId: Long) {
-        _serviceBinder.value?.updateIndoorModeForSportType(sportTypeId)
-    }
+    fun updateIndoorModeForSportType(sportTypeId: Long) =
+        _serviceBinder.value?.updateIndoorModeForSportType(sportTypeId) ?: Unit
 
     fun startSearchingForPairedDevices() = sendPairedDeviceSearchBroadcast(null, manual = true)
 
@@ -871,9 +874,7 @@ class BANALServiceRepository private constructor(context: Context) {
         _serviceBinder.value?.removeRrBeatListener(listener)
     }
 
-    fun checkOrInitializeLocationDevices() {
-        BANALService.checkOrInitializeLocationDevices()
-    }
+    fun checkOrInitializeLocationDevices() = BANALService.checkOrInitializeLocationDevices()
 
     fun resolveHrvDeviceStatus(deviceName: String?): HrvDeviceStatus {
         val provider = HrvDeviceLookup.resolveProvider(BANALService.getDeviceManager(), deviceName)
@@ -899,17 +900,13 @@ class BANALServiceRepository private constructor(context: Context) {
         internal var dispatcherOverrideForTesting: CoroutineDispatcher? = null
 
         @VisibleForTesting
-        fun setDispatcherForTesting(dispatcher: CoroutineDispatcher?) {
-            dispatcherOverrideForTesting = dispatcher
-        }
+        fun setDispatcherForTesting(dispatcher: CoroutineDispatcher?) { dispatcherOverrideForTesting = dispatcher }
 
         @JvmStatic
         internal fun getExistingInstanceOrNull(): BANALServiceRepository? = INSTANCE
 
         @JvmStatic
-        fun onTrackingAbortedIfInitialized() {
-            INSTANCE?.onTrackingAborted()
-        }
+        fun onTrackingAbortedIfInitialized() { INSTANCE?.onTrackingAborted() }
 
         fun getInstance(context: Context): BANALServiceRepository =
             INSTANCE ?: synchronized(this) { INSTANCE ?: BANALServiceRepository(context).also { INSTANCE = it } }

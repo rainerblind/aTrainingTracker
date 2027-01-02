@@ -22,9 +22,13 @@ import android.content.Context
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficExtrema
+import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummary
+import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummaryCalculator
 import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
 import com.google.android.gms.maps.model.LatLng
 
@@ -251,6 +255,76 @@ internal fun computeIsMinRelevant(
     else -> rawMinVal != null && rawMinVal.isFinite() && rawMinVal > 0.0 &&
         formattedMin != null && formattedMin != "~~" && formattedMin != "--"
 }
+
+internal fun computeWPrimeBalSummary(
+    rawMinWPrimeBalKj: Double?,
+    effectiveWPrimeKj: Double,
+    hasPowerData: Boolean
+): Triple<Double?, Double?, Boolean> {
+    val validMinKj = if (hasPowerData) {
+        rawMinWPrimeBalKj?.takeIf { !it.isNaN() && !it.isInfinite() && it >= 0.0 && it < Double.MAX_VALUE }
+    } else {
+        null
+    }
+    if (validMinKj == null) return Triple(null, null, false)
+    val pct = if (effectiveWPrimeKj > 0.0) {
+        PowerPhysiologyCalculator.calculateWPrimeBalancePct(
+            wPrimeBal = validMinKj,
+            wPrimeTotal = effectiveWPrimeKj
+        )
+    } else {
+        null
+    }
+    val isEmptyTank = pct != null && pct < PowerPhysiologyCalculator.EMPTY_TANK_WARNING_THRESHOLD_PCT
+    return Triple(validMinKj, pct, isEmptyTank)
+}
+
+internal fun computePowerSummaryFromLookup(
+    snapshot: WorkoutDataMapper.RawCursorSnapshot,
+    lookup: ExtremaLookup,
+    avgPower: Double?,
+    maxPower: Double?,
+    effectiveFtpWatts: Double,
+    effectiveWeightKg: Double
+): WorkoutDataMapper.PowerTrainingSummary = computePowerTrainingSummary(
+    PowerTrainingInput(
+        npEnd = lookup.value(SensorType.NORMALIZED_POWER, ExtremaType.END),
+        npAvg = lookup.value(SensorType.NORMALIZED_POWER, ExtremaType.AVG),
+        ifEnd = lookup.value(SensorType.INTENSITY_FACTOR, ExtremaType.END),
+        ifAvg = lookup.value(SensorType.INTENSITY_FACTOR, ExtremaType.AVG),
+        tssEnd = lookup.value(SensorType.TSS, ExtremaType.END),
+        tssAvg = lookup.value(SensorType.TSS, ExtremaType.AVG),
+        tssMax = lookup.value(SensorType.TSS, ExtremaType.MAX),
+        workEnd = lookup.value(SensorType.WORK_KJ, ExtremaType.END),
+        workAvg = lookup.value(SensorType.WORK_KJ, ExtremaType.AVG),
+        workMax = lookup.value(SensorType.WORK_KJ, ExtremaType.MAX),
+        ptwAvg = lookup.value(SensorType.POWER_TO_WEIGHT, ExtremaType.AVG),
+        ptwMax = lookup.value(SensorType.POWER_TO_WEIGHT, ExtremaType.MAX),
+        avgPowerWatts = avgPower,
+        maxPowerWatts = maxPower,
+        activeTimeSec = snapshot.activeTimeSec,
+        effectiveFtpWatts = effectiveFtpWatts,
+        effectiveWeightKg = effectiveWeightKg
+    )
+)
+
+internal fun computeSnapshotRadarSummary(
+    snapshot: WorkoutDataMapper.RawCursorSnapshot,
+    lookup: ExtremaLookup
+): RadarTrafficSummary? = RadarTrafficSummaryCalculator.fromExtrema(
+    RadarTrafficExtrema(
+        totalVehiclesVal = lookup.value(SensorType.RADAR_VEHICLE_COUNT, ExtremaType.MAX)
+            ?: lookup.value(SensorType.RADAR_VEHICLE_COUNT, ExtremaType.END),
+        maxApproachSpeedVal = lookup.value(SensorType.RADAR_APPROACH_SPEED_mps, ExtremaType.MAX),
+        maxVehicleSpeedVal = null,
+        highThreatPassVal = null,
+        totalDistanceM = snapshot.totalDistance,
+        activeTimeSec = snapshot.activeTimeSec,
+        riderMaxSpeedMps = lookup.value(SensorType.SPEED_mps, ExtremaType.MAX),
+        minPassingDistanceVal = lookup.value(SensorType.RADAR_PASSING_DISTANCE_m, ExtremaType.MIN),
+        heavyVehicleCountVal = lookup.value(SensorType.RADAR_LARGE_VEHICLE_COUNT, ExtremaType.MAX)
+    )
+)
 
 internal fun resolveExtremaIconRes(sensorType: SensorType, isRunningDynamics: Boolean): Int? = when {
     sensorType == SensorType.HR -> R.drawable.ic_heart_rate

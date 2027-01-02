@@ -20,15 +20,12 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import android.content.Context
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
-import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
-import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
+import com.atrainingtracker.trainingtracker.repositories.createDerivedPaceRow
+import com.atrainingtracker.trainingtracker.repositories.createExtremaRow
 import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
-import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -51,12 +48,6 @@ class WorkoutDataMapperExtremaTest {
 
     private lateinit var originalLocale: Locale
     private val mockContext = mockk<Context>(relaxed = true)
-    private val mockSummariesDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
-    private val mockSportDb = mockk<SportTypeDatabaseManager>(relaxed = true)
-    private val mockEquipmentDb = mockk<EquipmentDbHelper>(relaxed = true)
-    private val mockStravaDb = mockk<StravaUploadDbHelper>(relaxed = true)
-
-    private lateinit var mapper: WorkoutDataMapper
 
     @Before
     fun setUp() {
@@ -64,14 +55,6 @@ class WorkoutDataMapperExtremaTest {
         mockkStatic(TrainingApplication::class)
         every { TrainingApplication.getUnit() } returns MyUnits.METRIC
         every { mockContext.getString(any()) } answers { "label_${firstArg<Int>()}" }
-
-        mapper = WorkoutDataMapper(
-            context = mockContext,
-            workoutSummariesDatabaseManager = mockSummariesDb,
-            sportTypeDatabaseManager = mockSportDb,
-            equipmentDbHelper = mockEquipmentDb,
-            stravaUploadDbHelper = mockStravaDb
-        )
     }
 
     @After
@@ -85,36 +68,28 @@ class WorkoutDataMapperExtremaTest {
         rawMinVal: Double?,
         avgVal: Double? = 50.0,
         rawMaxVal: Double? = 100.0
-    ): ExtremaDataRow? {
-        val method = WorkoutDataMapper::class.java.getDeclaredMethod(
-            "createExtremaRow",
-            SensorType::class.java,
-            java.lang.Double::class.java,
-            LatLng::class.java,
-            java.lang.Double::class.java,
-            java.lang.Double::class.java,
-            LatLng::class.java
-        )
-        method.isAccessible = true
-        return method.invoke(mapper, sensorType, rawMinVal, null, avgVal, rawMaxVal, null) as ExtremaDataRow?
-    }
+    ): ExtremaDataRow? = createExtremaRow(
+        context = mockContext,
+        sensorType = sensorType,
+        rawMinVal = rawMinVal,
+        minPos = null,
+        avgVal = avgVal,
+        rawMaxVal = rawMaxVal,
+        maxPos = null
+    )
 
     private fun invokeCreateDerivedPaceRow(
         speedMin: Double?,
         speedAvg: Double?,
         speedMax: Double?
-    ): ExtremaDataRow? {
-        val method = WorkoutDataMapper::class.java.getDeclaredMethod(
-            "createDerivedPaceRow",
-            java.lang.Double::class.java,
-            LatLng::class.java,
-            java.lang.Double::class.java,
-            java.lang.Double::class.java,
-            LatLng::class.java
-        )
-        method.isAccessible = true
-        return method.invoke(mapper, speedMin, null, speedAvg, speedMax, null) as ExtremaDataRow?
-    }
+    ): ExtremaDataRow? = createDerivedPaceRow(
+        context = mockContext,
+        speedMin = speedMin,
+        minPos = null,
+        speedAvg = speedAvg,
+        speedMax = speedMax,
+        maxPos = null
+    )
 
     @Test
     fun createExtremaRow_evaluatesIsMinRelevantNumericallyAcrossLocalesAndSetsSensorType_TST_DAT_044_5() {

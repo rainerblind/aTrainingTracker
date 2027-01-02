@@ -109,7 +109,7 @@ open class AttFusedDevice @JvmOverloads constructor(
 
     private var mHorizontalSensorsAdded = false
     private var mSportChangedReceiverRegistered = false
-    private var mDemResolver: AttFusedDemResolver? = null
+    @Volatile private var mDemResolver: AttFusedDemResolver? = null
     private val locationPublishLock = Any()
     @VisibleForTesting internal var fallbackLocationCopyFactory: (Location) -> Location = { Location(it) }
     @VisibleForTesting internal var drLocationFactory: (AttFusedHorizontalController.LocationFusionResult) -> Location =
@@ -405,6 +405,11 @@ open class AttFusedDevice @JvmOverloads constructor(
     /** Returns `true` when vertical altitude is calibrated or anchored (`REQ-FIL-072.3`). */
     fun isAltimeterCalibrated(): Boolean =
         isAltitudeFusionEnabled && !mIsShuttingDown && verticalController.isCalibrated()
+
+    /** Lock-free read of cached local DEM elevation near ([latitude], [longitude]) (`REQ-FIL-104.2`). */
+    fun getCurrentDemAltitude(latitude: Double, longitude: Double): Double? =
+        if (!isAltitudeFusionEnabled || mIsShuttingDown || !verticalController.isEffectiveDem) null
+        else mDemResolver?.getLatestElevationNear(latitude, longitude)
 
     @VisibleForTesting internal fun resetAccumulatorsForTest() = onAccumulatorsReset()
     @VisibleForTesting internal fun onTrackingModeChangedForTesting(mode: TrackingMode, timestampMs: Long) {

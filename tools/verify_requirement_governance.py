@@ -317,6 +317,9 @@ from _governance.commit_hygiene import (
     _INTEGRATION_REF_PREFIXES,
     _INTERACTIVE_PO_RE,
     _NON_RETRO_BASELINE_RE,
+    _WEEKLY_CHORE_SUBJECT_RE,
+    _WEEKLY_PO_DEVIATION_FILE_RE,
+    _WEEKLY_RETRO_MARKER_RE,
     _classify_commit_ticket_tier_offline,
     _collect_develop_commits_since_prior_baseline,
     _collect_retro_ceremony_ticket_keys,
@@ -325,9 +328,11 @@ from _governance.commit_hygiene import (
     _extract_ceremony_subject_ticket_keys,
     _extract_commit_ticket_keys,
     _get_commit_changed_files,
+    _get_commit_changed_files_checked,
     _has_valid_interactive_po_trailer,
     _has_vendor_qualified_reviewed_by,
     _is_gated_code_or_test_path,
+    _is_non_code_weekly_chore_files,
     _is_png_cap_governed_path,
     _is_product_src_path,
     _is_retro_allowlisted_path,
@@ -454,15 +459,18 @@ from _governance.shard_maintenance import (
 )
 from _governance.tripwires_and_sys import (
     ALLOWLIST_COMPOSABLES,
+    DEFAULT_RELEASE_DOSSIER_MAX_AGE_DAYS,
     GRANDFATHERED_UNGROUNDED_SYMBOLS,
     LEGACY_UNLINKED_SYS_REFINEMENT_REQS,
     SWE_DERIVED_PREFIXES,
     SWE_DERIVED_PREFIX_RATIONALES,
     SYSTEM_REFINED_PREFIXES,
+    check_release_dossier_freshness,
     extract_added_composables,
     find_composable_callers,
     verify_architecture_and_system_specs,
     verify_composable_islands,
+    verify_release_dossier_freshness,
     verify_repository_encapsulation,
     verify_system_software_traceability,
 )
@@ -754,6 +762,12 @@ def verify_governance(
         offline=offline,
     )
     _record(sys5_sync_ok, sys5_sync_diag)
+
+    rf_ok, rf_diag = verify_release_dossier_freshness(
+        repo_root=repo_root,
+        fail_on_stale=False,
+    )
+    _record(rf_ok, rf_diag)
 
     if diff_text is None:
         diff_text = get_git_diff(base_ref=base_ref, repo_root=repo_root)

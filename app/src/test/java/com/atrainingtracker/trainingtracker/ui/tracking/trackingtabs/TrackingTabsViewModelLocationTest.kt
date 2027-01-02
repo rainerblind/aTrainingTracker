@@ -70,6 +70,7 @@ class TrackingTabsViewModelLocationTest {
     private val currentLocationFlow = MutableStateFlow<LatLng?>(null)
     private val currentLocationAccuracyFlow = MutableStateFlow<Double?>(5.0)
     private val currentAltitudeFlow = MutableStateFlow<Double?>(null)
+    private val currentDemAltitudeFlow = MutableStateFlow<Double?>(null)
     private val knownLocationsFlow = MutableStateFlow<List<KnownLocationItem>>(emptyList())
     private val isAltimeterCalibratedFlow = MutableStateFlow(true)
     private var fakeElapsedRealtimeMs = 1_000_000L
@@ -120,6 +121,7 @@ class TrackingTabsViewModelLocationTest {
         isAltimeterCalibratedFlow.value = true
         currentLocationAccuracyFlow.value = 5.0
         currentAltitudeFlow.value = null
+        currentDemAltitudeFlow.value = null
         trackingModeLiveData.value = TrackingMode.READY
         fakeElapsedRealtimeMs = 1_000_000L
         every { mockBanalRepo.trackingMode } returns trackingModeLiveData
@@ -128,6 +130,7 @@ class TrackingTabsViewModelLocationTest {
         every { mockBanalRepo.currentLocation } returns currentLocationFlow
         every { mockBanalRepo.currentLocationAccuracy } returns currentLocationAccuracyFlow
         every { mockBanalRepo.currentAltitude } returns currentAltitudeFlow
+        every { mockBanalRepo.currentDemAltitude } returns currentDemAltitudeFlow
         every { mockBanalRepo.isAltimeterCalibrated } returns isAltimeterCalibratedFlow
         every { mockBanalRepo.calibrateAltimeter(any()) } returns true
         every { mockBanalRepo.bindToBANALService() } just Runs
@@ -896,6 +899,57 @@ class TrackingTabsViewModelLocationTest {
         verify(exactly = 1) { mockBanalRepo.calibrateAltimeter(1215.5) }
         testScheduler.advanceUntilIdle()
         coVerify(exactly = 1) { mockKnownLocationsRepo.updateLocation(88L, "Summit", 1215.5, ElevationSource.MANUAL_USER, true) }
+
+        job.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-FIL-104.2")
+    fun testUnlockedMidWorkoutSuppressedAndLiveDemMismatchBlocksUncalibrated_tstFil104_2() = runTest {
+        val zuHause = KnownLocationItem(1L, "Zu Hause", 435.0, 300, LatLng(48.655000, 9.060000), 60, true, ElevationSource.MANUAL_USER)
+        val hannsKlemm = KnownLocationItem(206L, "Hanns-Klemm-Straße", 469.0, 200, LatLng(48.675000, 9.075000), 2, false, ElevationSource.INTERNET_DEM)
+        knownLocationsFlow.value = listOf(zuHause, hannsKlemm)
+        trackingModeLiveData.value = TrackingMode.TRACKING
+        isAltimeterCalibratedFlow.value = false
+        currentLocationAccuracyFlow.value = 6.0
+
+        val viewModel = createViewModel()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.locationCalibrationStatus.collect {}
+        }
+
+        // Part A (Criterion 3): Uncalibrated near unlocked Hanns-Klemm-Straße (469 m) while live DEM = 450 m (> 15 m mismatch) -> blocked!
+        currentDemAltitudeFlow.value = 450.0
+        currentLocationFlow.value = offsetNorth(hannsKlemm.latLng, 10.0)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 0) { mockBanalRepo.calibrateAltimeter(469.0) }
+        assertNotNull("Geofence name recognition remains visible in standby", viewModel.locationCalibrationStatus.value)
+        assertFalse(viewModel.locationCalibrationStatus.value?.isCalibrated ?: true)
+
+        // When live DEM updates to agree within <= 15 m (462 m) while still uncalibrated -> calibration permitted!
+        currentDemAltitudeFlow.value = 462.0
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) { mockBanalRepo.calibrateAltimeter(469.0) }
+
+        // Part B (Criterion 1): Leave, calibrate at authoritative Zu Hause (435 m), then pass within <= 30 m of unlocked Hanns-Klemm-Straße -> 0 mid-workout hard-snaps!
+        clearMocks(mockBanalRepo, answers = false, recordedCalls = true)
+        every { mockBanalRepo.calibrateAltimeter(any()) } returns true
+        isAltimeterCalibratedFlow.value = false
+        currentLocationFlow.value = offsetNorth(zuHause.latLng, 4.0)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) { mockBanalRepo.calibrateAltimeter(435.0) }
+        isAltimeterCalibratedFlow.value = true
+        currentAltitudeFlow.value = 435.0
+        testScheduler.advanceUntilIdle()
+
+        fakeElapsedRealtimeMs += 1_809_000L
+        currentAltitudeFlow.value = 465.0
+        currentDemAltitudeFlow.value = 462.0
+        currentLocationFlow.value = offsetNorth(hannsKlemm.latLng, 28.9)
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 0) { mockBanalRepo.calibrateAltimeter(469.0) }
+        assertEquals(206L, viewModel.locationCalibrationStatus.value?.locationId)
+        assertFalse("Unlocked mid-workout pass must stay standby (isCalibrated=false)", viewModel.locationCalibrationStatus.value?.isCalibrated ?: true)
 
         job.cancel()
     }

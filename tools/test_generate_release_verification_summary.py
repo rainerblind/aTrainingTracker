@@ -1159,5 +1159,84 @@ class TestV5SysVerificationReconciliation(unittest.TestCase):
             self.assertTrue(any("Unit test evidence missing" in d for d in res_zero["deviations"]))
 
 
+class TestATT11011NonJunitFailWording(unittest.TestCase):
+    """ATT-11011 / TST-PRO-200.4: Non-JUnit FAIL deviation wording with 0 JUnit failures vs genuine JUnit failures."""
+
+    @tst("TST-PRO-200.4")
+    def test_non_junit_overall_fail_deviation_wording_and_causes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ev_dir = os.path.join(tmp, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            ev_file = os.path.join(ev_dir, "weekly_2026_KW52.json")
+
+            # 1. Top-level + nested non-JUnit causes with 0 JUnit failures -> fail-closed & truthful wording
+            with open(ev_file, "w", encoding="utf-8") as fh:
+                json.dump({
+                    "overall_result": "FAIL",
+                    "lint_status": "FAIL",
+                    "lint_errors": 3,
+                    "coverage": {"critical_floors_status": "FAIL"},
+                    "instrumented_tests": {"failures": 1, "errors": 0},
+                    "unit_tests": {"total": 12923, "passed": 12923, "failures": 0, "errors": 0, "skipped": 0, "time": 120.0},
+                }, fh)
+            res = collect_unit_test_summary(tmp, "V5.0.1")
+            self.assertTrue(res["available"])
+            self.assertEqual(res["failed_tests"], 0)
+            self.assertEqual(len(res["deviations"]), 1)
+            dev = res["deviations"][0]
+            self.assertNotIn("0 test(s) failed", dev)
+            self.assertIn("overall_result='FAIL'", dev)
+            self.assertIn("0 JUnit failures", dev)
+            self.assertIn("12923/12923 unit tests passed", dev)
+            self.assertIn("lint_status=FAIL", dev)
+            self.assertIn("lint_errors=3", dev)
+            self.assertIn("critical_floors_status=FAIL", dev)
+            self.assertIn("instrumented_tests_failures=1", dev)
+
+            # End-to-end generate_release_verification_summary() -> render_markdown_summary() keeps unit_gate=FAIL (TST-PRO-200.4)
+            out_md = os.path.join(tmp, "docs", "releases", "V5.0.1", "verification_summary.md")
+            cov_ok = {"available": True, "summary": {"req_tst_coverage_pct": 100.0, "tst_code_coverage_pct": 100.0, "bidirectional_coverage_pct": 100.0}, "categories": {}, "gate_passed": True, "diagnostics": [], "deviations": []}
+            sys5_ok = {"available": True, "path": "docs/releases/V5.0.1/sys_verification_record.md", "overall_verdict": "PASS", "has_signoff": True, "has_po_attestation": True, "cases_found": {}, "deviations": []}
+            with patch("generate_release_verification_summary.collect_coverage_summary", return_value=cov_ok), \
+                 patch("generate_release_verification_summary.collect_sys5_summary", return_value=sys5_ok):
+                gen_path, all_passed = generate_release_verification_summary(tag="V5.0.1", commit_sha="abcdef123456", out_path=out_md, repo_root=tmp)
+            self.assertFalse(all_passed)
+            with open(gen_path, "r", encoding="utf-8") as mf:
+                md_text = mf.read()
+            self.assertIn("| 12923/12923 passed (0 failed) | [ FAIL ] |", md_text)
+            self.assertIn(f"- [ ] **DEVIATION**: {dev}", md_text)
+            self.assertNotIn("0 test(s) failed", md_text)
+
+            # 2. Top-level critical_floors_status & instrumented_failures + bare FAIL without causes
+            with open(ev_file, "w", encoding="utf-8") as fh:
+                json.dump({
+                    "overall_result": "FAIL",
+                    "critical_floors_status": "FAIL",
+                    "instrumented_failures": 2,
+                    "unit_tests": {"total": 500, "passed": 500, "failures": 0, "errors": 0, "skipped": 0, "time": 10.0},
+                }, fh)
+            res_top = collect_unit_test_summary(tmp, "V5.0.1")
+            self.assertIn("critical_floors_status=FAIL", res_top["deviations"][0])
+            self.assertIn("instrumented_failures=2", res_top["deviations"][0])
+
+            with open(ev_file, "w", encoding="utf-8") as fh:
+                json.dump({
+                    "overall_result": "FAIL",
+                    "unit_tests": {"total": 500, "passed": 500, "failures": 0, "errors": 0, "skipped": 0, "time": 10.0},
+                }, fh)
+            res_bare = collect_unit_test_summary(tmp, "V5.0.1")
+            self.assertIn("overall_result='FAIL' despite 0 JUnit failures", res_bare["deviations"][0])
+            self.assertNotIn("0 test(s) failed", res_bare["deviations"][0])
+
+            # 3. Genuine JUnit failures > 0 preserves exact legacy wording
+            with open(ev_file, "w", encoding="utf-8") as fh:
+                json.dump({
+                    "overall_result": "FAIL",
+                    "unit_tests": {"total": 500, "passed": 498, "failures": 2, "errors": 0, "skipped": 0, "time": 10.0},
+                }, fh)
+            res_ju = collect_unit_test_summary(tmp, "V5.0.1")
+            self.assertEqual(res_ju["deviations"], ["Unit test failures: 2 test(s) failed out of 500 executed."])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1146,6 +1146,12 @@ public class DeviceManager {
         return attFusedDevice != null && attFusedDevice.isAltimeterCalibrated();
     }
 
+    @Nullable
+    public Double getCurrentDemAltitude(double latitude, double longitude) {
+        AttFusedDevice attFusedDevice = mAttFusedDevice;
+        return attFusedDevice != null ? attFusedDevice.getCurrentDemAltitude(latitude, longitude) : null;
+    }
+
     public List<Long> getIdsOfNewlyFoundDevices() {
         if (DEBUG) Log.i(TAG, "getIdsOfNewlyFoundDevices: " + mNewlyFoundDevices.size() + " devices found");
         return new ArrayList<>(mNewlyFoundDevices);

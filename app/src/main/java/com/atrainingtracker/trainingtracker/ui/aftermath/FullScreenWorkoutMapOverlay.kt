@@ -21,52 +21,31 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.PauseCircleOutline
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -75,6 +54,7 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPause
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
@@ -82,10 +62,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoPrev
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
-import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMap
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
-import com.atrainingtracker.trainingtracker.ui.map.FullScreenScrubberMetric
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
 import com.atrainingtracker.trainingtracker.ui.map.MapContentScope
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
@@ -94,36 +71,15 @@ import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.ResolvedFullscreenWorkoutMapContent
-import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricUtils
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutPauseCalloutCard
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutPauseMapTestTags
-import com.atrainingtracker.trainingtracker.ui.map.WorkoutPhotoMapTestTags
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutPhotoMarkerGroup
-import com.atrainingtracker.trainingtracker.ui.map.groupColocatedWorkoutPhotos
-import com.atrainingtracker.trainingtracker.ui.map.resolveAvailableScrubberMetrics
-import com.atrainingtracker.trainingtracker.ui.map.resolveDefaultScrubberMetric
-import com.atrainingtracker.trainingtracker.ui.map.resolveFullscreenWorkoutMapContent
-import com.atrainingtracker.trainingtracker.ui.map.resolveOptionalTechnicalTrackTypes
-import com.atrainingtracker.trainingtracker.ui.map.resolvePhotoInterpolationTrack
-import com.atrainingtracker.trainingtracker.ui.map.resolveWorkoutPhotoLocations
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.flow.MutableStateFlow
-
-/**
- * Deterministic semantics test tags for full-screen workout map mode and its optional technical
- * track-source layers sheet (`REQ-MAP-069`).
- */
-internal object FullScreenWorkoutMapTestTags {
-    const val ROOT = "fullscreen_workout_map_root"
-    const val CLOSE_BUTTON = "fullscreen_workout_map_close_button"
-    const val LAYERS_BUTTON = "fullscreen_workout_map_layers_button"
-    const val LAYERS_SHEET = "fullscreen_workout_map_layers_sheet"
-    fun technicalTrackRow(type: TrackType): String = "fullscreen_map_tech_track_${type.name}"
-}
 
 /**
  * Full-screen edge-to-edge workout map modal (`REQ-MAP-069.1`, `REQ-MAP-069.2`, `REQ-MAP-069.3`).
@@ -180,11 +136,8 @@ fun FullScreenWorkoutMapDialog(
             decorFitsSystemWindows = false
         )
     ) {
-        // Inherit host MaterialTheme CompositionLocals (including AMOLED/dark surface tokens)
-        // directly without re-wrapping ATrainingTrackerTheme, and sync system-bar icon contrast
-        // strictly on the Dialog's own window.
         val dialogView = LocalView.current
-        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val isDark = MaterialTheme.colorScheme.surface.luminance() < FULLSCREEN_DARK_SURFACE_LUMINANCE_THRESHOLD
         LaunchedEffect(dialogView, isDark) {
             val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
             if (dialogWindow != null) {
@@ -270,27 +223,70 @@ internal fun FullScreenWorkoutMapContent(
         mapContentBlock: MapContentScope.() -> Unit
     ) -> Unit)? = null
 ) {
-    val layerState = rememberFullScreenLayerUiState(
-        availableTrackTypes, enabledTrackTypes, showTechnicalTracks, tracks, activeScrubPath,
-        pauses, showPauses, onTogglePauses, photos, workoutStartTimeS, workoutDurationSec,
-        showPhotos, onTogglePhotos, initialShowLayersSheet, initialSelectedPause, initialSelectedPhotoGroup
+    val state = rememberFullScreenWorkoutMapState(
+        tracks, availableTrackTypes, enabledTrackTypes, showTechnicalTracks,
+        segments, routes, markers, lapSegment,
+        activeScrubPath, selectedDistance, activeScrubPoint, onSelectedDistanceChange,
+        tuningConfig, initialShowLayersSheet, initialScrubberCollapsed,
+        pauses, showPauses, onTogglePauses, initialSelectedPause,
+        photos, workoutStartTimeS, workoutDurationSec, showPhotos, onTogglePhotos, initialSelectedPhotoGroup
     )
-    val scrubState = rememberFullScreenScrubberState(
-        activeScrubPath, selectedDistance, activeScrubPoint,
-        onSelectedDistanceChange, tuningConfig, initialScrubberCollapsed
+    FullScreenBackHandler(layerState = state.layerState, onClose = onClose)
+    FullScreenWorkoutMapSurface(
+        bSportType = bSportType, state = state, activeScrubPath = activeScrubPath,
+        minAltitudeOverride = minAltitudeOverride, maxAltitudeOverride = maxAltitudeOverride,
+        hrZoneThresholds = hrZoneThresholds, powerZoneThresholds = powerZoneThresholds,
+        hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
+        tuningConfig = tuningConfig, showPauses = showPauses, showPhotos = showPhotos,
+        sportTypeId = sportTypeId, renderThemeOverride = renderThemeOverride,
+        onClose = onClose, bottomOverlay = bottomOverlay, mapSlot = mapSlot, modifier = modifier
     )
-    val resolvedContent = rememberFullScreenResolvedContent(
-        tracks, segments, routes, markers, lapSegment, enabledTrackTypes, showTechnicalTracks
+    FullScreenModalOverlays(
+        layerState = state.layerState, enabledTrackTypes = enabledTrackTypes,
+        onToggleTrackType = onToggleTrackType, showPauses = showPauses,
+        onTogglePauses = onTogglePauses, showPhotos = showPhotos,
+        onTogglePhotos = onTogglePhotos, onDeletePhoto = onDeletePhoto,
+        onSharePhotoOverlay = onSharePhotoOverlay
     )
-    FullScreenBackHandler(layerState = layerState, onClose = onClose)
+}
+
+@Composable
+private fun FullScreenWorkoutMapSurface(
+    bSportType: BSportType,
+    state: FullScreenWorkoutMapState,
+    activeScrubPath: List<PathPoint>?,
+    minAltitudeOverride: Double?,
+    maxAltitudeOverride: Double?,
+    hrZoneThresholds: HeartRateZoneThresholds?,
+    powerZoneThresholds: PowerZoneThresholds?,
+    hrZoneDistribution: ZoneDistributionData?,
+    powerZoneDistribution: ZoneDistributionData?,
+    tuningConfig: TuningConfig,
+    showPauses: Boolean,
+    showPhotos: Boolean,
+    sportTypeId: Long?,
+    renderThemeOverride: OfflineMapRenderTheme?,
+    onClose: () -> Unit,
+    bottomOverlay: @Composable BoxScope.() -> Unit,
+    mapSlot: (@Composable (
+        modifier: Modifier,
+        baseMapType: WorkoutBaseMapType,
+        resolvedContent: ResolvedFullscreenWorkoutMapContent,
+        mapContentBlock: MapContentScope.() -> Unit
+    ) -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val layerState = state.layerState
+    val scrubState = state.scrubState
     Box(
-        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
             .testTag(FullScreenWorkoutMapTestTags.ROOT)
     ) {
         FullScreenMapCanvasSlot(
-            bSportType, resolvedContent, activeScrubPath, scrubState, showPauses, showPhotos,
-            layerState, sportTypeId = sportTypeId, renderThemeOverride = renderThemeOverride,
-            mapSlot = mapSlot
+            bSportType, state.resolvedContent, activeScrubPath, scrubState, showPauses, showPhotos,
+            layerState, sportTypeId = sportTypeId, renderThemeOverride = renderThemeOverride, mapSlot = mapSlot
         )
         FullScreenCloseActionButton(onClose = onClose, modifier = Modifier.align(Alignment.TopStart).zIndex(1f))
         if (layerState.hasLayerOptions) {
@@ -301,7 +297,7 @@ internal fun FullScreenWorkoutMapContent(
             )
         }
         FullScreenScrubberSection(
-            bSportType, activeScrubPath, scrubState, resolvedContent.climbs,
+            bSportType, activeScrubPath, scrubState, state.resolvedContent.climbs,
             minAltitudeOverride, maxAltitudeOverride, hrZoneThresholds, powerZoneThresholds,
             hrZoneDistribution, powerZoneDistribution, tuningConfig,
             modifier = Modifier.align(Alignment.BottomCenter).zIndex(1f)
@@ -314,13 +310,6 @@ internal fun FullScreenWorkoutMapContent(
         )
         bottomOverlay()
     }
-    FullScreenModalOverlays(
-        layerState = layerState, enabledTrackTypes = enabledTrackTypes,
-        onToggleTrackType = onToggleTrackType, showPauses = showPauses,
-        onTogglePauses = onTogglePauses, showPhotos = showPhotos,
-        onTogglePhotos = onTogglePhotos, onDeletePhoto = onDeletePhoto,
-        onSharePhotoOverlay = onSharePhotoOverlay
-    )
 }
 
 @Composable
@@ -379,217 +368,6 @@ private fun FullScreenBackHandler(
     }
 }
 
-private data class FullScreenLayerUiState(
-    val optionalTechnicalTrackTypes: List<TrackType>,
-    val mappablePauses: List<WorkoutPause>,
-    val hasMappablePauses: Boolean,
-    val photoGroups: List<WorkoutPhotoMarkerGroup>,
-    val hasMappablePhotos: Boolean,
-    val hasLayerOptions: Boolean,
-    val showLayersSheet: Boolean,
-    val setShowLayersSheet: (Boolean) -> Unit,
-    val selectedPause: WorkoutPause?,
-    val setSelectedPause: (WorkoutPause?) -> Unit,
-    val selectedPhotoGroup: WorkoutPhotoMarkerGroup?,
-    val setSelectedPhotoGroup: (WorkoutPhotoMarkerGroup?) -> Unit,
-    val hasActiveOverride: Boolean
-)
-
-@Composable
-private fun rememberFullScreenLayerUiState(
-    availableTrackTypes: Set<TrackType>,
-    enabledTrackTypes: Set<TrackType>,
-    showTechnicalTracks: Boolean,
-    tracks: List<MapTrack>,
-    activeScrubPath: List<PathPoint>?,
-    pauses: List<WorkoutPause>,
-    showPauses: Boolean,
-    onTogglePauses: (() -> Unit)?,
-    photos: List<WorkoutPhotoEntry>,
-    workoutStartTimeS: Long,
-    workoutDurationSec: Long,
-    showPhotos: Boolean,
-    onTogglePhotos: (() -> Unit)?,
-    initialShowLayersSheet: Boolean,
-    initialSelectedPause: WorkoutPause?,
-    initialSelectedPhotoGroup: WorkoutPhotoMarkerGroup?
-): FullScreenLayerUiState {
-    val optionalTechnicalTrackTypes = remember(availableTrackTypes, showTechnicalTracks) {
-        resolveOptionalTechnicalTrackTypes(availableTrackTypes, showTechnicalTracks)
-    }
-    val mappablePauses = remember(pauses) { pauses.filter { it.hasValidLocation } }
-    val hasMappablePauses = mappablePauses.isNotEmpty() && onTogglePauses != null
-    val photoGroups = rememberResolvedPhotoGroups(
-        photos = photos,
-        tracks = tracks,
-        activeScrubPath = activeScrubPath,
-        workoutStartTimeS = workoutStartTimeS,
-        workoutDurationSec = workoutDurationSec
-    )
-    val hasMappablePhotos = photoGroups.isNotEmpty() && onTogglePhotos != null
-    val hasLayerOptions = optionalTechnicalTrackTypes.isNotEmpty() || hasMappablePauses || hasMappablePhotos
-    var showLayersSheet by rememberSaveable { mutableStateOf(initialShowLayersSheet && hasLayerOptions) }
-    LaunchedEffect(hasLayerOptions) { if (!hasLayerOptions && showLayersSheet) showLayersSheet = false }
-    var selectedPause by remember { mutableStateOf(initialSelectedPause) }
-    LaunchedEffect(showPauses, mappablePauses) { if (!showPauses || mappablePauses.isEmpty()) selectedPause = null }
-    var selectedPhotoGroup by remember { mutableStateOf(initialSelectedPhotoGroup) }
-    LaunchedEffect(showPhotos, photoGroups) { if (!showPhotos || photoGroups.isEmpty()) selectedPhotoGroup = null }
-    val hasActiveOverride = computeHasActiveLayerOverride(
-        optionalTechnicalTrackTypes = optionalTechnicalTrackTypes,
-        enabledTrackTypes = enabledTrackTypes,
-        hasMappablePauses = hasMappablePauses,
-        showPauses = showPauses,
-        hasMappablePhotos = hasMappablePhotos,
-        showPhotos = showPhotos
-    )
-    return FullScreenLayerUiState(
-        optionalTechnicalTrackTypes = optionalTechnicalTrackTypes,
-        mappablePauses = mappablePauses,
-        hasMappablePauses = hasMappablePauses,
-        photoGroups = photoGroups,
-        hasMappablePhotos = hasMappablePhotos,
-        hasLayerOptions = hasLayerOptions,
-        showLayersSheet = showLayersSheet,
-        setShowLayersSheet = { showLayersSheet = it },
-        selectedPause = selectedPause,
-        setSelectedPause = { selectedPause = it },
-        selectedPhotoGroup = selectedPhotoGroup,
-        setSelectedPhotoGroup = { selectedPhotoGroup = it },
-        hasActiveOverride = hasActiveOverride
-    )
-}
-
-@Composable
-private fun rememberResolvedPhotoGroups(
-    photos: List<WorkoutPhotoEntry>,
-    tracks: List<MapTrack>,
-    activeScrubPath: List<PathPoint>?,
-    workoutStartTimeS: Long,
-    workoutDurationSec: Long
-): List<WorkoutPhotoMarkerGroup> = remember(photos, tracks, activeScrubPath, workoutStartTimeS, workoutDurationSec) {
-    val interpolationTrack = resolvePhotoInterpolationTrack(tracks, activeScrubPath)
-    val resolved = resolveWorkoutPhotoLocations(
-        photos = photos,
-        trackPoints = interpolationTrack,
-        workoutStartTimeS = workoutStartTimeS,
-        workoutDurationSec = workoutDurationSec
-    )
-    groupColocatedWorkoutPhotos(resolved)
-}
-
-private fun computeHasActiveLayerOverride(
-    optionalTechnicalTrackTypes: List<TrackType>,
-    enabledTrackTypes: Set<TrackType>,
-    hasMappablePauses: Boolean,
-    showPauses: Boolean,
-    hasMappablePhotos: Boolean,
-    showPhotos: Boolean
-): Boolean {
-    val hasTechOverride = optionalTechnicalTrackTypes.any { it in enabledTrackTypes }
-    val hasPauseOverride = hasMappablePauses && !showPauses
-    val hasPhotoOverride = hasMappablePhotos && !showPhotos
-    return hasTechOverride || hasPauseOverride || hasPhotoOverride
-}
-
-private data class FullScreenScrubberState(
-    val availableMetrics: List<FullScreenScrubberMetric>,
-    val effectiveMetric: FullScreenScrubberMetric?,
-    val onSelectMetric: (FullScreenScrubberMetric) -> Unit,
-    val isCollapsed: Boolean,
-    val onCollapsedChange: (Boolean) -> Unit,
-    val effectiveSelectedDistance: Double?,
-    val handleDistanceSelected: (Double?) -> Unit,
-    val resolvedScrubPoint: PathPoint?,
-    val scrubberDockHeightDp: androidx.compose.ui.unit.Dp,
-    val onDockHeightChanged: (androidx.compose.ui.unit.Dp) -> Unit,
-    val effectiveMapBottomPadding: androidx.compose.ui.unit.Dp
-)
-
-@Composable
-private fun rememberFullScreenScrubberState(
-    activeScrubPath: List<PathPoint>?,
-    selectedDistance: Double?,
-    activeScrubPoint: PathPoint?,
-    onSelectedDistanceChange: ((Double?) -> Unit)?,
-    tuningConfig: TuningConfig,
-    initialScrubberCollapsed: Boolean
-): FullScreenScrubberState {
-    var localSelectedDistance by rememberSaveable { mutableStateOf(selectedDistance) }
-    LaunchedEffect(selectedDistance) {
-        if (onSelectedDistanceChange == null) localSelectedDistance = selectedDistance
-    }
-    val effectiveSelectedDistance = if (onSelectedDistanceChange != null) selectedDistance else localSelectedDistance
-    val availableMetrics = remember(activeScrubPath, tuningConfig) {
-        resolveAvailableScrubberMetrics(activeScrubPath, tuningConfig)
-    }
-    var userSelectedMetric by rememberSaveable { mutableStateOf<FullScreenScrubberMetric?>(null) }
-    val effectiveMetric = remember(userSelectedMetric, availableMetrics) {
-        userSelectedMetric?.takeIf { it in availableMetrics } ?: resolveDefaultScrubberMetric(availableMetrics)
-    }
-    var isCollapsed by rememberSaveable { mutableStateOf(initialScrubberCollapsed) }
-    var scrubberDockHeightDp by remember { mutableStateOf(0.dp) }
-    val resolvedScrubPoint = remember(activeScrubPoint, effectiveSelectedDistance, activeScrubPath) {
-        resolveScrubPoint(activeScrubPoint, selectedDistance, effectiveSelectedDistance, activeScrubPath)
-    }
-    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val effectiveMapBottomPadding = if (availableMetrics.isNotEmpty()) {
-        navBarBottomPadding + scrubberDockHeightDp
-    } else {
-        navBarBottomPadding
-    }
-    return FullScreenScrubberState(
-        availableMetrics = availableMetrics,
-        effectiveMetric = effectiveMetric,
-        onSelectMetric = { userSelectedMetric = it },
-        isCollapsed = isCollapsed,
-        onCollapsedChange = { isCollapsed = it },
-        effectiveSelectedDistance = effectiveSelectedDistance,
-        handleDistanceSelected = onSelectedDistanceChange ?: { localSelectedDistance = it },
-        resolvedScrubPoint = resolvedScrubPoint,
-        scrubberDockHeightDp = scrubberDockHeightDp,
-        onDockHeightChanged = { if (it != scrubberDockHeightDp) scrubberDockHeightDp = it },
-        effectiveMapBottomPadding = effectiveMapBottomPadding
-    )
-}
-
-private fun resolveScrubPoint(
-    activeScrubPoint: PathPoint?,
-    selectedDistance: Double?,
-    effectiveSelectedDistance: Double?,
-    activeScrubPath: List<PathPoint>?
-): PathPoint? = when {
-    activeScrubPoint != null && effectiveSelectedDistance == selectedDistance -> activeScrubPoint
-    effectiveSelectedDistance != null && !activeScrubPath.isNullOrEmpty() -> TelemetryMetricUtils.findNearestPoint(
-        points = activeScrubPath, targetValue = effectiveSelectedDistance, isTimeDomain = false
-    )
-    else -> null
-}
-
-@Composable
-private fun rememberFullScreenResolvedContent(
-    tracks: List<MapTrack>,
-    segments: List<MapSegment>,
-    routes: List<MapRoute>,
-    markers: List<LocationMarker>,
-    lapSegment: List<LatLng>,
-    enabledTrackTypes: Set<TrackType>,
-    showTechnicalTracks: Boolean
-): ResolvedFullscreenWorkoutMapContent {
-    val lapStartMarkerTitle = stringResource(R.string.marker_lap_start)
-    val lapEndMarkerTitle = stringResource(R.string.marker_lap_end)
-    return remember(
-        tracks, segments, routes, markers, lapSegment,
-        lapStartMarkerTitle, lapEndMarkerTitle, enabledTrackTypes, showTechnicalTracks
-    ) {
-        resolveFullscreenWorkoutMapContent(
-            tracks = tracks, segments = segments, routes = routes, markers = markers,
-            lapSegment = lapSegment, lapStartMarkerTitle = lapStartMarkerTitle,
-            lapEndMarkerTitle = lapEndMarkerTitle, enabledTrackTypes = enabledTrackTypes,
-            showTechnicalTracks = showTechnicalTracks
-        )
-    }
-}
-
 @Composable
 private fun FullScreenMapCanvasSlot(
     bSportType: BSportType,
@@ -608,7 +386,7 @@ private fun FullScreenMapCanvasSlot(
         mapContentBlock: MapContentScope.() -> Unit
     ) -> Unit)?
 ) {
-    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < FULLSCREEN_DARK_SURFACE_LUMINANCE_THRESHOLD
     val effectiveBaseMapType = WorkoutBaseMapType.defaultForTheme(isDarkTheme)
     val mapContentBlock: MapContentScope.() -> Unit = {
         renderFullScreenMapLayers(resolvedContent, showPauses, showPhotos, layerState)
@@ -730,7 +508,7 @@ private fun FullScreenScrubberSection(
     bSportType: BSportType,
     activeScrubPath: List<PathPoint>?,
     scrubState: FullScreenScrubberState,
-    climbs: List<com.atrainingtracker.trainingtracker.climbs.Climb>,
+    climbs: List<Climb>,
     minAltitudeOverride: Double?,
     maxAltitudeOverride: Double?,
     hrZoneThresholds: HeartRateZoneThresholds?,
@@ -759,7 +537,7 @@ private fun FullScreenScrubberSection(
 @Composable
 private fun FullScreenPauseCalloutOverlay(
     selectedPause: WorkoutPause?,
-    bottomPadding: androidx.compose.ui.unit.Dp,
+    bottomPadding: Dp,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -769,247 +547,6 @@ private fun FullScreenPauseCalloutOverlay(
         onDismiss = onDismiss,
         modifier = modifier.padding(start = 16.dp, end = 16.dp, bottom = bottomPadding)
     )
-}
-
-/**
- * Streamlined modal bottom sheet toggling available technical track sources, Workout Detail
- * pause markers, and Full-Screen Workout map photo thumbnail markers
- * (`REQ-MAP-069.3`, `REQ-WKO-042.4`, `REQ-MAP-079.1`).
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun WorkoutMapLayersSheet(
-    optionalTrackTypes: List<TrackType>,
-    enabledTrackTypes: Set<TrackType>,
-    onToggleTrackType: (TrackType) -> Unit,
-    onDismiss: () -> Unit,
-    hasMappablePauses: Boolean = false,
-    showPauses: Boolean = true,
-    onTogglePauses: (() -> Unit)? = null,
-    hasMappablePhotos: Boolean = false,
-    showPhotos: Boolean = true,
-    onTogglePhotos: (() -> Unit)? = null
-) {
-    AppModalBottomSheet(
-        title = stringResource(R.string.track_layers),
-        icon = Icons.Default.Layers,
-        onDismissRequest = onDismiss,
-        showCloseButton = true,
-        scrollable = true,
-        modifier = Modifier.testTag(FullScreenWorkoutMapTestTags.LAYERS_SHEET)
-    ) {
-        WorkoutMapLayersSheetBody(
-            optionalTrackTypes = optionalTrackTypes,
-            enabledTrackTypes = enabledTrackTypes,
-            onToggleTrackType = onToggleTrackType,
-            hasMappablePauses = hasMappablePauses,
-            showPauses = showPauses,
-            onTogglePauses = onTogglePauses,
-            hasMappablePhotos = hasMappablePhotos,
-            showPhotos = showPhotos,
-            onTogglePhotos = onTogglePhotos
-        )
-    }
-}
-
-/**
- * Content column of [WorkoutMapLayersSheet], factored cleanly for both [AppModalBottomSheet] and
- * Light/Dark Compose preview inspection.
- */
-@Composable
-internal fun WorkoutMapLayersSheetBody(
-    optionalTrackTypes: List<TrackType>,
-    enabledTrackTypes: Set<TrackType>,
-    onToggleTrackType: (TrackType) -> Unit,
-    modifier: Modifier = Modifier,
-    hasMappablePauses: Boolean = false,
-    showPauses: Boolean = true,
-    onTogglePauses: (() -> Unit)? = null,
-    hasMappablePhotos: Boolean = false,
-    showPhotos: Boolean = true,
-    onTogglePhotos: (() -> Unit)? = null
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (hasMappablePhotos && onTogglePhotos != null) {
-            WorkoutMapPhotoLayerToggleRow(
-                checked = showPhotos,
-                onToggle = onTogglePhotos
-            )
-        }
-        if (hasMappablePauses && onTogglePauses != null) {
-            WorkoutMapPauseLayerToggleRow(
-                checked = showPauses,
-                onToggle = onTogglePauses
-            )
-        }
-        optionalTrackTypes.forEach { trackType ->
-            WorkoutMapLayerToggleRow(
-                label = getTechnicalTrackTypeLabel(trackType),
-                swatchColor = trackType.color,
-                checked = trackType in enabledTrackTypes,
-                onToggle = { onToggleTrackType(trackType) },
-                testTag = FullScreenWorkoutMapTestTags.technicalTrackRow(trackType)
-            )
-        }
-    }
-}
-
-@Composable
-private fun WorkoutMapPhotoLayerToggleRow(
-    checked: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(
-                value = checked,
-                role = Role.Checkbox,
-                onValueChange = { onToggle() }
-            )
-            .padding(horizontal = 4.dp, vertical = 4.dp)
-            .testTag(WorkoutPhotoMapTestTags.FULLSCREEN_LAYER_ROW),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Default.PhotoCamera,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = stringResource(R.string.workout_map_layer_photos),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Checkbox(
-            checked = checked,
-            onCheckedChange = null
-        )
-    }
-}
-
-@Composable
-private fun WorkoutMapPauseLayerToggleRow(
-    checked: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(
-                value = checked,
-                role = Role.Checkbox,
-                onValueChange = { onToggle() }
-            )
-            .padding(horizontal = 4.dp, vertical = 4.dp)
-            .testTag(WorkoutPauseMapTestTags.FULLSCREEN_LAYER_ROW),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Icon(
-            imageVector = Icons.Default.PauseCircleOutline,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp)
-        )
-        Text(
-            text = stringResource(R.string.workout_map_layer_pauses),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Checkbox(
-            checked = checked,
-            onCheckedChange = null
-        )
-    }
-}
-
-@Composable
-private fun WorkoutMapLayerToggleRow(
-    label: String,
-    swatchColor: Color,
-    checked: Boolean,
-    onToggle: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(
-                value = checked,
-                role = Role.Checkbox,
-                onValueChange = { onToggle() }
-            )
-            .padding(horizontal = 4.dp, vertical = 4.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Surface(
-            modifier = Modifier.size(12.dp),
-            color = swatchColor,
-            shape = RoundedCornerShape(2.dp)
-        ) {}
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Checkbox(
-            checked = checked,
-            onCheckedChange = null
-        )
-    }
-}
-
-@Composable
-private fun getTechnicalTrackTypeLabel(type: TrackType): String = when (type) {
-    TrackType.BEST -> stringResource(R.string.track_type_best)
-    TrackType.GPS -> stringResource(R.string.track_type_gps)
-    TrackType.FUSED -> stringResource(R.string.track_type_fused)
-    TrackType.ATT_FUSED -> stringResource(R.string.track_type_att_fused)
-}
-
-@Preview(name = "Layers Sheet Light", showBackground = true)
-@Preview(name = "Layers Sheet Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun WorkoutMapLayersSheetBodyPreview() {
-    ATrainingTrackerTheme {
-        Surface(color = MaterialTheme.colorScheme.surface) {
-            WorkoutMapLayersSheetBody(
-                optionalTrackTypes = listOf(TrackType.GPS, TrackType.FUSED, TrackType.ATT_FUSED),
-                enabledTrackTypes = setOf(TrackType.BEST, TrackType.GPS),
-                onToggleTrackType = {},
-                hasMappablePauses = true,
-                showPauses = true,
-                onTogglePauses = {},
-                hasMappablePhotos = true,
-                showPhotos = true,
-                onTogglePhotos = {},
-                modifier = Modifier.padding(16.dp)
-            )
-        }
-    }
 }
 
 @Preview(name = "FullScreen Workout Map Light", showBackground = true)

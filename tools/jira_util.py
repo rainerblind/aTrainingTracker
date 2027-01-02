@@ -1390,6 +1390,7 @@ from _jira.weekly_pillars_tail import (
     ensure_weekly_po_session_ticket,
     ensure_weekly_qa_sample_ticket,
     ensure_weekly_reddit_scan_ticket,
+    ensure_weekly_release_dossier_refresh_ticket,
     ensure_weekly_reviews,
     is_weekly_play_store_beta_overdue,
     is_weekly_po_session_overdue,

@@ -147,16 +147,19 @@ _BASELINE_SUBJECT_RE = re.compile(
     r"^(?:ATT-\d+\s*:\s*)?chore\s*\(\s*baseline\s*\)",
     re.IGNORECASE,
 )
+_WEEKLY_CHORE_SUBJECT_RE = re.compile(r"^(?:ATT-\d+\s*:\s*)?chore\s*\(\s*weekly\s*\)(?:\s*:|\s|$)", re.IGNORECASE)
+_WEEKLY_PO_DEVIATION_FILE_RE = re.compile(r"^po_deviation_\d{4}-KW\d{2}\.md$", re.IGNORECASE)
+_WEEKLY_RETRO_MARKER_RE = re.compile(r"(?:Wochen\s+Review\s*&\s*Retro|rolling\s+weekly\s+retro)[^\n]*?\b(ATT-\d+)\b", re.IGNORECASE)
 _NON_RETRO_BASELINE_RE = re.compile(
     r"(?:\brevert\b.*\b(?:REQ|TST)(?:-[A-Z0-9-]+)?\b|\brevert-verified-reqs\b|\brevert\b.*\[Implemented\]|\brevert\s+verified\s+(?:specs|reqs)\b|\bfollow-up\s+bug\b|\bbump\s+versionCode\b)",
     re.IGNORECASE,
 )
 _CEREMONY_SUBJECT_OUTER_LEAD_RE = re.compile(
-    r"^(ATT-\d+)\s*:\s*(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
+    r"^(ATT-\d+)\s*:\s*(?:chore\s*\(\s*(?:ceremony[12]|baseline|weekly)\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
     re.IGNORECASE,
 )
 _CEREMONY_SUBJECT_LEAD_KEY_RE = re.compile(
-    r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review)\s*:\s*(ATT-\d+)\b(?!\s*(?:\.\.|,|/|tier\b|tier-|\bclassified\b|\bclassification\b))",
+    r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline|weekly)\s*\)|Ceremony\s+[12]\s+Risk\s+Review)\s*:\s*(ATT-\d+)\b(?!\s*(?:\.\.|,|/|tier\b|tier-|\bclassified\b|\bclassification\b))",
     re.IGNORECASE,
 )
 _CEREMONY_SUBJECT_TRAILING_KEY_RE = re.compile(
@@ -189,14 +192,39 @@ def _extract_ceremony_subject_ticket_keys(subject):
     return set()
 
 
+def _get_commit_changed_files_checked(repo_root, sha):
+    """Return normalized repo-relative paths modified by commit sha, or None on git diff-tree failure."""
+    try:
+        out = subprocess.check_output(
+            ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        ).decode("utf-8", errors="replace")
+        return [_normalize_repo_rel_path(line) for line in out.splitlines() if line.strip()]
+    except Exception as _exc:
+        _log_swallowed_exception(f"commit_hygiene._get_commit_changed_files_checked({str(sha)[:12]})", _exc)
+        return None
+
+
+def _is_non_code_weekly_chore_files(changed_files):
+    """Return True strictly when changed_files is non-empty and all paths are non-code Rule 2.7 allowlisted."""
+    return bool(changed_files) and all(
+        _is_retro_allowlisted_path(p) and not _is_gated_code_or_test_path(p) and not _is_retro_protected_path(p)
+        for p in changed_files
+    )
+
+
 def _collect_retro_ceremony_ticket_keys(repo_root=None, ceremony_ticket_keys=None):
     """
     Deterministically discovers Review & Retro ceremony ticket keys offline from:
       1. docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md
       2. docs/management/risk_register.md (Sprint Coordinator (<KEY>) / rolling weekly retro <KEY>)
-      3. Git commit subjects matching chore(ceremony1|ceremony2), Ceremony 1/2 Risk Review,
-         or ceremony chore(baseline) commits (excluding non-retro REQ/TST revert and versionCode bump commits)
-      4. Explicitly supplied ceremony_ticket_keys
+      3. docs/engineering/reviews/po_deviation_<YYYY>-KW<ww>.md (explicit rolling weekly retro markers only)
+      4. Git commit subjects matching chore(ceremony1|ceremony2), Ceremony 1/2 Risk Review,
+         ceremony chore(baseline), or non-code allowlisted chore(weekly) commits
+         (excluding non-retro REQ/TST revert and versionCode bump commits)
+      5. Explicitly supplied ceremony_ticket_keys
     """
     keys = {str(k).strip().upper() for k in (ceremony_ticket_keys or ()) if str(k).strip()}
     root = repo_root or os.path.abspath(os.path.join(os.path.dirname(_facade_file()), ".."))
@@ -223,15 +251,31 @@ def _collect_retro_ceremony_ticket_keys(repo_root=None, ceremony_ticket_keys=Non
         except OSError as _exc:
             _log_swallowed_exception("commit_hygiene._collect_retro_ceremony_ticket_keys:201", _exc)
 
+    reviews_dir = os.path.join(root, "docs", "engineering", "reviews")
+    if os.path.isdir(reviews_dir):
+        try:
+            for fname in os.listdir(reviews_dir):
+                fpath = os.path.join(reviews_dir, fname)
+                if not _WEEKLY_PO_DEVIATION_FILE_RE.match(fname) or not os.path.isfile(fpath):
+                    continue
+                with open(fpath, "r", encoding="utf-8", errors="replace") as f:
+                    for m in _WEEKLY_RETRO_MARKER_RE.finditer(f.read()):
+                        keys.add(m.group(1).upper())
+        except OSError as _exc:
+            _log_swallowed_exception("commit_hygiene._collect_retro_ceremony_ticket_keys:reviews", _exc)
+
     if os.path.exists(os.path.join(root, ".git")):
         try:
             out = subprocess.check_output(
-                ["git", "log", "-n", "250", "--format=%s"],
+                ["git", "log", "-n", "250", "--format=%H%x1f%s"],
                 cwd=root,
                 stderr=subprocess.DEVNULL,
                 timeout=30,
             ).decode("utf-8", errors="replace")
-            for subj in out.splitlines():
+            for raw_line in out.splitlines():
+                if "\x1f" not in raw_line:
+                    continue
+                c_sha, subj = raw_line.split("\x1f", 1)
                 s = subj.strip()
                 if not s:
                     continue
@@ -239,6 +283,10 @@ def _collect_retro_ceremony_ticket_keys(repo_root=None, ceremony_ticket_keys=Non
                     _BASELINE_SUBJECT_RE.match(s) and not _NON_RETRO_BASELINE_RE.search(s)
                 ):
                     keys.update(_extract_ceremony_subject_ticket_keys(s))
+                elif _WEEKLY_CHORE_SUBJECT_RE.match(s) and not _NON_RETRO_BASELINE_RE.search(s):
+                    c_files = gov._get_commit_changed_files_checked(root, c_sha.strip())
+                    if gov._is_non_code_weekly_chore_files(c_files):
+                        keys.update(_extract_ceremony_subject_ticket_keys(s))
         except Exception as _exc:
             _log_swallowed_exception("commit_hygiene._collect_retro_ceremony_ticket_keys:220", _exc)
 

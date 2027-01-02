@@ -194,6 +194,7 @@ def collect_unit_test_summary(
     evidence_timestamp: Optional[str] = None
     evidence_overall_result: Optional[str] = None
     json_overall_failed = False
+    non_junit_causes: List[str] = []
 
     # 1. Try parsing directly from test-results directory (single-flavor or play-flavor)
     for cand_dir in candidate_results_dirs:
@@ -253,6 +254,30 @@ def collect_unit_test_summary(
                     evidence_overall_result = str(ev_data.get("overall_result") or "").strip() or None
                     if evidence_overall_result and evidence_overall_result.upper() == "FAIL":
                         json_overall_failed = True
+                        lint_obj = ev_data.get("lint") if isinstance(ev_data.get("lint"), dict) else {}
+                        lint_st = str(ev_data.get("lint_status") or lint_obj.get("lint_status") or "").strip().upper()
+                        lint_err = ev_data.get("lint_errors") if ev_data.get("lint_errors") is not None else lint_obj.get("lint_errors")
+                        if lint_st == "FAIL":
+                            non_junit_causes.append("lint_status=FAIL")
+                        if isinstance(lint_err, (int, float)) and not isinstance(lint_err, bool) and int(lint_err) > 0:
+                            non_junit_causes.append(f"lint_errors={int(lint_err)}")
+                        cov_obj = ev_data.get("coverage") if isinstance(ev_data.get("coverage"), dict) else {}
+                        cf_st = str(ev_data.get("critical_floors_status") or cov_obj.get("critical_floors_status") or "").strip().upper()
+                        if cf_st == "FAIL" or ev_data.get("critical_floors_passed") is False or cov_obj.get("critical_floors_passed") is False:
+                            non_junit_causes.append("critical_floors_status=FAIL")
+                        if str(ev_data.get("instrumented_status") or "").strip().upper() == "FAIL":
+                            non_junit_causes.append("instrumented_status=FAIL")
+                        inst_fail = ev_data.get("instrumented_failures")
+                        if isinstance(inst_fail, (int, float)) and not isinstance(inst_fail, bool) and int(inst_fail) > 0:
+                            non_junit_causes.append(f"instrumented_failures={int(inst_fail)}")
+                        for ikey in ("instrumented_tests", "connected_android_test_summary", "android_instrumented_tests"):
+                            iobj = ev_data.get(ikey)
+                            if isinstance(iobj, dict):
+                                icnt = int(iobj.get("failures", 0) or 0) + int(iobj.get("errors", 0) or 0)
+                                if icnt > 0:
+                                    non_junit_causes.append(f"{ikey}_failures={icnt}")
+                                elif str(iobj.get("status") or "").strip().upper() == "FAIL" or iobj.get("passed") is False:
+                                    non_junit_causes.append(f"{ikey}=FAIL")
                     effective_archive = json_evidence
                     xml_sources_found = True
             except Exception as e:
@@ -276,9 +301,15 @@ def collect_unit_test_summary(
         deviations.append(
             f"Unit test evidence missing: No JUnit test reports found in {os.path.relpath(effective_results_dir, repo_root)} or {os.path.relpath(effective_archive, repo_root)}."
         )
-    elif (failures + errors) > 0 or json_overall_failed:
+    elif (failures + errors) > 0:
         deviations.append(
             f"Unit test failures: {failures + errors} test(s) failed out of {total_tests} executed."
+        )
+    elif json_overall_failed:
+        cause_suffix = f" ({'; '.join(non_junit_causes)})" if non_junit_causes else ""
+        deviations.append(
+            f"Committed test evidence reported overall_result='FAIL' despite 0 JUnit failures "
+            f"({passed_tests}/{total_tests} unit tests passed) in {os.path.relpath(effective_archive, repo_root)}{cause_suffix}."
         )
 
     return {

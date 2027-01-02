@@ -465,4 +465,40 @@ class BANALServiceRepositoryTest {
         )
         assertEquals(listOf(190f, 210f), repo.getSparklineSamples(2L))
     }
+
+    @Test
+    @Tst("TST-FIL-104.2")
+    fun testCurrentDemAltitude_pollsBinderForCurrentLocationAndClearsOnNullOrDisconnect_tstFil104_2() = runTest {
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        BANALServiceRepository.setDispatcherForTesting(testDispatcher)
+
+        val repo = BANALServiceRepository.getInstance(mockContext)
+        val mockBinder = mockk<BANALService.BANALServiceComm>(relaxed = true)
+        every { mockBinder.bSportType } returns BSportType.UNKNOWN
+        every { mockBinder.getBestSensorData(SensorType.LATITUDE) } returns null
+        every { mockBinder.getBestSensorData(SensorType.LONGITUDE) } returns null
+        every { mockBinder.getCurrentDemAltitude(48.66, 9.07) } returns 451.5
+
+        // 1. Binder connected with null location -> currentDemAltitude remains null
+        repo._serviceBinder.value = mockBinder
+        runCurrent()
+        assertNull("Null location must keep currentDemAltitude null", repo.currentDemAltitude.value)
+
+        // 2. Valid location arrives on next 1-Hz poll tick -> currentDemAltitude populates from binder
+        val latData = mockk<com.atrainingtracker.banalservice.sensor.SensorData<Double>>(relaxed = true)
+        val lonData = mockk<com.atrainingtracker.banalservice.sensor.SensorData<Double>>(relaxed = true)
+        every { latData.value } returns 48.66
+        every { lonData.value } returns 9.07
+        every { mockBinder.getBestSensorData(SensorType.LATITUDE) } returns latData
+        every { mockBinder.getBestSensorData(SensorType.LONGITUDE) } returns lonData
+        testScheduler.advanceTimeBy(1_001L)
+        runCurrent()
+        assertEquals(451.5, repo.currentDemAltitude.value!!, 1e-6)
+
+        // 3. Binder disconnect clears currentDemAltitude back to null
+        repo._serviceBinder.value = null
+        runCurrent()
+        assertNull("Binder disconnect must clear currentDemAltitude to null", repo.currentDemAltitude.value)
+    }
 }

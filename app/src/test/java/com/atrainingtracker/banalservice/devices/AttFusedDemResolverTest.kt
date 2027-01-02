@@ -367,4 +367,40 @@ class AttFusedDemResolverTest {
         assertTrue(resolver.isShutDown)
         assertTrue(resolved.isEmpty())
     }
+
+    @Tst("TST-FIL-104.2")
+    @Test
+    fun getLatestElevationNear_enforces50mRadiusAndClearsOnResetShutDown_tstFil104_2() {
+        val lat = 48.66000
+        val lon = 9.07000
+        val resolver = AttFusedDemResolver(
+            elevationCacheDbProvider = { mockCacheDb },
+            elevationService = mockElevationService,
+            executor = InlineExecutorService(),
+            wallClockMsProvider = { 1_700_000_000_000L },
+            localHgtLookup = { _, _ -> 451.5 },
+            onElevationResolved = { resolved.add(it) }
+        )
+
+        // Before any resolution -> null
+        org.junit.Assert.assertNull(resolver.getLatestElevationNear(lat, lon))
+
+        resolver.resolveLocation(lat, lon)
+        // Exact & within 50 m (~22 m north) -> returns cached DEM
+        assertEquals(451.5, resolver.getLatestElevationNear(lat, lon)!!, 1e-6)
+        assertEquals(451.5, resolver.getLatestElevationNear(lat + 0.0002, lon)!!, 1e-6)
+        // > 50 m away (~111 m north) or non-finite -> null (prevents stale cross-location DEM leak)
+        org.junit.Assert.assertNull(resolver.getLatestElevationNear(lat + 0.001, lon))
+        org.junit.Assert.assertNull(resolver.getLatestElevationNear(Double.NaN, lon))
+
+        // reset() clears snapshot
+        resolver.reset()
+        org.junit.Assert.assertNull(resolver.getLatestElevationNear(lat, lon))
+
+        // Re-populate then shutDown() clears snapshot and returns null
+        resolver.resolveLocation(lat, lon)
+        assertEquals(451.5, resolver.getLatestElevationNear(lat, lon)!!, 1e-6)
+        resolver.shutDown()
+        org.junit.Assert.assertNull(resolver.getLatestElevationNear(lat, lon))
+    }
 }

@@ -74,9 +74,9 @@ import kotlin.math.sqrt
  */
 object OfflineTelemetryReplayHarness {
 
-    // Pure-JVM mirror constants matching live AltitudeAndSlopeDevice_ATTFused (REQ-EXP-052.2, REQ-EXP-052.3).
+    // Pure-JVM mirror constants matching live AttFusedVerticalController (REQ-EXP-052.2, REQ-EXP-052.3, REQ-FIL-104.3).
     private const val BARO_AGGREGATION_WINDOW_MS = 950L
-    private const val STARTUP_REFERENCE_GRACE_MS = 5_000L
+    private const val UNANCHORED_PUBLICATION_GRACE_MS = 90_000L
     private const val ASCENT_DESCENT_HYSTERESIS_METERS = ExtendedRtsAltitudeSlopeSmoother.ASCENT_DESCENT_HYSTERESIS_METERS
 
     private sealed interface ReplayEvent {
@@ -413,11 +413,11 @@ object OfflineTelemetryReplayHarness {
         fun recordEkfAltitude(tMs: Long) {
             if (!altitudeEkf.isInitialized) return
             if (lastAltStepMs == Long.MIN_VALUE) lastAltStepMs = tMs
-            // Mirror live AltitudeAndSlopeDevice_ATTFused startup reference grace (REQ-FIL-040.3, REQ-EXP-052.3).
+            // Mirror live AttFusedVerticalController unanchored 3-State publication grace (REQ-FIL-063.1, REQ-FIL-104.3).
             if (altitudeEkf.is3StateMode &&
                 !altitudeEkf.hasReferenceAnchor &&
                 firstBaroMs >= 0L &&
-                (tMs - firstBaroMs) in 0L until STARTUP_REFERENCE_GRACE_MS
+                (tMs - firstBaroMs) in 0L until UNANCHORED_PUBLICATION_GRACE_MS
             ) {
                 return
             }

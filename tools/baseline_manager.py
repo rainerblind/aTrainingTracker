@@ -3369,7 +3369,8 @@ def inspect_release_approval_gates(
     release_tag: str, target_ref: str, from_ref: Optional[str] = None, cutline_key: str = DEFAULT_CUTLINE_KEY,
     repo_root: str = ".", role: str = "coordinator", acceptance_checker=None, accepted_issues_fetcher=None,
     open_issues_fetcher=None, governance_checker=None, weekly_overdue_checker=None, sys5_collector=None,
-    verification_gate_checker=None, review_deviations_collector=None,
+    verification_gate_checker=None, review_deviations_collector=None, max_dossier_age_days: float = 7.0,
+    dossier_freshness_checker=None, freshness_now=None,
 ) -> Tuple[bool, Dict[str, Any], str]:
     """REQ-PRO-163.1/.2: Inspects hard gates on target_ref and snapshots open Deferred Known Issues & waivers."""
     ok_dir, dir_info, dir_msg = _resolve_release_dossier_dir(release_tag, repo_root)
@@ -3395,6 +3396,14 @@ def inspect_release_approval_gates(
     included_keys = {str(t.get("key") or "").strip().upper() for t in (acc_rep.get("accepted_tickets") or []) + (acc_rep.get("blocked_tickets") or []) if t.get("key")}
     deferred = _classify_open_scope_tickets(open_issues, cutline_key, included_keys, jira_util_mod)
     waived_items = _inspect_weekly_timers_and_deviations(repo_root, jira_util_mod, weekly_overdue_checker, review_deviations_collector)
+    if dossier_freshness_checker is not None:
+        freshness_rep = dict(dossier_freshness_checker(repo_root, dir_info["dossier_tag"], target_sha, max_dossier_age_days) or {})
+    else:
+        vrg = _import_tool_module("verify_requirement_governance")
+        freshness_rep = vrg.check_release_dossier_freshness(
+            repo_root=repo_root, release_tag=dir_info["dossier_tag"], target_ref=target_sha,
+            max_age_days=max_dossier_age_days, now=freshness_now, include_released=True,
+        )
     return True, {
         "schema_version": RELEASE_APPROVAL_SCHEMA_VERSION, "release_tag": dir_info["release_tag"],
         "sanitized_release_tag": dir_info["dossier_tag"], "dossier_tag": dir_info["dossier_tag"],
@@ -3413,6 +3422,7 @@ def inspect_release_approval_gates(
             "sys5_verification": {"passed": bool(sys5_raw.get("available")) and not sys5_devs, "available": bool(sys5_raw.get("available")), "path": sys5_raw.get("path") or f"{dir_info['dossier_rel']}/sys_verification_record.md", "deviations": sys5_devs},
             "verification_summary": {"passed": bool(vs_ok), "path": f"{dir_info['dossier_rel']}/verification_summary.md", "messages": list(vs_msgs or [])},
         },
+        "dossier_freshness": freshness_rep,
         "deferred_known_issues": deferred, "waived_items": waived_items, "_open_issues": open_issues,
     }, "OK"
 
@@ -3440,6 +3450,15 @@ def render_release_approval_markdown(payload: Dict[str, Any], preview: bool = Fa
         f"| Living-Doc Governance (`verify_requirement_governance.py`) | YES | `{'PASS' if gp['passed'] else 'FAIL'}` | `{gp['status']}` (`{gp.get('evaluated_in', 'repo_root')}`) |",
         f"| `SYS.5` Physical Verification (`sys_verification_record.md`) | {'YES' if s5_req else 'PRE-TAG'} | `{'PASS' if s5['passed'] else ('FAIL' if s5_req else 'PENDING')}` | `{s5['path']}` — {'OK' if s5['passed'] else '; '.join((s5.get('deviations') or ['missing'])[:3])} |",
         f"| `SWE.6` Release Verification (`verification_summary.md`) | {'YES' if vs_req else 'PRE-TAG'} | `{'PASS' if vs['passed'] else ('FAIL' if vs_req else 'PENDING')}` | `{vs['path']}` — {'; '.join((vs.get('messages') or ['missing'])[:2])} |",
+    ])
+    df_rep = payload.get("dossier_freshness") or {}
+    if df_rep:
+        df_dos = (df_rep.get("dossiers") or [{}])[0]
+        df_stale = bool(df_rep.get("stale", False))
+        df_reasons = df_dos.get("stale_reasons") or []
+        df_det = (f"STALE (> {df_rep.get('max_age_days', 7.0):g}d / lagging SHA): " + "; ".join(df_reasons[:4])) if df_stale else f"All active artifacts fresh (<= {df_rep.get('max_age_days', 7.0):g}d & current vs `{payload['target_short_sha']}`)"
+        lines.append(f"| Release Dossier Freshness (`{payload['dossier_rel']}/`) | ADVISORY | `{'STALE' if df_stale else 'FRESH'}` | {df_det} |")
+    lines.extend([
         "", "## 2. Included Human-Accepted Scope (`Erledigt`)",
         f"- **Included Accepted Product Tickets**: `{inc['accepted_count']}` (`{inc['accepted_sp']:.1f}` SP) in `{payload.get('from_ref') or 'ROOT'}..{payload['target_short_sha']}` (Ignored Ceremony: `{inc['ignored_ceremony_count']}`)",
         "", "## 3. Signed Management Rationale", payload.get("rationale") or "_Pending interactive PO rationale (`record-release-approval --rationale ...`)._",
@@ -4341,7 +4360,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_sra.add_argument("--json", action="store_true", help="Print JSON report")
 
     p_pra = sub.add_parser("prepare-release-approval", help="Preview SPL.2 Management Release Approval gates, Deferred Known Issues & waivers (ATT-10381).")
-    for flg, kw in (("--release", {"required": True}), ("--target-ref", {"required": True}), ("--from-ref", {"default": None}), ("--cutline-key", {"default": DEFAULT_CUTLINE_KEY}), ("--out", {"default": None}), ("--as", {"dest": "role", "default": "coordinator"}), ("--json", {"action": "store_true"})):
+    for flg, kw in (("--release", {"required": True}), ("--target-ref", {"required": True}), ("--from-ref", {"default": None}), ("--cutline-key", {"default": DEFAULT_CUTLINE_KEY}), ("--max-dossier-age-days", {"type": float, "default": 7.0}), ("--out", {"default": None}), ("--as", {"dest": "role", "default": "coordinator"}), ("--json", {"action": "store_true"})):
         p_pra.add_argument(flg, **kw)
 
     p_rra = sub.add_parser("record-release-approval", help="Record signed SPL.2 Management Release Approval, Deferred Known Issues & cut-line advancement (ATT-10381).")
@@ -4614,7 +4633,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0 if ok else 1
 
     if args.command == "prepare-release-approval":
-        ok, report, msg = prepare_release_approval(args.release, args.target_ref, from_ref=args.from_ref, cutline_key=args.cutline_key, out_path=args.out, repo_root=args.repo_root, role=args.role)
+        ok, report, msg = prepare_release_approval(args.release, args.target_ref, from_ref=args.from_ref, cutline_key=args.cutline_key, out_path=args.out, repo_root=args.repo_root, role=args.role, max_dossier_age_days=args.max_dossier_age_days)
         out_str = json.dumps({k: v for k, v in report.items() if k != "markdown_preview"} if ok else {"error": msg}, indent=2, ensure_ascii=False) if args.json else msg
         print(out_str, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1

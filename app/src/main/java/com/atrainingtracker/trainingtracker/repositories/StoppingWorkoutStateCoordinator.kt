@@ -36,6 +36,17 @@ import java.util.concurrent.atomic.AtomicLong
 internal fun safeBooleanStateFlow(flow: StateFlow<Boolean>): StateFlow<Boolean> =
     if ((flow as StateFlow<*>).value is Boolean) flow else MutableStateFlow(false)
 
+/**
+ * Returns [flow] when backed by a real nullable [Double] [StateFlow], or a `null` fallback if an
+ * unstubbed relaxed MockK proxy was returned (`REQ-FIL-104.2`).
+ */
+internal fun safeNullableDoubleStateFlow(flow: StateFlow<Double?>): StateFlow<Double?> {
+    val name = flow.javaClass.name
+    if (name.contains("Subclass") || name.contains("Mock")) return MutableStateFlow(null)
+    val current = (flow as StateFlow<*>).value
+    return if (current == null || current is Double) flow else MutableStateFlow(null)
+}
+
 /** Coordinates the non-interactive "Saving workout…" UI transition state (`REQ-TRK-109.3`). */
 internal class StoppingWorkoutStateCoordinator(
     private val scope: CoroutineScope,

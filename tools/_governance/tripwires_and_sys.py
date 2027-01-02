@@ -817,3 +817,208 @@ def verify_system_software_traceability(
     )
     return True, diagnostics, report
 
+
+DEFAULT_RELEASE_DOSSIER_MAX_AGE_DAYS = 7.0
+_RELEASE_DOSSIER_DIR_RE = re.compile(r"^V\d+\.\d+.*$")
+_RELEASE_TAG_VC_RE = re.compile(r"^(.+?)__(\d+)$")
+_HEX_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+_DOSSIER_ARTIFACTS = (
+    ("system_integration_results.json", True),
+    ("verification_summary.md", True),
+    ("management_release_approval.md", False),
+)
+
+
+def _run_freshness_git(args, repo_root, timeout=15):
+    try:
+        return subprocess.run(["git", *args], cwd=repo_root, capture_output=True, text=True, check=False, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _log_swallowed_exception("tripwires_and_sys._run_freshness_git", exc)
+        return None
+
+
+def _parse_utc_timestamp(raw_value):
+    text = str(raw_value or "").strip().strip("`")
+    if not text:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S UTC", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.datetime.strptime(text, fmt).replace(tzinfo=datetime.timezone.utc)
+        except ValueError:
+            _unmatched = fmt
+    try:
+        dt = datetime.datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+        return dt.replace(tzinfo=datetime.timezone.utc) if dt.tzinfo is None else dt.astimezone(datetime.timezone.utc)
+    except ValueError:
+        return None
+
+
+def _normalize_dossier_tag_for_freshness(raw_tag, repo_root):
+    cleaned = str(raw_tag or "").strip()
+    if not cleaned or cleaned in (".", "..") or "/" in cleaned or "\\" in cleaned or ".." in cleaned:
+        raise ValueError(f"Invalid release tag '{raw_tag}': must be a single safe path segment.")
+    m = _RELEASE_TAG_VC_RE.match(cleaned)
+    base_tag = m.group(1) if m else cleaned
+    return cleaned if os.path.isdir(os.path.join(repo_root, "docs", "releases", cleaned)) else base_tag
+
+
+def _is_shipped_release_tag(repo_root, dossier_tag):
+    res = _run_freshness_git(["tag", "-l", dossier_tag, f"{dossier_tag}__*"], repo_root)
+    return bool(res is not None and res.returncode == 0 and any(l.strip() for l in res.stdout.splitlines()))
+
+
+def _resolve_freshness_target_sha(repo_root, target_ref=None):
+    if target_ref is not None:
+        eff_ref = str(target_ref).strip()
+        if not eff_ref:
+            return "", "", ""
+    else:
+        dev_res = _run_freshness_git(["rev-parse", "-q", "--verify", "refs/heads/develop"], repo_root)
+        eff_ref = "develop" if (dev_res is not None and dev_res.returncode == 0) else "HEAD"
+    res = _run_freshness_git(["rev-parse", "--verify", f"{eff_ref}^{{commit}}"], repo_root)
+    if res is not None and res.returncode == 0 and _HEX_SHA_RE.fullmatch(res.stdout.strip()):
+        full_sha = res.stdout.strip().lower()
+        return eff_ref, full_sha, full_sha[:8]
+    return eff_ref, "", ""
+
+
+def _extract_dossier_artifact_metadata(dossier_dir, filename):
+    fpath = os.path.join(dossier_dir, filename)
+    if not os.path.isfile(fpath):
+        return None, None, None
+    try:
+        with open(fpath, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError as exc:
+        return None, None, f"unreadable ({exc})"
+    if filename == "system_integration_results.json":
+        try:
+            data = json.loads(text)
+            return ((data.get("timestamp_utc") or data.get("timestamp")), data.get("git_commit"), None) if isinstance(data, dict) else (None, None, "invalid JSON object")
+        except ValueError as exc:
+            return None, None, f"malformed JSON ({exc})"
+    if filename == "verification_summary.md":
+        m_ts = re.search(r"\*\*Generation Timestamp\*\*:\s*`?([^`\n]+?)`?(?:\s{2,}|\s*$)", text, re.MULTILINE)
+        m_sha = re.search(r"\*\*Baseline Commit\*\*:\s*`?([0-9a-fA-F]{7,40})`?", text)
+        return (m_ts.group(1).strip() if m_ts else None), (m_sha.group(1).strip() if m_sha else None), None
+    m_ts = re.search(r"\*\*Recorded\s*\(UTC\s*/\s*Local\)\*\*:\s*`?([^`/\n]+)`?", text)
+    m_sha = re.search(r"\*\*Candidate Target Ref\*\*:[^\n]*->\s*`?([0-9a-fA-F]{7,40})`?", text) or re.search(r"\*\*Baseline Commit\*\*:\s*`?([0-9a-fA-F]{7,40})`?", text)
+    raw_ts, raw_sha = (m_ts.group(1).strip() if m_ts else None), (m_sha.group(1).strip() if m_sha else None)
+    if not raw_ts or not raw_sha:
+        json_path = os.path.join(dossier_dir, "management_release_approval.json")
+        if os.path.isfile(json_path):
+            try:
+                with open(json_path, "r", encoding="utf-8") as jh:
+                    jdata = json.load(jh)
+                if isinstance(jdata, dict):
+                    raw_ts = raw_ts or (str(jdata["recorded_at_utc"]).strip() if jdata.get("recorded_at_utc") else None)
+                    raw_sha = raw_sha or (str(jdata["target_commit_sha"]).strip() if jdata.get("target_commit_sha") else None)
+            except (OSError, ValueError) as exc:
+                _log_swallowed_exception("tripwires_and_sys._extract_dossier_artifact_metadata:json_fallback", exc)
+    return raw_ts, raw_sha, None
+
+
+def _evaluate_artifact_sha_lag(repo_root, raw_sha, target_sha, unresolved_target=False):
+    if not target_sha:
+        return {"sha_status": "UNRESOLVED_TARGET_REF" if unresolved_target else "UNCHECKED", "sha_lagging": bool(unresolved_target), "commits_behind": None, "non_release_files_changed": 0}
+    cand = str(raw_sha or "").strip().lower()
+    if not _HEX_SHA_RE.fullmatch(cand):
+        return {"sha_status": "MISSING_OR_INVALID_SHA", "sha_lagging": True, "commits_behind": None, "non_release_files_changed": 0}
+    if cand == target_sha or target_sha.startswith(cand) or cand.startswith(target_sha):
+        return {"sha_status": "CURRENT", "sha_lagging": False, "commits_behind": 0, "non_release_files_changed": 0}
+    anc = _run_freshness_git(["merge-base", "--is-ancestor", cand, target_sha], repo_root)
+    if anc is None or anc.returncode != 0:
+        return {"sha_status": "DIVERGED_OR_UNKNOWN", "sha_lagging": True, "commits_behind": None, "non_release_files_changed": 0}
+    cnt_res = _run_freshness_git(["rev-list", "--count", f"{cand}..{target_sha}"], repo_root)
+    commits_behind = int(cnt_res.stdout.strip()) if (cnt_res is not None and cnt_res.returncode == 0 and cnt_res.stdout.strip().isdigit()) else None
+    diff_res = _run_freshness_git(["diff", "--name-only", f"{cand}..{target_sha}"], repo_root)
+    if diff_res is not None and diff_res.returncode == 0:
+        non_release = [p.strip().replace("\\", "/") for p in diff_res.stdout.splitlines() if p.strip() and not p.strip().replace("\\", "/").startswith("docs/releases/")]
+        if not non_release:
+            return {"sha_status": "CURRENT_DOCS_ONLY", "sha_lagging": False, "commits_behind": commits_behind or 0, "non_release_files_changed": 0}
+        return {"sha_status": "LAGGING", "sha_lagging": True, "commits_behind": commits_behind, "non_release_files_changed": len(non_release)}
+    return {"sha_status": "LAGGING", "sha_lagging": True, "commits_behind": commits_behind, "non_release_files_changed": 0}
+
+
+def check_release_dossier_freshness(
+    repo_root=None, release_tag=None, target_ref=None,
+    max_age_days=DEFAULT_RELEASE_DOSSIER_MAX_AGE_DAYS, now=None, include_released=False,
+):
+    """REQ-PRO-200.1 (ATT-11011): Evaluates release dossier freshness (> max_age_days / lagging SHA) with shipped-tag auto-scan exemption."""
+    max_days = float(max_age_days)
+    if not math.isfinite(max_days) or max_days <= 0:
+        raise ValueError(f"max_age_days must be a positive finite number, got {max_age_days!r}.")
+    root = os.path.abspath(repo_root) if repo_root else os.path.abspath(os.path.join(os.path.dirname(_facade_file()), ".."))
+    ref_now = datetime.datetime.now(datetime.timezone.utc) if now is None else (now.replace(tzinfo=datetime.timezone.utc) if now.tzinfo is None else now.astimezone(datetime.timezone.utc))
+    eff_ref, target_sha, target_short = _resolve_freshness_target_sha(root, target_ref=target_ref)
+    target_ref_error = f"explicit target_ref '{eff_ref}' could not be resolved to a valid git commit SHA" if (target_ref is not None and not target_sha) else None
+    releases_root = os.path.join(root, "docs", "releases")
+    explicit_mode = release_tag is not None
+    tags_to_check = (
+        [_normalize_dossier_tag_for_freshness(release_tag, root)] if explicit_mode
+        else (sorted(d for d in os.listdir(releases_root) if _RELEASE_DOSSIER_DIR_RE.match(d) and os.path.isdir(os.path.join(releases_root, d))) if os.path.isdir(releases_root) else [])
+    )
+    dossiers, skipped_released, stale_tags = [], [], []
+    for tag in tags_to_check:
+        shipped = _is_shipped_release_tag(root, tag)
+        if shipped and not explicit_mode and not include_released:
+            skipped_released.append(tag)
+            continue
+        dossier_dir, dossier_rel = os.path.join(releases_root, tag), f"docs/releases/{tag}"
+        if not os.path.isdir(dossier_dir):
+            dossiers.append({"release_tag": tag, "dossier_rel": dossier_rel, "exists": False, "is_released": shipped, "stale": True, "stale_reasons": [f"{dossier_rel}/ does not exist"], "artifacts": {fn: {"exists": False, "status": "missing", "stale": req} for fn, req in _DOSSIER_ARTIFACTS}})
+            stale_tags.append(tag)
+            continue
+        artifacts, stale_reasons = {}, []
+        for fname, required_if_active in _DOSSIER_ARTIFACTS:
+            if not os.path.isfile(os.path.join(dossier_dir, fname)):
+                art_stale = bool(required_if_active)
+                artifacts[fname] = {"exists": False, "status": "missing", "stale": art_stale, "age_days": None, "timestamp_utc": None, "commit_sha": None, "sha_status": "MISSING", "reasons": [f"{fname} missing"] if art_stale else []}
+                if art_stale:
+                    stale_reasons.append(f"{fname}: missing")
+                continue
+            raw_ts, raw_sha, parse_err = _extract_dossier_artifact_metadata(dossier_dir, fname)
+            art_reasons, age_days, ts_iso = [], None, None
+            if parse_err:
+                art_reasons.append(parse_err)
+                sha_eval = {"sha_status": "UNPARSEABLE", "sha_lagging": True, "commits_behind": None, "non_release_files_changed": 0}
+            else:
+                parsed_dt = _parse_utc_timestamp(raw_ts)
+                if parsed_dt is None:
+                    art_reasons.append("missing or unparseable timestamp")
+                else:
+                    ts_iso = parsed_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+                    age_days = round((ref_now - parsed_dt).total_seconds() / 86400.0, 2)
+                    if age_days > max_days:
+                        art_reasons.append(f"stale age {age_days:.1f}d > {max_days:g}d")
+                sha_eval = _evaluate_artifact_sha_lag(root, raw_sha, target_sha, unresolved_target=bool(target_ref_error))
+                if sha_eval["sha_lagging"]:
+                    behind = sha_eval["commits_behind"]
+                    art_reasons.append(target_ref_error if sha_eval["sha_status"] == "UNRESOLVED_TARGET_REF" else (f"lagging {eff_ref} ({target_short}) by {behind} commit(s)" if behind is not None else f"SHA {str(raw_sha or 'NONE')[:8]} {sha_eval['sha_status'].lower()} vs {eff_ref} ({target_short})"))
+            art_stale = bool(art_reasons)
+            artifacts[fname] = {"exists": True, "status": "stale" if art_stale else "fresh", "stale": art_stale, "age_days": age_days, "timestamp_utc": ts_iso, "commit_sha": str(raw_sha).strip() if raw_sha else None, "sha_status": sha_eval["sha_status"], "commits_behind": sha_eval["commits_behind"], "non_release_files_changed": sha_eval["non_release_files_changed"], "reasons": art_reasons}
+            stale_reasons.extend(f"{fname}: {r}" for r in art_reasons)
+        is_stale = bool(stale_reasons)
+        dossiers.append({"release_tag": tag, "dossier_rel": dossier_rel, "exists": True, "is_released": shipped, "stale": is_stale, "stale_reasons": stale_reasons, "artifacts": artifacts})
+        if is_stale:
+            stale_tags.append(tag)
+    return {"evaluated_at_utc": ref_now.strftime("%Y-%m-%dT%H:%M:%SZ"), "target_ref": eff_ref, "target_commit_sha": target_sha, "target_short_sha": target_short, "target_ref_error": target_ref_error, "max_age_days": max_days, "stale": bool(stale_tags or target_ref_error), "stale_count": len(stale_tags), "stale_tags": stale_tags, "skipped_released_tags": skipped_released, "dossiers": dossiers}
+
+
+def verify_release_dossier_freshness(
+    repo_root=None, release_tag=None, target_ref=None,
+    max_age_days=DEFAULT_RELEASE_DOSSIER_MAX_AGE_DAYS, now=None, fail_on_stale=False, include_released=False,
+):
+    """REQ-PRO-200.1 (ATT-11011): Advisory WARNING by default; fail-closed ERROR when fail_on_stale=True or explicit target_ref is unresolvable."""
+    report = check_release_dossier_freshness(repo_root=repo_root, release_tag=release_tag, target_ref=target_ref, max_age_days=max_age_days, now=now, include_released=include_released)
+    if report.get("target_ref_error"):
+        return False, [f"ERROR: Release dossier freshness check failed (ATT-11011): {report['target_ref_error']}."]
+    skipped = report["skipped_released_tags"]
+    skip_note = f"; skipped {len(skipped)} shipped release(s): {', '.join(skipped)}" if skipped else ""
+    if not report["stale"]:
+        return True, [f"PASS: Release dossier freshness verified ({len(report['dossiers'])} active dossier(s) fresh <= {report['max_age_days']:g}d vs {report['target_ref']}@{report['target_short_sha'] or 'N/A'}{skip_note})."]
+    prefix = "ERROR" if fail_on_stale else "WARNING"
+    msgs = [f"{prefix}: Release dossier '{dos['dossier_rel']}/' is stale vs {report['target_ref']}@{report['target_short_sha'] or 'N/A'} (> {report['max_age_days']:g}d / lagging SHA — ATT-11011): {'; '.join(dos['stale_reasons'])}." for dos in report["dossiers"] if dos["stale"]]
+    return (not fail_on_stale), msgs
+
+
