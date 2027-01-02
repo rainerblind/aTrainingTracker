@@ -4067,6 +4067,78 @@ class AttFusedDeviceTest {
         }
     }
 
+    @Test
+    @Tst("TST-FIL-104.3")
+    fun testBasementColdStartUnanchoredGrace_suppressesIsa90sAnchorsCleanlyAt20sAndPreservesTwoState_tstFil104_3() {
+        // Part A (2026-12-29_121601 basement exit profile): 3-State mode (DEM+GPS), 970.79 hPa (~361 m ISA) at t=0..19 s
+        // MUST emit null (zero -74 m leak), then KnownLocation calibrate(435.0) at t=20 s publishes 435.0 m with 0.0 m ascent/descent.
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        AttFusedAltitudePreferences.setGpsEnabled(mockContext, true)
+        every { mockCacheDb.getElevationItem(any<Double>(), any<Double>(), any<Int>()) } returns null
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+
+        val basementDevice = TestableAttFusedDevice()
+        try {
+            for (sec in 0..19) {
+                fakeMonoMs = 10_000L + sec * 1_000L
+                basementDevice.onSensorChanged(pressureEvent(970.79f, fakeMonoMs))
+                basementDevice.calculateVerticalMetrics(fakeMonoMs)
+                assertNull("t=${sec}s in basement must NOT leak raw ISA 361 m altitude", basementDevice.mVerticalAltitudeSensor?.value)
+            }
+            assertFalse(basementDevice.verticalEkf.hasReferenceAnchor)
+            assertEquals(0.0, basementDevice.mAscentSensor?.value ?: 0.0, 1e-6)
+            assertEquals(0.0, basementDevice.mDescentSensor?.value ?: 0.0, 1e-6)
+
+            // Athlete exits basement at t=20 s -> Zu Hause (435.0 m) calibrates cleanly with zero +73.96 m jump
+            fakeMonoMs = 30_000L
+            assertTrue(basementDevice.calibrateAltimeter(435.0))
+            assertTrue(basementDevice.verticalEkf.hasReferenceAnchor)
+            assertEquals(435.0, basementDevice.mVerticalAltitudeSensor?.value?.toDouble()!!, 0.05)
+            assertEquals(0.0, basementDevice.mAscentSensor?.value ?: 0.0, 1e-6)
+            assertEquals(0.0, basementDevice.mDescentSensor?.value ?: 0.0, 1e-6)
+        } finally {
+            basementDevice.shutDown()
+        }
+
+        // Part B: 3-State delayed DEM/GPS arrival at t=25 s anchors immediately; total blackout >= 90 s falls back cleanly
+        val blackoutDevice = TestableAttFusedDevice()
+        try {
+            fakeMonoMs = 10_000L
+            blackoutDevice.onSensorChanged(pressureEvent(970.79f, fakeMonoMs))
+            blackoutDevice.calculateVerticalMetrics(fakeMonoMs)
+            assertNull(blackoutDevice.mVerticalAltitudeSensor?.value)
+
+            // At t=89 s (< UNANCHORED_PUBLICATION_GRACE_MS = 90_000L) still deferred
+            fakeMonoMs = 99_000L
+            blackoutDevice.onSensorChanged(pressureEvent(970.79f, fakeMonoMs))
+            blackoutDevice.calculateVerticalMetrics(fakeMonoMs)
+            assertNull("t=89 s unanchored 3-State must remain deferred", blackoutDevice.mVerticalAltitudeSensor?.value)
+
+            // At t=90 s (>= 90_000L) falls back deterministically to relative barometric altitude
+            fakeMonoMs = 100_000L
+            blackoutDevice.onSensorChanged(pressureEvent(970.79f, fakeMonoMs))
+            blackoutDevice.calculateVerticalMetrics(fakeMonoMs)
+            assertNotNull("t=90 s timeout must fall back to relative barometric publication", blackoutDevice.mVerticalAltitudeSensor?.value)
+        } finally {
+            blackoutDevice.shutDown()
+        }
+
+        // Part C: 2-State barometer-only mode publishes immediately on sample #1 (t=0 s) and getCurrentDemAltitude returns null when DEM disabled
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, false)
+        AttFusedAltitudePreferences.setGpsEnabled(mockContext, false)
+        val twoStateDevice = TestableAttFusedDevice()
+        try {
+            fakeMonoMs = 10_000L
+            twoStateDevice.onSensorChanged(pressureEvent(970.79f, fakeMonoMs))
+            assertNotNull("2-State barometer-only mode must publish immediately at t=0 s", twoStateDevice.mVerticalAltitudeSensor?.value)
+            assertNull("getCurrentDemAltitude must return null when DEM is disabled", twoStateDevice.getCurrentDemAltitude(48.66, 9.07))
+        } finally {
+            twoStateDevice.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0

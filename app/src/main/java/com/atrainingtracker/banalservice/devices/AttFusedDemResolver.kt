@@ -74,7 +74,11 @@ class AttFusedDemResolver @JvmOverloads constructor(
         private const val NULL_ISLAND_EPSILON = 1e-5
         private const val CORRUPT_ZERO_SEED_EPSILON = 1e-4
         private const val DEM_CACHE_SEARCH_RADIUS = 2
+        private const val E5_COORDINATE_SCALE = 1e5
+        const val MAX_LOCAL_DEM_MATCH_METERS = 50.0
     }
+
+    private data class DemCacheSnapshot(val latE5: Int, val lonE5: Int, val altitudeM: Double)
 
     private val isDemQueryInFlight = AtomicBoolean(false)
     private val hasTriggeredSeeding = AtomicBoolean(false)
@@ -83,9 +87,8 @@ class AttFusedDemResolver @JvmOverloads constructor(
     var isShutDown: Boolean = false
         private set
 
-    @Volatile private var lastLatE5: Int = Int.MIN_VALUE
-    @Volatile private var lastLonE5: Int = Int.MIN_VALUE
-    @Volatile private var lastAltitude: Double = Double.NaN
+    @Volatile
+    private var latestSnapshot: DemCacheSnapshot? = null
 
     /**
      * Triggers one-shot idempotent background seeding of `ElevationCache.db` from saved routes and
@@ -120,7 +123,8 @@ class AttFusedDemResolver @JvmOverloads constructor(
         if (!validCoords) return
         val latE5 = ElevationCacheDatabaseManager.toE5(latitude)
         val lonE5 = ElevationCacheDatabaseManager.toE5(longitude)
-        if (latE5 == lastLatE5 && lonE5 == lastLonE5 && !lastAltitude.isNaN()) return
+        val cached = latestSnapshot
+        if (cached != null && latE5 == cached.latE5 && lonE5 == cached.lonE5) return
         try {
             executor.execute { resolveOnWorker(latitude, longitude, latE5, lonE5) }
         } catch (e: Exception) {
@@ -128,11 +132,26 @@ class AttFusedDemResolver @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Lock-free spatial lookup of the most recently resolved DEM elevation (`REQ-FIL-104.2`),
+     * returning `null` when shut down, unpopulated, non-finite, or further than
+     * [MAX_LOCAL_DEM_MATCH_METERS] from ([latitude], [longitude]).
+     */
+    fun getLatestElevationNear(latitude: Double, longitude: Double): Double? {
+        val snapshot = if (isShutDown) null else latestSnapshot
+        val alt = snapshot?.altitudeM?.takeIf { it.isFinite() } ?: return null
+        val distM = KnownLocationCalibrationPolicy.haversineDistanceMeters(
+            latitude,
+            longitude,
+            snapshot.latE5 / E5_COORDINATE_SCALE,
+            snapshot.lonE5 / E5_COORDINATE_SCALE
+        )
+        return if (distM <= MAX_LOCAL_DEM_MATCH_METERS) alt else null
+    }
+
     /** Clears coordinate dedup cache at workout accumulator boundaries. */
     fun reset() {
-        lastLatE5 = Int.MIN_VALUE
-        lastLonE5 = Int.MIN_VALUE
-        lastAltitude = Double.NaN
+        latestSnapshot = null
     }
 
     /** Marks shut down and stops executor non-blockingly (never awaits under lock). */
@@ -238,9 +257,7 @@ class AttFusedDemResolver @JvmOverloads constructor(
 
     private fun emitIfActive(latE5: Int, lonE5: Int, elevationM: Double) {
         if (isShutDown || !elevationM.isFinite()) return
-        lastLatE5 = latE5
-        lastLonE5 = lonE5
-        lastAltitude = elevationM
+        latestSnapshot = DemCacheSnapshot(latE5, lonE5, elevationM)
         if (!isShutDown) onElevationResolved(elevationM)
     }
 }

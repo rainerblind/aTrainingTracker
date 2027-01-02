@@ -20,6 +20,7 @@ package com.atrainingtracker.banalservice.devices
 
 import com.atrainingtracker.banalservice.devices.KnownLocationCalibrationPolicy.RejectionReason
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -406,5 +407,111 @@ class KnownLocationCalibrationPolicyTest {
         )
         assertFalse(bakeryRim2.shouldCalibrate)
         assertEquals(RejectionReason.OUTSIDE_CALIBRATION_PROXIMITY, bakeryRim2.reason)
+    }
+
+    @Test
+    @Tst("TST-FIL-104.1")
+    fun testMidWorkoutNonAuthoritativeBlocked_vsLockedManualAndUncalibratedAllowed_tstFil104_1() {
+        // 1. All 4 mid-run unlocked INTERNET_DEM sites from 2026-12-29_121601 (d <= 30 m, acc <= 15 m) MUST be rejected
+        //    with NON_AUTHORITATIVE_MID_WORKOUT when isActiveWorkout && isAlreadyCalibrated, even if DEM also disagrees.
+        data class MidRunSite(val name: String, val d: Double, val acc: Double, val refAlt: Double, val curAlt: Double, val demAlt: Double, val elapsedMs: Long)
+        val unlockedSites = listOf(
+            MidRunSite("Pulsweg", 25.7, 6.0, 442.0, 436.88, 439.1, 205_000L),
+            MidRunSite("Hanns-Klemm-Straße", 28.9, 11.7, 469.0, 464.98, 450.0, 1_809_000L), // >15m DEM diff still returns NON_AUTHORITATIVE_MID_WORKOUT
+            MidRunSite("Carl-Zeiss-Straße", 29.7, 13.8, 459.0, 455.56, 452.0, 1_924_000L),
+            MidRunSite("Schönaich Roter Berg", 23.9, 8.0, 444.0, 448.04, 446.0, 2_632_000L)
+        )
+        for (site in unlockedSites) {
+            val res = KnownLocationCalibrationPolicy.evaluate(
+                distanceMeters = site.d,
+                geofenceRadiusMeters = 200,
+                accuracyMeters = site.acc,
+                referenceAltitudeMeters = site.refAlt,
+                isLocked = false,
+                elevationSource = ElevationSource.INTERNET_DEM,
+                localDemAltitudeMeters = site.demAlt,
+                isActiveWorkout = true,
+                isAlreadyCalibrated = true,
+                currentCalibratedAltitudeMeters = site.curAlt,
+                elapsedSinceLastCalibrationMs = site.elapsedMs
+            )
+            assertFalse("${site.name} must NOT hard-recalibrate mid-workout", res.shouldCalibrate)
+            assertEquals("${site.name} must return NON_AUTHORITATIVE_MID_WORKOUT", RejectionReason.NON_AUTHORITATIVE_MID_WORKOUT, res.reason)
+        }
+
+        // 2. Non-authoritative sources (AUTO_LEARNED, LEGACY_RAW, null) blocked even when currentCalibratedAltitudeMeters == null
+        for (src in listOf<ElevationSource?>(ElevationSource.AUTO_LEARNED, ElevationSource.LEGACY_RAW, null)) {
+            val res = KnownLocationCalibrationPolicy.evaluate(
+                distanceMeters = 5.0,
+                geofenceRadiusMeters = 200,
+                accuracyMeters = 5.0,
+                referenceAltitudeMeters = 450.0,
+                isLocked = false,
+                elevationSource = src,
+                localDemAltitudeMeters = 450.0,
+                isActiveWorkout = true,
+                isAlreadyCalibrated = true,
+                currentCalibratedAltitudeMeters = null,
+                elapsedSinceLastCalibrationMs = 600_000L
+            )
+            assertFalse("Unlocked source=$src must be rejected mid-workout even with null currentAlt", res.shouldCalibrate)
+            assertEquals(RejectionReason.NON_AUTHORITATIVE_MID_WORKOUT, res.reason)
+        }
+
+        // 3. Criterion 2: Authoritative locked OR MANUAL_USER sites remain permitted mid-workout within weather-drift envelope
+        val lockedMidRun = KnownLocationCalibrationPolicy.evaluate(
+            distanceMeters = 10.0,
+            geofenceRadiusMeters = 300,
+            accuracyMeters = 6.0,
+            referenceAltitudeMeters = 435.0,
+            isLocked = true,
+            elevationSource = ElevationSource.INTERNET_DEM,
+            isActiveWorkout = true,
+            isAlreadyCalibrated = true,
+            currentCalibratedAltitudeMeters = 438.0,
+            elapsedSinceLastCalibrationMs = 1_800_000L
+        )
+        assertTrue("Locked site within drift envelope must remain permitted mid-workout", lockedMidRun.shouldCalibrate)
+        assertEquals(RejectionReason.NONE, lockedMidRun.reason)
+
+        val manualMidRun = KnownLocationCalibrationPolicy.evaluate(
+            distanceMeters = 10.0,
+            geofenceRadiusMeters = 300,
+            accuracyMeters = 6.0,
+            referenceAltitudeMeters = 435.0,
+            isLocked = false,
+            elevationSource = ElevationSource.MANUAL_USER,
+            isActiveWorkout = true,
+            isAlreadyCalibrated = true,
+            currentCalibratedAltitudeMeters = 438.0,
+            elapsedSinceLastCalibrationMs = 1_800_000L
+        )
+        assertTrue("MANUAL_USER site within drift envelope must remain permitted mid-workout", manualMidRun.shouldCalibrate)
+        assertEquals(RejectionReason.NONE, manualMidRun.reason)
+
+        // 4. Uncalibrated startup & READY standby unlocked sites remain permitted when local DEM agrees (and blocked when >15m off)
+        assertTrue(
+            "Uncalibrated startup at unlocked site agreeing with DEM must remain permitted",
+            KnownLocationCalibrationPolicy.evaluate(
+                distanceMeters = 8.0, geofenceRadiusMeters = 200, accuracyMeters = 5.0,
+                referenceAltitudeMeters = 442.0, isLocked = false, elevationSource = ElevationSource.INTERNET_DEM,
+                localDemAltitudeMeters = 440.0, isActiveWorkout = true, isAlreadyCalibrated = false
+            ).shouldCalibrate
+        )
+        assertTrue(
+            "READY standby at unlocked site agreeing with DEM must remain permitted",
+            KnownLocationCalibrationPolicy.evaluate(
+                distanceMeters = 8.0, geofenceRadiusMeters = 200, accuracyMeters = 5.0,
+                referenceAltitudeMeters = 442.0, isLocked = false, elevationSource = ElevationSource.INTERNET_DEM,
+                localDemAltitudeMeters = 440.0, isActiveWorkout = false, isAlreadyCalibrated = true
+            ).shouldCalibrate
+        )
+        val uncalibratedDemMismatch = KnownLocationCalibrationPolicy.evaluate(
+            distanceMeters = 8.0, geofenceRadiusMeters = 200, accuracyMeters = 5.0,
+            referenceAltitudeMeters = 469.0, isLocked = false, elevationSource = ElevationSource.INTERNET_DEM,
+            localDemAltitudeMeters = 450.0, isActiveWorkout = true, isAlreadyCalibrated = false
+        )
+        assertFalse(uncalibratedDemMismatch.shouldCalibrate)
+        assertEquals(RejectionReason.UNLOCKED_DEM_MISMATCH, uncalibratedDemMismatch.reason)
     }
 }

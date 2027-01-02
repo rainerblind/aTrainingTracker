@@ -70,6 +70,7 @@ object KnownLocationCalibrationPolicy {
         INVALID_GEOFENCE_RADIUS,
         OUTSIDE_CALIBRATION_PROXIMITY,
         UNTRUSTED_GNSS_ACCURACY,
+        NON_AUTHORITATIVE_MID_WORKOUT,
         UNLOCKED_DEM_MISMATCH,
         IMPLAUSIBLE_MID_WORKOUT_DELTA
     }
@@ -185,6 +186,14 @@ object KnownLocationCalibrationPolicy {
         }
 
         val isAuthoritative = isLocked || elevationSource == ElevationSource.MANUAL_USER
+        if (isActiveWorkout && isAlreadyCalibrated && !isAuthoritative) {
+            return Decision(
+                shouldCalibrate = false,
+                reason = RejectionReason.NON_AUTHORITATIVE_MID_WORKOUT,
+                effectiveCalibrationRadiusMeters = effectiveRadius
+            )
+        }
+
         if (!isAuthoritative &&
             localDemAltitudeMeters != null &&
             localDemAltitudeMeters.isFinite() &&

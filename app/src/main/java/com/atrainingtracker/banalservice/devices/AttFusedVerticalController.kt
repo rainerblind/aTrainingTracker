@@ -95,6 +95,7 @@ class AttFusedVerticalController(
         const val BARO_AGGREGATION_WINDOW_MS = 950L
         private const val CLOCK_SKEW_TOLERANCE_MS = 500L
         const val STARTUP_REFERENCE_GRACE_MS = 5_000L
+        const val UNANCHORED_PUBLICATION_GRACE_MS = 90_000L
     }
 
     val ekf = KinematicAltitudeSlopeEkf()
@@ -571,7 +572,7 @@ class AttFusedVerticalController(
         if (startupGraceStartTimestampMs < 0L) {
             startupGraceStartTimestampMs = firstBaroTimestampMs
         }
-        return (nowMs - firstBaroTimestampMs) in 0L until STARTUP_REFERENCE_GRACE_MS
+        return (nowMs - firstBaroTimestampMs) in 0L until UNANCHORED_PUBLICATION_GRACE_MS
     }
 
     private fun resetAscentDescentAnchor() {

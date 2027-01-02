@@ -1276,7 +1276,6 @@ public class BANALService
             return deviceManager != null ? deviceManager.getNewRemoteDeviceTypeCurrentlySearchingFor() : null;
         }
 
-
         public Set<SensorType> getAvailableSensorTypeSet() {
             return BANALService.this.getAvailableSensorTypeSet();
         }
@@ -1310,9 +1309,7 @@ public class BANALService
             return BANALService.getAllFilteredSensorData();
         }
 
-        public SensorData getBestSensorData(SensorType sensorType) {
-            return getSensorData(sensorType);
-        }
+        public SensorData getBestSensorData(SensorType sensorType) { return getSensorData(sensorType); }
 
         public boolean calibrateAltimeter(double referenceAltitude) {
             DeviceManager deviceManager = cDeviceManager;
@@ -1322,6 +1319,12 @@ public class BANALService
         public boolean isAltimeterCalibrated() {
             DeviceManager deviceManager = cDeviceManager;
             return deviceManager != null && deviceManager.isAltimeterCalibrated();
+        }
+
+        @Nullable
+        public Double getCurrentDemAltitude(double latitude, double longitude) {
+            DeviceManager dm = cDeviceManager;
+            return dm != null ? dm.getCurrentDemAltitude(latitude, longitude) : null;
         }
 
         public long getSourceDeviceId(SensorType sensorType) {
@@ -1338,14 +1341,10 @@ public class BANALService
             return -1;
         }
 
-        public String getMainSensorStringValue(long deviceID) {
-            return BANALService.this.getMainSensorStringValue(deviceID);
-        }
+        public String getMainSensorStringValue(long deviceID) { return BANALService.this.getMainSensorStringValue(deviceID); }
 
         @NonNull
-        public BSportType getBSportType() {
-            return BANALService.this.getBSportType();
-        }
+        public BSportType getBSportType() { return BANALService.this.getBSportType(); }
 
         /** Tier 1 (user selection) or Tier 2 (external hardware) sport type only (REQ-FIL-030.2, REQ-WKO-041.6). */
         @NonNull

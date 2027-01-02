@@ -96,7 +96,8 @@ class TrackingTabsViewModel(
         val knownLocations: List<com.atrainingtracker.trainingtracker.repositories.KnownLocationItem>,
         val isCalibrated: Boolean,
         val trackingMode: TrackingMode,
-        val currentAltitude: Double?
+        val currentAltitude: Double?,
+        val localDemAltitude: Double? = null
     )
 
     private val bellSynthesizerLock = Any()
@@ -255,12 +256,15 @@ class TrackingTabsViewModel(
         val modeFlow = banalServiceRepository.trackingMode.asFlow()
             .onStart { emit(banalServiceRepository.trackingMode.value ?: TrackingMode.READY) }
             .distinctUntilChanged()
+        val demAltitudeFlow = com.atrainingtracker.trainingtracker.repositories
+            .safeNullableDoubleStateFlow(banalServiceRepository.currentDemAltitude)
         kotlinx.coroutines.flow.combine(
             baseInputsFlow,
             modeFlow,
-            banalServiceRepository.currentAltitude
-        ) { base, mode, currentAlt ->
-            base.copy(trackingMode = mode, currentAltitude = currentAlt)
+            banalServiceRepository.currentAltitude,
+            demAltitudeFlow
+        ) { base, mode, currentAlt, localDemAlt ->
+            base.copy(trackingMode = mode, currentAltitude = currentAlt, localDemAltitude = localDemAlt)
         }.map { input ->
             evaluateAndApplyLocationCalibration(input)
         }.stateIn(
@@ -313,7 +317,7 @@ class TrackingTabsViewModel(
             referenceAltitudeMeters = closestItem.altitude,
             isLocked = closestItem.isLocked,
             elevationSource = closestItem.source,
-            localDemAltitudeMeters = null,
+            localDemAltitudeMeters = input.localDemAltitude,
             isActiveWorkout = isActiveWorkout,
             isAlreadyCalibrated = input.isCalibrated,
             currentCalibratedAltitudeMeters = input.currentAltitude,

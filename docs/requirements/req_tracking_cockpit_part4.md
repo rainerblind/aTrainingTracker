@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.129  
+**Version**: 1.0.131  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW52 @ 5c891d1c  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 39
+**Total Requirements**: 40
 
 ---
 
@@ -1001,6 +1001,33 @@
 
 ---
 
+### REQ-FIL-104: Authoritative-Only Mid-Workout KnownLocation Hard-Recalibration, Live Local DEM Wiring & Extended 3-State Unanchored Startup Suppression (`ATT-11024`) [Verified]
+- **Target Release**: `V5.0.1`
+- **Tests**: `TST-FIL-104`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008` — Refines live `ATT Fused` barometric calibration gating, lock-free live local DEM exposure, and 3-State unanchored startup publication suppression (zero new external sensors, RF profiles, HALs, UI/strings, or DB migrations).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `KnownLocationCalibrationPolicy.kt`, `AttFusedVerticalController.kt`, `AttFusedDemResolver.kt`, `AttFusedDevice.kt`, `DeviceManager.java`, `BANALService.java`, `BANALServiceRepository.kt`, `StoppingWorkoutStateCoordinator.kt`, `TrackingTabsViewModel.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: During Pixel 10 field testing (`2026-12-29_121601`, `ATT-11024`), starting indoors leaked raw ISA altitude `361.04 m` (`-74 m`) after `5 s` until `Zu Hause` (`435.0 m`) calibrated at `t=20 s`, while hardcoded `localDemAltitudeMeters = null` and unrestricted mid-workout unlocked `INTERNET_DEM` snaps injected `+10 m` altitude bias and `+31.9 m` (`+17.4%`) extra ascent.
+- **Description**:
+  1. *Authoritative-Only Mid-Workout Auto-Recalibration (`REQ-FIL-104.1`)*: When `isActiveWorkout && isAlreadyCalibrated`, `KnownLocationCalibrationPolicy.evaluate()` SHALL reject non-authoritative sites (`!isLocked && elevationSource != ElevationSource.MANUAL_USER`) with `RejectionReason.NON_AUTHORITATIVE_MID_WORKOUT` prior to `UNLOCKED_DEM_MISMATCH` and regardless of `currentCalibratedAltitudeMeters` nullability, while preserving locked/`MANUAL_USER` mid-workout recalibration within `maxMidWorkoutAutoDeltaMeters(elapsedMs)` and uncalibrated/`READY` unlocked startup calibration.
+  2. *Live Lock-Free Spatial DEM Wiring (`REQ-FIL-104.2`)*: `AttFusedDemResolver` SHALL publish an atomic `@Volatile` coordinate-altitude snapshot exposed via lock-free `getLatestElevationNear(lat, lon)` (`<= 50.0 m` Haversine) through `AttFusedDevice` -> `DeviceManager` -> `BANALServiceComm` -> `BANALServiceRepository.currentDemAltitude` (cleared on null location and binder disconnect, `0` Main/1-Hz SQLite/I/O) and subscribed reactively in `TrackingTabsViewModel` so `localDemAltitudeMeters` enforces `UNLOCKED_DEM_MISMATCH` (`> 15.0 m`).
+  3. *Extended 3-State Unanchored Startup Suppression & 2-State / GPS-Grace Parity (`REQ-FIL-104.3`)*: `AttFusedVerticalController` SHALL separate `UNANCHORED_PUBLICATION_GRACE_MS = 90_000L` (used by `shouldDeferUnanchoredPublication()`) from `STARTUP_REFERENCE_GRACE_MS = 5_000L` (preserved for `shouldDeferGpsForStartupDemGrace()`), suppressing unanchored 3-State ISA leaks across `[0, 90_000) ms` while publishing immediately on any anchor, falling back at `>= 90_000 ms`, and preserving immediate 2-State barometer-only publication.
+  4. *Replay Parity & Architectural Invariants (`REQ-FIL-104.4`)*: `OfflineTelemetryReplayHarness` SHALL mirror `UNANCHORED_PUBLICATION_GRACE_MS = 90_000L` while preserving manual `calibrateAltitude()`, `200–300 m` naming geofences, `ErtsDemReferenceResolver` offline KnownLocation anchoring, pure-Kotlin domain portability (`ADR-008`), and the 3-level non-nesting lock hierarchy (`REQ-FIL-064.2`).
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Refines `REQ-FIL-051.1`/`.2.1` (`KnownLocationCalibrationPolicy.kt`, `TrackingTabsViewModel.kt`) and `REQ-FIL-063.1` / `REQ-FIL-072.3` (`AttFusedVerticalController.kt`).
+  - **Historical Origin & Commit Trace**: `92f6c69e` (`ATT-9753`), `e1641c0c` (`ATT-9854`), `ada2b62e` (`ATT-9859`), `755e0b2f` (`ATT-9957`), `d1b20ddf` (`ATT-10623`).
+  - **Root Reason for Existing Formulation**: `ATT-9753` gated outer-rim snaps on `<= 30 m` / `acc <= 15 m` / drift envelope while leaving `localDemAltitudeMeters = null` live; `ATT-9854` stopped pre-start `READY` ISA leaks while keeping `5 s` offline fallback.
+  - **Preservation of Core Invariants**: Preserves locked/`MANUAL_USER` mid-workout recalibration, uncalibrated/`READY` unlocked startup calibration, manual `calibrateAltitude()`, `200–300 m` geofence naming, `0.5 m` idempotency, `STARTUP_REFERENCE_GRACE_MS = 5_000L` GPS-vs-DEM deferral (`REQ-FIL-058`), 2-State immediate publication, `reanchorOnResume()`, `onAccumulatorsReset()`, and `>= 90 s` offline fallback.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an active calibrated workout passing `<= 30 m` of unlocked `INTERNET_DEM` sites vs locked/`MANUAL_USER` sites, *When* evaluated, *Then* unlocked sites return `NON_AUTHORITATIVE_MID_WORKOUT` (`0` hard-snaps) while locked/`MANUAL_USER` sites within drift envelope remain permitted.
+  - *Given* an uncalibrated altimeter near an unlocked site disagreeing with live `currentDemAltitude` by `> 15.0 m`, *When* evaluated by `TrackingTabsViewModel`, *Then* `localDemAltitudeMeters` populates and `UNLOCKED_DEM_MISMATCH` blocks calibration.
+  - *Given* a 3-State basement start (`970.79 hPa` / `361.04 m` raw ISA) anchoring at `t=20 s` (`Zu Hause` `435.0 m`) vs total blackout `>= 90 s` vs 2-State barometer-only, *When* processed by `AttFusedVerticalController`, *Then* `t=1..19 s` emits `null`, `t=20 s` publishes `435.0 m` (`0.0 m` ascent/descent), `>= 90 s` falls back cleanly, and 2-State publishes immediately at `t=0 s`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1135,3 +1162,5 @@
 | `1.0.127` | 2027-01-01 | Lane 3 Author (`ATT-11025`, `--as agent1`) | `ATT-11025` | Promoted `REQ-FIL-086` (`.1`–`.4`) and `REQ-FIL-095` (`.1`–`.4`, symmetric with `TST-FIL-086` & `TST-FIL-095` `v1.0.149`) to `[Verified]` with grounded `ErtsExternalDistanceConserver.kt` (`327/800`) and `ExtendedRtsOdometrySmoother.kt` (`1,377/1,385`) after Gate 3 (`ATT-11100`) PASS, `144/144` Tier-1 targeted & contract PASS across `11` suites (`:app:detekt` `0`, `INSTALL_REQUIRED=false`), SWE.3 `fusion_ekf.md` (`v1.0.77`) sync, Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-11025_walkthrough.md`), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-11025/`; `N/A - 0 string changes`). |
 | `1.0.128` | 2027-01-01 | Lane 3 Author (`ATT-11049`, `--as agent1`) | `ATT-11049` | Refined `REQ-CON-084` (`.1`–`.5`, `[Planned]`, symmetric with `TST-CON-085` `v1.0.150`, `SYSREQ-TRK-006`, 4-field Chesterton's Fence, `REQ-PRO-161` Q1–Q5 atomic single-`SHALL` compliant) for pure signal-driven BLE `1%` balance detection (removing hardcoded brand/name matching), `V5.0.0`-compatible bits `16..17` encoding (`0 = STANDARD_HALF_PERCENT`, `1 = USER_OPTED_OUT_HALF_PERCENT`, `2 = AUTO_CORRECTED_ONE_PERCENT`), off-Main async DB persistence + cache sync, cumulative `>= 3`-packet self-healing, conditional explanatory `EditDeviceDialog` card + toggle hidden on compliant power meters, and 9-locale string update (3 active keys, 3 unused 3-way keys pruned). |
 | `1.0.129` | 2027-01-01 | Lane 3 Author (`ATT-11049`, `--as agent1`) | `ATT-11049` | Promoted `REQ-CON-084` (`.1`–`.5`, symmetric with `TST-CON-085` `v1.0.151`) to `[Verified]` after Gate 3 (`ATT-11094`) PASS, Stage 4 implementation enforcing shared `BIKE_POWER_SENSOR_FLAGS_LOCK` RMW monitor, true 15-sample sliding ring buffer & atomic self-heal reset, lazy off-Main `"BTLEPowerBalance-DB-IO"` executor + `AtomicLong` generation fence, and conditional M3 card + `AttFusedToggleRow` hidden on compliant power meters, `140/140` Tier-1 targeted PASS across 13 suites (`11/11` `@Tst("TST-CON-085.*")` methods, 9/9 `TranslationParityTest`), 5 visually inspected `Rule 8.5` PNGs (`en`/`de` 130%/`pl` 130% + live `emulator-5554` `Assioma Duo` hidden & `ZW73-59847` card persisting `131077 -> 65541` with `0` crashes), SWE.3 `my_btle_device.md` (`v1.0.70`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-11049/`. |
+| `1.0.130` | 2027-01-01 | Lane 1 Author (`ATT-11024`, `--as agent1`) | `ATT-11024` | Added `[Implemented]` `REQ-FIL-104` (`.1`–`.4`, linked to `TST-FIL-104` `v1.0.152` and `SYSREQ-TRK-003`, `SYSREQ-TRK-008`, refining `REQ-FIL-051.1`/`.2.1`, `REQ-FIL-063.1`, `REQ-FIL-072.3`) for authoritative-only mid-workout KnownLocation hard-recalibration, live lock-free spatial DEM wiring into `TrackingTabsViewModel`, and dedicated `UNANCHORED_PUBLICATION_GRACE_MS = 90_000L` 3-State basement cold-start suppression (`N/A - 0 string changes`). |
+| `1.0.131` | 2027-01-02 | Lane 1 Author (`ATT-11024`, `--as agent1`) | `ATT-11024` | Promoted `REQ-FIL-104` (`.1`–`.4`, `V5.0.1`, symmetric with `TST-FIL-104` `v1.0.153`) to `[Verified]` after Gate 3 (`ATT-11146`) PASS, `193/193` Tier-1 targeted & contract PASS across `11` suites (`5/5` `@Tst("TST-FIL-104.*")` methods, `:app:detekt` `0`), live `emulator-5554` smoke (`APP_PID=4164`, `CRASH_LOG=NONE`, visually inspected `ATT-11024_emulator_smoke.png`), SWE.3 `fusion_ekf.md` (`v1.0.78`) & `banal_service.md` (`v1.0.64`) parity, walkthrough (`docs/engineering/walkthroughs/ATT-11024_walkthrough.md`), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-11024/`; `N/A - 0 string changes`). |
