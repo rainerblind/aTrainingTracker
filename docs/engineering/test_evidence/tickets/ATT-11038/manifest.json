@@ -1,0 +1,26 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a6abc0c948bbacb03a5496b35b437d3bdbba4d98",
+  "files": {
+    "evidence_summary.json": "640bf1974c0cfa1b76ccc884c8bf5b09a6a38ec51b2100df6101ebfdfbdfbd39",
+    "junit_summary.json": "3f6a8cca6ad50a45d64d00d87293ed08321dad326b126196e35491958049b5de",
+    "python_junit_summary.json": "119aa1ef7ce0f6106a66f3f35dc5c32ded4a23b8207dcc7c799f7cc3d3827dc3",
+    "screenshots/ATT-11038_fullscreen_map.png": "7f623513c95fe07edcdc1ec8f4ffa0669da299979b0c24ada0bb3131e12fdd04",
+    "screenshots/ATT-11038_workout_detail_map.png": "5d17345395dabca24108db195885026d859bd4ee60511f60a7f9d05e940556a7",
+    "screenshots/ATT-11038_workout_detail_overview.png": "c67119e49564a82ab152c84575638f6411667b2d0f80497ab4350c0cd0855695",
+    "screenshots/ATT-11038_workout_detail_pauses.png": "038d4714d2613a5e4d29aeaf19883e7fd4127de943c4eda0e033b847877343c4"
+  },
+  "generated_by": {
+    "script_sha256": "e535a292d208d82799c6e1bbadd08a7b8a59a131dfe2877bbf849a9b24800586",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "e5fdf0249483aa15c04217b05105382ab00a9faa",
+  "integrated_source_tree_sha": "b8822f72deca64c0ab72c046c8adf7de591ae8e64ecb997d7217500de37316cc",
+  "integrated_sprint": "sprint/2027-01-01_03_Nacht",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "a6abc0c948bbacb03a5496b35b437d3bdbba4d98",
+  "run_started_utc": "2027-01-01T23:26:27.716297+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-11038"
+}
